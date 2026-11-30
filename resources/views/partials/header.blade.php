@@ -572,6 +572,7 @@
                                     </div>
 
                                     <div class="mobile-subcat-body" id="mobile-subcat-body"></div>
+                                    @push('sidebar_templates')
                                     <template id="mobile-subcat-panes-tpl">
                                         @foreach($sidebarCategories as $cat)
                                             @if($cat->translation)
@@ -605,6 +606,7 @@
                                             @endif
                                         @endforeach
                                     </template>
+                                    @endpush
                                 </div>
 
                             </div>

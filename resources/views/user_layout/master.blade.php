@@ -185,8 +185,10 @@
     <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet"></noscript>
 
+    @if (!$isHomeRoute && !$isTopRatedRoute)
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css"></noscript>
+    @endif
 
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/toastr.min.css"></noscript>
@@ -1266,10 +1268,6 @@ window.addEventListener('load', function() {
 
     <script>
     document.addEventListener('DOMContentLoaded', function() {
-        if (typeof AOS !== 'undefined') {
-            AOS.init();
-        }
-
         document.querySelectorAll('.footer-title').forEach(function(item) {
             item.addEventListener('click', function() {
                 this.closest('.footer-dropdown').classList.toggle('active');
@@ -1331,7 +1329,9 @@ window.addEventListener('load', function() {
     <!-- SweetAlert2, noUiSlider, Swiper JS moved from <head> to end of body to eliminate render-blocking -->
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/nouislider@14.6.3/distribute/nouislider.min.js" defer></script>
+    @if (!$isHomeRoute && !$isTopRatedRoute)
     <script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js" defer></script>
+    @endif
 
     @session('success')
     <script>
@@ -1657,7 +1657,7 @@ window.addEventListener('load', function() {
         </div>
     </div>
 
-    
+    @stack('sidebar_templates')
 
     <script>
     document.addEventListener('DOMContentLoaded', function() {
@@ -1772,22 +1772,26 @@ window.addEventListener('load', function() {
         if (window.innerWidth > 991) {
             cards.forEach(card => {
                 const el = card.querySelector('.tp-btm');
-                if (el) el.style.setProperty('margin-top', '', 'important');
+                if (el && el.style.marginTop) el.style.setProperty('margin-top', '', 'important');
             });
             return;
         }
 
+        // Phase 1: batch all DOM reads before any style writes to prevent forced reflow
+        const measurements = [];
         cards.forEach(card => {
             const titleEl = card.querySelector('h6.head');
             const ratingEl = card.querySelector('.tp-btm');
             if (!titleEl || !ratingEl) return;
-
-            ratingEl.style.setProperty('margin-top', '', 'important');
             const style = window.getComputedStyle(titleEl);
             const lineHeight = parseFloat(style.lineHeight) || 20;
             const titleHeight = titleEl.getBoundingClientRect().height;
+            measurements.push({ ratingEl, shouldTighten: titleHeight <= lineHeight * 1.5 });
+        });
 
-            if (titleHeight <= lineHeight * 1.5) {
+        // Phase 2: batch all DOM writes
+        measurements.forEach(({ ratingEl, shouldTighten }) => {
+            if (shouldTighten) {
                 ratingEl.style.setProperty('margin-top', '-1rem', 'important');
             } else {
                 ratingEl.style.setProperty('margin-top', '', 'important');
@@ -1797,19 +1801,25 @@ window.addEventListener('load', function() {
 
     document.addEventListener('DOMContentLoaded', function() {
         if (!document.querySelector('.automotive-card')) return;
-        adjustAutomotiveRatings();
-        window.addEventListener('load', adjustAutomotiveRatings);
-        window.addEventListener('resize', adjustAutomotiveRatings);
+        let rafPending = false;
+        const scheduleAdjust = () => {
+            if (rafPending) return;
+            rafPending = true;
+            requestAnimationFrame(() => {
+                rafPending = false;
+                adjustAutomotiveRatings();
+            });
+        };
 
+        scheduleAdjust();
+        window.addEventListener('load', scheduleAdjust);
+        window.addEventListener('resize', scheduleAdjust);
+
+        const observeTarget = document.querySelector('.auto-choice-rgt') || document.querySelector('main') || document.body;
         const observer = new MutationObserver(() => {
-            observer.disconnect();
-            adjustAutomotiveRatings();
-            observe();
+            scheduleAdjust();
         });
-        function observe() {
-            observer.observe(document.body, { childList: true, subtree: true });
-        }
-        observe();
+        observer.observe(observeTarget, { childList: true, subtree: true });
     });
     </script>
 
