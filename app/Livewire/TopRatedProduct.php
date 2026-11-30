@@ -53,19 +53,21 @@ class TopRatedProduct extends Component
             $this->sortBy = request('sortBy');
         }
 
-        // Load filters using all products
-        $allProducts = Product::with([
-            'filterOptions.filterOption.filter.translations' => fn($q) => $q->where('language_id', $this->lang_id),
-            'filterOptions.filterOption.translations' => fn($q) => $q->where('language_id', $this->lang_id),
-            'filterOptions.filterOption.filter.filterType',
-        ])
-            ->where('lang_id', $this->lang_id)
-            ->whereHas('translations', function ($q) {
-                $q->where('lang_id', $this->lang_id);
-            })
-            ->get();
+        // Load filters using all products (cached for 5 minutes per language)
+        $this->filters = \Illuminate\Support\Facades\Cache::remember("top_rated_filters_v1_{$this->lang_id}", 300, function () {
+            $allProducts = Product::with([
+                'filterOptions.filterOption.filter.translations' => fn($q) => $q->where('language_id', $this->lang_id),
+                'filterOptions.filterOption.translations' => fn($q) => $q->where('language_id', $this->lang_id),
+                'filterOptions.filterOption.filter.filterType',
+            ])
+                ->where('lang_id', $this->lang_id)
+                ->whereHas('translations', function ($q) {
+                    $q->where('lang_id', $this->lang_id);
+                })
+                ->get();
 
-        $this->filters = $this->buildFilters($allProducts);
+            return $this->buildFilters($allProducts);
+        });
 
         // Set initial price range based on database values
         $this->initializePriceRange();
@@ -88,11 +90,6 @@ class TopRatedProduct extends Component
         if ($this->page > 1) {
             $this->setPage($this->page);
         }
-
-        // Dispatch price range event only once during mount
-        $this->dispatch('set-price-range', [
-            'maxPrice' => $this->maxPriceValue
-        ]);
     }
 
     /**
@@ -281,11 +278,13 @@ class TopRatedProduct extends Component
 
     protected function initializePriceRange()
     {
-        // Get min and max prices from database to set slider boundaries
-        $priceStats = \App\Models\ProductPrice::selectRaw('MIN(price) as min_price, MAX(price) as max_price')
-            ->first();
+        // Get min and max prices from database to set slider boundaries (cached 5 min)
+        $maxVal = \Illuminate\Support\Facades\Cache::remember('top_rated_max_price_v1', 300, function () {
+            $priceStats = \App\Models\ProductPrice::selectRaw('MIN(price) as min_price, MAX(price) as max_price')
+                ->first();
+            return ($priceStats && $priceStats->max_price) ? max((int)ceil($priceStats->max_price), 100) : 5000;
+        });
 
-        $maxVal = ($priceStats && $priceStats->max_price) ? max((int)ceil($priceStats->max_price), 100) : 5000;
         $this->maxPriceValue = $maxVal;
 
         $hasMinParam = request()->has('minPrice') && (int)request('minPrice') > 0;
@@ -874,70 +873,72 @@ class TopRatedProduct extends Component
         $lang_id = $this->lang_id ?: getCurrentLanguageID();
         $country_id = getCurrentCountry();
 
-        // 1. Fetch configured top-rated categories from TopProductContent for this language (or fallback to lang_id=1)
-        $configContent = \App\Models\TopProductContent::where('meta_key', 'top_rated_categories')
-            ->where('lang_id', $lang_id)
-            ->first();
-        if (!$configContent && $lang_id != 1) {
+        return \Illuminate\Support\Facades\Cache::remember("top_rated_explore_cats_v1_{$lang_id}_{$country_id}", 300, function () use ($lang_id, $country_id) {
+            // 1. Fetch configured top-rated categories from TopProductContent for this language (or fallback to lang_id=1)
             $configContent = \App\Models\TopProductContent::where('meta_key', 'top_rated_categories')
-                ->where('lang_id', 1)
+                ->where('lang_id', $lang_id)
                 ->first();
-        }
+            if (!$configContent && $lang_id != 1) {
+                $configContent = \App\Models\TopProductContent::where('meta_key', 'top_rated_categories')
+                    ->where('lang_id', 1)
+                    ->first();
+            }
 
-        $configCategories = $configContent && !empty($configContent->meta_value)
-            ? json_decode($configContent->meta_value, true)
-            : null;
+            $configCategories = $configContent && !empty($configContent->meta_value)
+                ? json_decode($configContent->meta_value, true)
+                : null;
 
-        if (!empty($configCategories) && is_array($configCategories)) {
-            $categoryIds = array_filter(array_column($configCategories, 'category_id'));
-            $fetchedCats = Category::whereIn('id', $categoryIds)
+            if (!empty($configCategories) && is_array($configCategories)) {
+                $categoryIds = array_filter(array_column($configCategories, 'category_id'));
+                $fetchedCats = Category::whereIn('id', $categoryIds)
+                    ->where('status', 1)
+                    ->with([
+                        'translations' => function ($q) use ($lang_id) {
+                            $q->where('lang_id', $lang_id);
+                        }
+                    ])
+                    ->get()
+                    ->keyBy('id');
+
+                $categories = collect();
+                foreach ($configCategories as $item) {
+                    $cId = $item['category_id'] ?? null;
+                    if ($cId && isset($fetchedCats[$cId])) {
+                        $cat = clone $fetchedCats[$cId];
+                        $cat->custom_top_rated_description = $item['description'] ?? '';
+                        $cat->top_businesses = $this->selectTopBusinessesForCategory($cat, $lang_id, $country_id);
+                        $categories->push($cat);
+                    }
+                }
+                if ($categories->isNotEmpty()) {
+                    return $categories;
+                }
+            }
+
+            $categories = Category::onlyParents()
                 ->where('status', 1)
+                ->where(function ($q) {
+                    $q->has('subCategories')->orWhereHas('businesses');
+                })
+                ->whereHas('translations', function ($q) use ($lang_id) {
+                    $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
+                })
+                ->withCount('businesses')
+                ->orderByDesc('businesses_count')
                 ->with([
                     'translations' => function ($q) use ($lang_id) {
                         $q->where('lang_id', $lang_id);
                     }
                 ])
-                ->get()
-                ->keyBy('id');
+                ->take(5)
+                ->get();
 
-            $categories = collect();
-            foreach ($configCategories as $item) {
-                $cId = $item['category_id'] ?? null;
-                if ($cId && isset($fetchedCats[$cId])) {
-                    $cat = clone $fetchedCats[$cId];
-                    $cat->custom_top_rated_description = $item['description'] ?? '';
-                    $cat->top_businesses = $this->selectTopBusinessesForCategory($cat, $lang_id, $country_id);
-                    $categories->push($cat);
-                }
+            foreach ($categories as $cat) {
+                $cat->top_businesses = $this->selectTopBusinessesForCategory($cat, $lang_id, $country_id);
             }
-            if ($categories->isNotEmpty()) {
-                return $categories;
-            }
-        }
 
-        $categories = Category::onlyParents()
-            ->where('status', 1)
-            ->where(function ($q) {
-                $q->has('subCategories')->orWhereHas('businesses');
-            })
-            ->whereHas('translations', function ($q) use ($lang_id) {
-                $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
-            })
-            ->withCount('businesses')
-            ->orderByDesc('businesses_count')
-            ->with([
-                'translations' => function ($q) use ($lang_id) {
-                    $q->where('lang_id', $lang_id);
-                }
-            ])
-            ->take(5)
-            ->get();
-
-        foreach ($categories as $cat) {
-            $cat->top_businesses = $this->selectTopBusinessesForCategory($cat, $lang_id, $country_id);
-        }
-
-        return $categories;
+            return $categories;
+        });
     }
 
     protected function selectTopBusinessesForCategory($category, $lang_id, $country_id)
@@ -1106,80 +1107,86 @@ class TopRatedProduct extends Component
     public function getTextSectionsProperty()
     {
         $lang_id = $this->lang_id ?: getCurrentLanguageID();
-        $content = \App\Models\TopProductContent::where('meta_key', 'top_rated_text_sections')
-            ->where('lang_id', $lang_id)
-            ->first();
+        return \Illuminate\Support\Facades\Cache::remember("top_rated_text_sections_v1_{$lang_id}", 300, function () use ($lang_id) {
+            $content = \App\Models\TopProductContent::where('meta_key', 'top_rated_text_sections')
+                ->where('lang_id', $lang_id)
+                ->first();
 
-        if ($content && !empty($content->meta_value)) {
-            $decoded = json_decode($content->meta_value, true);
-            if (is_array($decoded) && count($decoded) > 0) {
-                return $decoded;
+            if ($content && !empty($content->meta_value)) {
+                $decoded = json_decode($content->meta_value, true);
+                if (is_array($decoded) && count($decoded) > 0) {
+                    return $decoded;
+                }
             }
-        }
 
-        return [
-            [
-                'h2_title' => 'How Localio ratings work',
-                'h2_text' => '',
-                'sub_sections' => [
-                    [
-                        'h3_title' => 'Why are these listings considered top rated?',
-                        'h3_text' => 'Listings featured on this page represent the highest-rated solutions in their respective categories based on aggregated scores from authentic user reviews, overall satisfaction, and consistency over time.'
-                    ],
-                    [
-                        'h3_title' => 'How Localio ratings work',
-                        'h3_text' => 'Rankings on this page are based on ratings submitted by members of the Localio community. The order may also take factors such as the number of ratings into account, so a listing with a very small number of ratings does not automatically rank above one supported by substantially more community feedback.'
+            return [
+                [
+                    'h2_title' => 'How Localio ratings work',
+                    'h2_text' => '',
+                    'sub_sections' => [
+                        [
+                            'h3_title' => 'Why are these listings considered top rated?',
+                            'h3_text' => 'Listings featured on this page represent the highest-rated solutions in their respective categories based on aggregated scores from authentic user reviews, overall satisfaction, and consistency over time.'
+                        ],
+                        [
+                            'h3_title' => 'How Localio ratings work',
+                            'h3_text' => 'Rankings on this page are based on ratings submitted by members of the Localio community. The order may also take factors such as the number of ratings into account, so a listing with a very small number of ratings does not automatically rank above one supported by substantially more community feedback.'
+                        ]
                     ]
+                ],
+                [
+                    'h2_title' => 'What you can discover on Localio',
+                    'h2_text' => "Localio brings community ratings and user reviews together across a broad range of categories. Explore everything from software and online services to local businesses, financial services, travel and much more.\n\nStart with the categories that interest you, compare what other community members have experienced and explore the listings that stand out.",
+                    'sub_sections' => []
                 ]
-            ],
-            [
-                'h2_title' => 'What you can discover on Localio',
-                'h2_text' => "Localio brings community ratings and user reviews together across a broad range of categories. Explore everything from software and online services to local businesses, financial services, travel and much more.\n\nStart with the categories that interest you, compare what other community members have experienced and explore the listings that stand out.",
-                'sub_sections' => []
-            ]
-        ];
+            ];
+        });
     }
 
     public function getFaqsProperty()
     {
         $lang_id = $this->lang_id ?: getCurrentLanguageID();
-        $content = \App\Models\TopProductContent::where('meta_key', 'top_rated_faqs')
-            ->where('lang_id', $lang_id)
-            ->first();
+        return \Illuminate\Support\Facades\Cache::remember("top_rated_faqs_v1_{$lang_id}", 300, function () use ($lang_id) {
+            $content = \App\Models\TopProductContent::where('meta_key', 'top_rated_faqs')
+                ->where('lang_id', $lang_id)
+                ->first();
 
-        if ($content && !empty($content->meta_value)) {
-            $decoded = json_decode($content->meta_value, true);
-            if (is_array($decoded) && count($decoded) > 0) {
-                return $decoded;
+            if ($content && !empty($content->meta_value)) {
+                $decoded = json_decode($content->meta_value, true);
+                if (is_array($decoded) && count($decoded) > 0) {
+                    return $decoded;
+                }
             }
-        }
 
-        return [
-            [
-                'question' => 'How are top-rated products and businesses chosen?',
-                'answer' => 'Top-rated listings are determined by verified community ratings, authentic review scores, user satisfaction metrics, and overall reliability across each industry category.'
-            ],
-            [
-                'question' => 'How often are the top-rated rankings updated?',
-                'answer' => 'Our rankings are updated continuously as new community reviews, verified feedback, and rating submissions are received.'
-            ],
-            [
-                'question' => 'Can businesses pay to be featured as top-rated?',
-                'answer' => 'No. Placement in top-rated rankings cannot be bought. Rankings strictly reflect actual community ratings and verified review performance.'
-            ],
-            [
-                'question' => 'How can I submit a review for a business?',
-                'answer' => 'Simply search for the business or visit its page on Localio, click "Write a review", rate the criteria, and share your experience.'
-            ]
-        ];
+            return [
+                [
+                    'question' => 'How are top-rated products and businesses chosen?',
+                    'answer' => 'Top-rated listings are determined by verified community ratings, authentic review scores, user satisfaction metrics, and overall reliability across each industry category.'
+                ],
+                [
+                    'question' => 'How often are the top-rated rankings updated?',
+                    'answer' => 'Our rankings are updated continuously as new community reviews, verified feedback, and rating submissions are received.'
+                ],
+                [
+                    'question' => 'Can businesses pay to be featured as top-rated?',
+                    'answer' => 'No. Placement in top-rated rankings cannot be bought. Rankings strictly reflect actual community ratings and verified review performance.'
+                ],
+                [
+                    'question' => 'How can I submit a review for a business?',
+                    'answer' => 'Simply search for the business or visit its page on Localio, click "Write a review", rate the criteria, and share your experience.'
+                ]
+            ];
+        });
     }
 
     public function getTopProductContentsProperty()
     {
         $lang_id = $this->lang_id ?: getCurrentLanguageID();
-        return \App\Models\TopProductContent::where('lang_id', $lang_id)
-            ->pluck('meta_value', 'meta_key')
-            ->toArray();
+        return \Illuminate\Support\Facades\Cache::remember("top_product_contents_v1_{$lang_id}", 300, function () use ($lang_id) {
+            return \App\Models\TopProductContent::where('lang_id', $lang_id)
+                ->pluck('meta_value', 'meta_key')
+                ->toArray();
+        });
     }
 
     public function render()

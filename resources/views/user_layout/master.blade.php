@@ -144,11 +144,18 @@
     <style>@font-face{font-family:'Montserrat';font-display:optional;src:url('https://fonts.gstatic.com/s/montserrat/v31/JTUSjIg1_i6t8kCHKm459WlhyyTh89Y.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}</style>
 
     @php
-        $isHomeRoute = (Route::currentRouteName() === 'home' || request()->is('/') || request()->is($currentLangCode ?? 'en-us'));
+        $currentRoute = Route::currentRouteName();
+        $isHomeRoute = ($currentRoute === 'home' || request()->is('/') || request()->is($currentLangCode ?? 'en-us'));
+        $isTopRatedRoute = in_array($currentRoute, ['top-rated-product', 'top-rated-product.page-only', 'top-rated-product.category-page']);
     @endphp
     @if ($isHomeRoute)
     <!-- Verbatim Critical Above-the-Fold CSS (0 Render-Blocking, 100% Exact Cascade) -->
     <style id="critical-home-css">{!! file_get_contents(public_path('front/css/critical-home.min.css')) !!}</style>
+    <link rel="preload" href="{{ asset('front/css/app.bundle.min.css') }}?v=6" as="style" onload="this.onload=null;this.rel='stylesheet'">
+    <noscript><link rel="stylesheet" href="{{ asset('front/css/app.bundle.min.css') }}?v=6"></noscript>
+    @elseif ($isTopRatedRoute)
+    <!-- Verbatim Critical Above-the-Fold CSS for Top Rated (0 Render-Blocking, 100% Exact Cascade) -->
+    <style id="critical-top-rated-css">{!! file_get_contents(public_path('front/css/critical-top-rated.min.css')) !!}</style>
     <link rel="preload" href="{{ asset('front/css/app.bundle.min.css') }}?v=6" as="style" onload="this.onload=null;this.rel='stylesheet'">
     <noscript><link rel="stylesheet" href="{{ asset('front/css/app.bundle.min.css') }}?v=6"></noscript>
     @else
@@ -272,8 +279,8 @@
             <div
                 style=" font-size: 10px; color: #e5e4e4; line-height: 1; font-family: sans-serif; max-height: 22px; overflow: hidden; vertical-align: middle;">
                 {{ static_text('localio_commissions_message')}}
-                <a href="#" onclick="event.preventDefault(); openModal()"
-                    style="color: #e5e4e4;  text-decoration:none; transition: color 0.2s;">Learn more</a>
+                <button type="button" onclick="openModal()"
+                    style="background:transparent; border:none; padding:0; font:inherit; color: #e5e4e4; text-decoration:none; transition: color 0.2s; cursor:pointer;">Learn more</button>
             </div>
         </div>
 
@@ -395,8 +402,9 @@
                                             @endif
                                         </a>
                                     </li>
+                                    @if(!empty($footerMediaUrls['pinterest_url']) && $footerMediaUrls['pinterest_url'] !== '#')
                                     <li>
-                                        <a href="{{ $footerMediaUrls['pinterest_url'] ?? '#' }}" target="_blank">
+                                        <a href="{{ $footerMediaUrls['pinterest_url'] }}" target="_blank" rel="noopener noreferrer" aria-label="Pinterest">
                                             @if (isset($PinterestIcon))
                                             <img class="media_icon" src="{{ asset($PinterestIcon->meta_value) }}"
                                                 alt="{{ $PinterestIcon->meta_key }}"
@@ -407,6 +415,7 @@
                                             @endif
                                         </a>
                                     </li>
+                                    @endif
                                 </ul>
 
                             </div>
