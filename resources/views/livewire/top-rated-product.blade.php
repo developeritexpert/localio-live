@@ -268,7 +268,7 @@
                     </div>
                     <div class="col-md-4 mt-4 mt-md-0 text-start">
                         <div class="verified-insights-card"
-                            style="background-color: #f8fafc; border-radius: 8px; padding: 16px; border: 1px solid #e2e8f0; text-align: left;">
+                            style="background-color: #f8fafc; border-radius: 8px; padding: 16px; border: 1px solid #e2e8f0; text-align: left; min-height: 120px;">
                             <div class="d-flex align-items-center justify-content-between mb-2 gap-2">
                                 <p style="margin: 0; font-weight: 600; color: #002347; font-size: 16px;">
                                     {{ static_text('community_insights_title') ?: 'Real user ratings' }}</p>
