@@ -272,14 +272,15 @@
                             <div class="d-flex align-items-center justify-content-between mb-2 gap-2">
                                 <p style="margin: 0; font-weight: 600; color: #002347; font-size: 16px;">
                                     {{ static_text('community_insights_title') ?: 'Real user ratings' }}</p>
-                                <img src="{{ asset('front/img/top_rated_img.png') }}" alt="Real users"
+                                <img src="{{ asset('front/img/top_rated_img.webp') }}" alt="Real users"
+                                    width="154" height="32"
                                     style="height: 30px; width: auto; object-fit: contain;">
                             </div>
                             <p style=" margin-bottom: 8px; ">
                                 {{ static_text('community_insights_desc') ?: 'Ratings and reviews come from real Localio users.' }}
                             </p>
-                            <a href="javascript:void(0)" onclick="openRankingsModal()"
-                                class="learn_mre_btn">{{ static_text('how_rankings_work') ?: 'How rankings work' }}</a>
+                            <button type="button" onclick="openRankingsModal()"
+                                class="learn_mre_btn" style="background:transparent;border:none;padding:0;cursor:pointer;">{{ static_text('how_rankings_work') ?: 'How rankings work' }}</button>
                         </div>
                     </div>
                 </div>
@@ -379,9 +380,6 @@
                                         </div>
                                     </div>
 
-                                    <link rel="stylesheet"
-                                        href="https://cdn.jsdelivr.net/npm/nouislider@15.7.0/dist/nouislider.min.css" />
-
                                     <div class="filter-section mt-3 mb-3 pb-3 border-bottom pric_rnge">
                                         <p class="fw-semibold text-dark mb-3">
                                             <!-- {{ static_text('price_range') }} -->
@@ -394,12 +392,14 @@
                                                 <div class="price-input">
                                                     <span class="currency">$</span>
                                                     <input type="number" id="minPriceInput2" wire:model.live="minPrice"
+                                                        aria-label="Minimum price"
                                                         min="0" max="5000" class="form-control form-control-sm">
                                                 </div>
                                                 <span class="price-separator">to</span>
                                                 <div class="price-input">
                                                     <span class="currency">$</span>
                                                     <input type="number" id="maxPriceInput2" wire:model.live="maxPrice"
+                                                        aria-label="Maximum price"
                                                         min="0" max="5000" class="form-control form-control-sm">
                                                 </div>
                                             </div>
@@ -1039,6 +1039,7 @@
                                         {{-- Previous Button (only if there's a previous page) --}}
                                         @if ($currentPage > 1)
                                         <a href="{{ $this->getCleanUrl($currentPage - 1) }}"
+                                            aria-label="Previous page"
                                             wire:click.prevent="previousPage" class="pagination-btn pagination-arrow">
                                             <i class="fa-solid fa-chevron-left"></i>
                                         </a>
@@ -1075,6 +1076,7 @@
                                                 {{-- Next Button (only if there's a next page) --}}
                                                 @if ($currentPage < $lastPage) <a
                                                     href="{{ $this->getCleanUrl($currentPage + 1) }}"
+                                                    aria-label="Next page"
                                                     wire:click.prevent="nextPage"
                                                     class="pagination-btn pagination-arrow next">
                                                     <i class="fa-solid fa-chevron-right"></i>
@@ -1358,7 +1360,6 @@
         <x-news-letter-subscription />
     </div>
     @endif
-    <script src="https://cdn.jsdelivr.net/npm/nouislider@15.7.0/dist/nouislider.min.js"></script>
     <script>
     function initPriceSlider() {
         setTimeout(() => {
@@ -1386,6 +1387,11 @@
                 },
                 step: Math.max(1, Math.floor(maxPriceValue / 100)) // Dynamic step based on max price
             });
+
+            const lowerHandle = slider.querySelector('.noUi-handle-lower');
+            const upperHandle = slider.querySelector('.noUi-handle-upper');
+            if (lowerHandle) lowerHandle.setAttribute('aria-label', 'Minimum price');
+            if (upperHandle) upperHandle.setAttribute('aria-label', 'Maximum price');
 
             slider.noUiSlider.on('update', function(values) {
                 const min = Math.round(values[0]);
