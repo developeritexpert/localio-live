@@ -657,7 +657,14 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
             $page = (int)$category;
             $category = null;
         }
-        return view('User.product.top_rated_product', compact('category', 'page'));
+        // Pre-load heading content so the LCP section renders before Livewire hydration
+        $lang_id = getCurrentLanguageID();
+        $topProductContents = \Illuminate\Support\Facades\Cache::remember("top_product_contents_v1_{$lang_id}", 300, function () use ($lang_id) {
+            return \App\Models\TopProductContent::where('lang_id', $lang_id)
+                ->pluck('meta_value', 'meta_key')
+                ->toArray();
+        });
+        return view('User.product.top_rated_product', compact('category', 'page', 'topProductContents'));
     }
     public function ExclusiveBusinessDeals(){
         return view('User.product.exclusive_business_deals');
