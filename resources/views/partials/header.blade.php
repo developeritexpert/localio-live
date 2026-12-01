@@ -572,41 +572,9 @@
                                     </div>
 
                                     <div class="mobile-subcat-body" id="mobile-subcat-body"></div>
-                                    @push('sidebar_templates')
-                                    <template id="mobile-subcat-panes-tpl">
-                                        @foreach($sidebarCategories as $cat)
-                                            @if($cat->translation)
-                                                <div class="mobile-subcat-pane" id="mobile-subcat-pane-{{ $cat->id }}" style="display: none;">
-                                                    {{-- Category Title (clickable to category page, orange text, WITHOUT arrow to top/bottom) --}}
-                                                    <div class="mobile-subcat-parent-heading">
-                                                        <a href="{{ route('category.detail', [
-                                                                'locale' => app()->getLocale(),
-                                                                'slug' => $cat->translation->slug
-                                                            ]) }}" class="mobile-subcat-parent-link">
-                                                            {{ $cat->translation->name }}
-                                                        </a>
-                                                    </div>
-
-                                                    {{-- Subcategories List (each clickable to its subcategory page) --}}
-                                                    <ul class="mobile-subcat-items-list">
-                                                        @foreach($cat->subCategories as $subCat)
-                                                            @if($subCat->translation)
-                                                            <li>
-                                                                <a href="{{ route('category.detail', [
-                                                                        'locale' => app()->getLocale(),
-                                                                        'slug' => $subCat->translation->slug
-                                                                    ]) }}">
-                                                                    {{ $subCat->translation->name }}
-                                                                </a>
-                                                            </li>
-                                                            @endif
-                                                        @endforeach
-                                                    </ul>
-                                                </div>
-                                            @endif
-                                        @endforeach
-                                    </template>
-                                    @endpush
+@push('sidebar_templates')
+<template id="mobile-subcat-panes-tpl">@foreach($sidebarCategories as $cat)@if($cat->translation)<div class="mobile-subcat-pane" id="mobile-subcat-pane-{{ $cat->id }}" style="display: none;"><div class="mobile-subcat-parent-heading"><a href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $cat->translation->slug]) }}" class="mobile-subcat-parent-link">{{ $cat->translation->name }}</a></div><ul class="mobile-subcat-items-list">@foreach($cat->subCategories as $subCat)@if($subCat->translation)<li><a href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $subCat->translation->slug]) }}">{{ $subCat->translation->name }}</a></li>@endif @endforeach</ul></div>@endif @endforeach</template>
+@endpush
                                 </div>
 
                             </div>

@@ -1615,44 +1615,9 @@ window.addEventListener('load', function() {
                     </div>
                 </div>
 
-                <!-- Dynamic Category Sub-panels (lazily hydrated from template to eliminate initial DOM parse TBT) -->
-                <template id="desktop-subpanels-tpl">
-                @foreach($sidebarCategories as $cat)
-                @if($cat->translation)
-                <div class="category-sidebar-panel sub-panel" id="sub-panel-{{ $cat->id }}">
-                    <div class="sub-panel-back">
-                        <a href="#main-panel" class="back-to-main-btn">
-                            <i class="fa-solid fa-arrow-left me-2"></i> Categories
-                        </a>
-                    </div>
-                    <div class="sidebar-menu-divider"></div>
-                    <div class="sidebar-menu-section">
-                        <h3 class="sidebar-section-title">
-                            <a href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $cat->translation->slug]) }}">
-                                {{ $cat->translation->name }}
-                            </a>
-                        </h3>
-                        <ul class="sidebar-menu-list">
-                            @foreach($cat->subCategories as $subCat)
-                            @php
-                                $effectiveCat = ($subCat->target_category_id && $subCat->targetCategory) ? $subCat->targetCategory : $subCat;
-                                $effectiveTrans = $effectiveCat->translation ?? $subCat->translation;
-                            @endphp
-                            @if($effectiveTrans)
-                            <li>
-                                <a
-                                    href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $effectiveTrans->slug]) }}">
-                                    {{ $subCat->translation->name ?? $effectiveTrans->name }}
-                                </a>
-                            </li>
-                            @endif
-                            @endforeach
-                        </ul>
-                    </div>
-                </div>
-                @endif
-                @endforeach
-                </template>
+@push('sidebar_templates')
+<template id="desktop-subpanels-tpl">@foreach($sidebarCategories as $cat)@if($cat->translation)<div class="category-sidebar-panel sub-panel" id="sub-panel-{{ $cat->id }}"><div class="sub-panel-back"><a href="#main-panel" class="back-to-main-btn"><i class="fa-solid fa-arrow-left me-2"></i> Categories</a></div><div class="sidebar-menu-divider"></div><div class="sidebar-menu-section"><h3 class="sidebar-section-title"><a href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $cat->translation->slug]) }}">{{ $cat->translation->name }}</a></h3><ul class="sidebar-menu-list">@foreach($cat->subCategories as $subCat)@php $effectiveCat = ($subCat->target_category_id && $subCat->targetCategory) ? $subCat->targetCategory : $subCat; $effectiveTrans = $effectiveCat->translation ?? $subCat->translation; @endphp @if($effectiveTrans)<li><a href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $effectiveTrans->slug]) }}">{{ $subCat->translation->name ?? $effectiveTrans->name }}</a></li>@endif @endforeach</ul></div></div>@endif @endforeach</template>
+@endpush
             </div>
         </div>
     </div>
