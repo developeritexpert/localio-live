@@ -434,10 +434,9 @@
                                             {{ $footerContents['categories'] ?? 'Categories' }}
                                         </a>
                                     </li>
-                                    <li><a
-                                            href="{{ route('top-rated-product', ['locale' => session('lang_code', 'en-us')]) }}">{{ $footerContents['top_ratedt'] ??
-                                                'Top rated 
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                ' }}
+                                    <li>
+                                        <a
+                                            href="{{ route('top-rated-product', ['locale' => session('lang_code', 'en-us')]) }}">{{ $footerContents['top_ratedt'] ?? 'Top rated' }}
                                         </a>
                                     </li>
                                     <li>

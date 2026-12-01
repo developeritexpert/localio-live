@@ -458,21 +458,6 @@ class ContentGenerationController extends Controller
         $skippedBusinesses  = [];
         $errors             = [];
 
-        $resolveImportCatId = function ($val) {
-            if (empty($val)) return null;
-            if (is_numeric($val) && Category::where('id', (int)$val)->exists()) {
-                return (int)$val;
-            }
-            if (is_string($val) && trim($val) !== '') {
-                $clean = trim($val);
-                $found = \App\Models\CategoryTranslation::whereRaw('LOWER(name) = ?', [strtolower($clean)])
-                    ->orWhere('name', 'like', '%' . $clean . '%')
-                    ->value('category_id');
-                if ($found) return (int)$found;
-            }
-            return null;
-        };
-
         DB::beginTransaction();
         try {
             foreach ($decoded as $index => $item) {
@@ -481,143 +466,82 @@ class ContentGenerationController extends Controller
                     continue;
                 }
 
-                // Flexible name and URL resolution
-                $name = trim($item['business'] ?? $item['name'] ?? $item['business_name'] ?? $item['Business name'] ?? $item['businessName'] ?? $item['title'] ?? $item['company'] ?? $item['company_name'] ?? '');
-                $url  = trim($item['url'] ?? $item['business_url'] ?? $item['Business URL'] ?? $item['businessUrl'] ?? $item['website'] ?? $item['website_url'] ?? $item['domain'] ?? $item['link'] ?? '');
+                // Flexible name and URL resolution (safely coerce scalars so invalid types never abort import)
+                $rawName = $item['business'] ?? $item['name'] ?? $item['business_name'] ?? $item['Business name'] ?? $item['businessName'] ?? $item['title'] ?? $item['company'] ?? $item['company_name'] ?? '';
+                $rawUrl  = $item['url'] ?? $item['business_url'] ?? $item['Business URL'] ?? $item['businessUrl'] ?? $item['website'] ?? $item['website_url'] ?? $item['domain'] ?? $item['link'] ?? '';
 
-                // Resolve primary category or primary subcategory from JSON item
+                $name = (is_string($rawName) || is_numeric($rawName)) ? trim((string)$rawName) : '';
+                if (mb_strlen($name) > 191) {
+                    $name = mb_substr($name, 0, 191);
+                }
+                // Invalid/malformed URLs become null rather than rejecting the business (can be fixed later by business batch)
+                $url = $this->sanitizeBusinessUrl($rawUrl);
+
+                // Resolve primary category or primary subcategory from JSON item (invalid IDs resolve to null without rejecting)
                 $assignedCategory = null;
                 $rawSub = $item['primary_subcategory_id'] ?? ($item['subcategory_id'] ?? null);
-                if (!empty($rawSub) && ($cid = $resolveImportCatId($rawSub))) {
+                if (!empty($rawSub) && ($cid = $this->resolveCategoryId($rawSub))) {
                     $assignedCategory = $cid;
                 }
                 if (!$assignedCategory) {
                     $rawCat = $item['primary_category_id'] ?? ($item['category_id'] ?? null);
-                    if (!empty($rawCat) && ($cid = $resolveImportCatId($rawCat))) {
+                    if (!empty($rawCat) && ($cid = $this->resolveCategoryId($rawCat))) {
                         $assignedCategory = $cid;
                     }
                 }
                 if (!$assignedCategory && isset($item['categories']) && is_array($item['categories'])) {
                     $nestedSub = $item['categories']['primary_subcategory_id'] ?? ($item['categories']['subcategory_id'] ?? null);
-                    if (!empty($nestedSub) && ($cid = $resolveImportCatId($nestedSub))) {
+                    if (!empty($nestedSub) && ($cid = $this->resolveCategoryId($nestedSub))) {
                         $assignedCategory = $cid;
                     } else {
                         $nestedCat = $item['categories']['primary_category_id'] ?? ($item['categories']['category_id'] ?? null);
-                        if (!empty($nestedCat) && ($cid = $resolveImportCatId($nestedCat))) {
+                        if (!empty($nestedCat) && ($cid = $this->resolveCategoryId($nestedCat))) {
                             $assignedCategory = $cid;
                         }
                     }
                 }
                 if (!$assignedCategory) {
-                    $rawName = $item['subcategory_name'] ?? ($item['subcategory'] ?? ($item['category_name'] ?? ($item['category'] ?? null)));
-                    if (!empty($rawName) && ($cid = $resolveImportCatId($rawName))) {
+                    $rawCatName = $item['subcategory_name'] ?? ($item['subcategory'] ?? ($item['category_name'] ?? ($item['category'] ?? null)));
+                    if (!empty($rawCatName) && ($cid = $this->resolveCategoryId($rawCatName))) {
                         $assignedCategory = $cid;
                     }
                 }
-                if (!$assignedCategory && !empty($defaultCategoryId)) {
+                if (!$assignedCategory && !empty($defaultCategoryId) && Category::where('id', $defaultCategoryId)->exists()) {
                     $assignedCategory = (int) $defaultCategoryId;
                 }
 
-                // If name is omitted but URL is provided, derive name cleanly from domain
+                // If name is omitted but valid URL is provided, derive name cleanly from domain
                 if (empty($name) && !empty($url)) {
-                    $parsedHost = parse_url(preg_match('#^https?://#i', $url) ? $url : ('https://' . $url), PHP_URL_HOST);
+                    $parsedHost = parse_url($url, PHP_URL_HOST);
                     if (!empty($parsedHost)) {
                         $cleanHost = preg_replace('#^www\.#i', '', $parsedHost);
                         $hostParts = explode('.', $cleanHost);
                         $name = ucfirst($hostParts[0] ?: $cleanHost);
-                    } else {
-                        $name = ucfirst($url);
                     }
                 }
 
                 if (empty($name)) {
                     $skippedCount++;
-                    $skippedBusinesses[] = "Item #" . ($index + 1) . " (missing business name and URL)";
+                    $skippedBusinesses[] = "Item #" . ($index + 1) . " (missing business name and valid URL)";
                     continue;
                 }
 
-                if (!empty($url) && !preg_match('#^https?://#i', $url)) {
-                    $url = 'https://' . $url;
-                }
-
-                // Extract exact normalized host and URL (strictly avoid substring/fuzzy false matches)
-                $existingBiz   = null;
-                $cleanNormHost = null;
-                $cleanNormUrl  = null;
-
-                if (!empty($url)) {
-                    $parsedHost = parse_url($url, PHP_URL_HOST);
-                    if ($parsedHost) {
-                        $cleanNormHost = strtolower(preg_replace('#^www\.#i', '', trim($parsedHost)));
-                    }
-                    $cleanNormUrl = preg_replace('#^https?://#i', '', $url);
-                    $cleanNormUrl = preg_replace('#^www\.#i', '', $cleanNormUrl);
-                    $cleanNormUrl = strtolower(rtrim($cleanNormUrl, '/'));
-
-                    if (!empty($cleanNormHost)) {
-                        // 1. Exact match on normalized permanent_url domain host (e.g. hosting.com will NEVER match inmotionhosting.com)
-                        $existingBiz = Business::whereRaw(
-                            "SUBSTRING_INDEX(LOWER(TRIM(TRAILING '/' FROM TRIM(REPLACE(REPLACE(REPLACE(permanent_url, 'https://', ''), 'http://', ''), 'www.', '')))), '/', 1) = ?",
-                            [$cleanNormHost]
-                        )->first();
-
-                        // 2. Exact match in business_websites table by domain host
-                        if (!$existingBiz) {
-                            $bwBizId = \App\Models\BusinessWebsite::whereRaw(
-                                "SUBSTRING_INDEX(LOWER(TRIM(TRAILING '/' FROM TRIM(REPLACE(REPLACE(REPLACE(website_url, 'https://', ''), 'http://', ''), 'www.', '')))), '/', 1) = ?",
-                                [$cleanNormHost]
-                            )->value('business_id');
-                            if ($bwBizId) {
-                                $existingBiz = Business::find($bwBizId);
-                            }
-                        }
-
-                        // 3. Fallback check for exact permanent_url list
-                        if (!$existingBiz && !empty($cleanNormUrl)) {
-                            $existingBiz = Business::whereIn('permanent_url', [
-                                $url,
-                                'https://' . $cleanNormUrl,
-                                'http://' . $cleanNormUrl,
-                                'https://www.' . $cleanNormUrl,
-                                'http://' . $cleanNormUrl,
-                                'https://' . $cleanNormUrl . '/',
-                                'https://www.' . $cleanNormUrl . '/',
-                                $cleanNormUrl,
-                            ])->first();
-                        }
-                    }
-                }
-
-                // Name match fallback:
-                // Only match by name if the candidate business in directory has NO URL set.
-                // Two businesses with different URLs (e.g. Hosting.com vs Inmotion Hosting) are NEVER duplicates!
-                if (!$existingBiz && !empty($name)) {
-                    if (empty($url)) {
-                        $bizId = BusinessTranslation::whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim($name))])
-                            ->where('lang_id', 1)
-                            ->value('business_id');
-                        if ($bizId) {
-                            $existingBiz = Business::find($bizId);
-                        }
-                    } else {
-                        // Candidate in directory must have empty URL to match by name
-                        $candidateBizId = BusinessTranslation::whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim($name))])
-                            ->where('lang_id', 1)
-                            ->value('business_id');
-                        if ($candidateBizId) {
-                            $candidateBiz = Business::find($candidateBizId);
-                            if ($candidateBiz && empty(trim($candidateBiz->permanent_url ?? ''))) {
-                                $existingBiz = $candidateBiz;
-                            }
-                        }
-                    }
-                }
+                // Deduplicate strictly by Business Name OR normalized Business URL
+                $dedupMatch = $this->findExistingBusinessForDeduplication($name, $url);
+                $existingBiz = $dedupMatch['business'];
+                $matchReasons = $dedupMatch['reasons'];
 
                 $business = null;
 
                 if ($existingBiz) {
-                    $existingName = optional($existingBiz->translations->first())->name ?: $name;
-                    $bizLabel = $existingName . (!empty($url) ? " (" . preg_replace('#^https?://(www\.)?#i', '', $url) . ")" : "");
+                    $existingName = optional($existingBiz->translations()->where('lang_id', 1)->first())->name
+                        ?: optional($existingBiz->translations->first())->name
+                        ?: $name;
+                    $displayUrl = $url ?: $existingBiz->permanent_url;
+                    $bizLabel = $existingName . (!empty($displayUrl) ? " (" . preg_replace('#^https?://(www\.)?#i', '', $displayUrl) . ")" : "");
+                    if (!empty($matchReasons)) {
+                        $bizLabel .= " — " . implode(' & ', $matchReasons);
+                    }
 
                     if (!$updateExisting) {
                         $skippedCount++;
@@ -626,10 +550,10 @@ class ContentGenerationController extends Controller
                     }
 
                     $business = $existingBiz;
-                    if (!empty($url)) {
+                    if (!empty($url) && !$this->isUrlOwnedByOtherBusiness($url, $business->id)) {
                         $business->permanent_url = $url;
                     }
-                    // Update category/subcategory if provided in JSON
+                    // Update category/subcategory if valid category provided in JSON
                     if ($assignedCategory) {
                         $business->category_id = $assignedCategory;
                         $catObj = Category::find($assignedCategory);
@@ -657,7 +581,7 @@ class ContentGenerationController extends Controller
                         $counter++;
                     }
 
-                    $affLinkInitial = trim($item['affiliate_link'] ?? ($item['affiliate_url'] ?? ''));
+                    $affLinkInitial = is_string($item['affiliate_link'] ?? ($item['affiliate_url'] ?? '')) ? trim((string)($item['affiliate_link'] ?? ($item['affiliate_url'] ?? ''))) : '';
                     $isAffInitial = (!empty($affLinkInitial) || !empty($item['is_affiliate'])) ? 1 : 0;
 
                     $business = Business::create([
@@ -704,25 +628,6 @@ class ContentGenerationController extends Controller
         if ($createdCount > 0) $msgParts[] = "<strong>{$createdCount}</strong> new business(es) created";
         if ($updatedCount > 0) $msgParts[] = "<strong>{$updatedCount}</strong> existing business(es) updated";
 
-        $summaryText = implode(', ', $msgParts);
-        if (empty($summaryText)) {
-            $summaryText = "0 new businesses created";
-        }
-
-        $skippedHtml = "";
-        if (!empty($skippedBusinesses)) {
-            $skippedHtml .= '<div class="mt-2">';
-            $skippedHtml .= '<strong>Skipped ' . count($skippedBusinesses) . ' business(es) (already exist in directory):</strong>';
-            $skippedHtml .= '<ul class="mb-0 mt-1 ps-3" style="font-size: 12px; line-height: 1.6;">';
-            foreach ($skippedBusinesses as $sb) {
-                $skippedHtml .= '<li>' . e($sb) . '</li>';
-            }
-            $skippedHtml .= '</ul>';
-            $skippedHtml .= '</div>';
-        }
-
-        $finalMsg = "Import summary: " . $summaryText . "." . $skippedHtml;
-
         $redirectParams = [];
         if ($request->filled('category_id')) {
             $redirectParams['category_id'] = $request->category_id;
@@ -731,11 +636,293 @@ class ContentGenerationController extends Controller
             $redirectParams['tab'] = $request->tab;
         }
 
-        if ($createdCount === 0 && $updatedCount === 0 && !empty($skippedBusinesses)) {
-            return redirect()->route('content-gen.businesses', $redirectParams)->with('warning', $finalMsg);
+        $redirect = redirect()->route('content-gen.businesses', $redirectParams);
+
+        if (!empty($msgParts)) {
+            $redirect->with('success', 'Import summary: ' . implode(', ', $msgParts) . '.');
         }
 
-        return redirect()->route('content-gen.businesses', $redirectParams)->with('success', $finalMsg);
+        if (!empty($skippedBusinesses)) {
+            $redirect->with('error', count($skippedBusinesses) . ' business(es) were not added because an identical business name or URL already exists in the system:')
+                     ->with('duplicate_items', $skippedBusinesses);
+        } elseif (empty($msgParts)) {
+            $redirect->with('warning', 'No businesses were imported.');
+        }
+
+        return $redirect;
+    }
+
+    /**
+     * Sanitize and validate a business URL string.
+     * Returns null for missing, placeholder, malformed, or unrecoverable URLs
+     * so invalid URLs never reject an import or trigger DB length errors.
+     */
+    private function sanitizeBusinessUrl(mixed $rawUrl): ?string
+    {
+        if (!is_string($rawUrl)) {
+            return null;
+        }
+
+        $url = trim($rawUrl);
+        if ($url === '') {
+            return null;
+        }
+
+        $placeholders = ['n/a', 'na', 'none', 'null', '-', '--', 'tbd', 'unknown', 'invalid', 'error', 'http://', 'https://'];
+        if (in_array(strtolower($url), $placeholders, true)) {
+            return null;
+        }
+
+        // Fix accidental repeated schemes or common scheme typos (e.g. "htp://", "https:/domain.com")
+        while (preg_match('#^(https?://)(https?://)#i', $url)) {
+            $url = preg_replace('#^https?://#i', '', $url, 1);
+        }
+        $url = preg_replace('#^htp(s?)://#i', 'http$1://', $url);
+        $url = preg_replace('#^(https?):/([^/])#i', '$1://$2', $url);
+
+        if (!preg_match('#^[a-z][a-z0-9+.-]*://#i', $url)) {
+            $url = 'https://' . ltrim($url, '/');
+        } elseif (!preg_match('#^https?://#i', $url)) {
+            return null;
+        }
+
+        if (preg_match('/\s/', $url)) {
+            return null;
+        }
+
+        $parts = parse_url($url);
+        if (!is_array($parts) || empty($parts['host'])) {
+            return null;
+        }
+
+        $host = strtolower(trim($parts['host']));
+        if (
+            !str_contains($host, '.')
+            || str_starts_with($host, '.')
+            || str_ends_with($host, '.')
+            || str_contains($host, '..')
+            || !preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/i', $host)
+        ) {
+            return null;
+        }
+
+        if (filter_var($url, FILTER_VALIDATE_URL) === false) {
+            return null;
+        }
+
+        // Enforce businesses.permanent_url VARCHAR(191) column limit
+        if (strlen($url) > 191) {
+            $scheme = strtolower($parts['scheme'] ?? 'https');
+            $port   = !empty($parts['port']) ? ':' . $parts['port'] : '';
+            $path   = $parts['path'] ?? '';
+            $trimmed = $scheme . '://' . $parts['host'] . $port . $path;
+            if (strlen($trimmed) > 191) {
+                $trimmed = $scheme . '://' . $parts['host'] . $port;
+            }
+            if (strlen($trimmed) > 191) {
+                return null;
+            }
+            $url = $trimmed;
+        }
+
+        return $url;
+    }
+
+    /**
+     * Extract lowercased host (without www.) and normalized URL (without scheme, www., trailing slash).
+     */
+    private function extractNormalizedHostAndUrl(?string $url): array
+    {
+        if (empty($url)) {
+            return ['host' => null, 'url' => null];
+        }
+
+        $parsedHost = parse_url($url, PHP_URL_HOST);
+        $cleanNormHost = $parsedHost
+            ? strtolower(preg_replace('#^www\.#i', '', trim($parsedHost)))
+            : null;
+
+        $cleanNormUrl = preg_replace('#^https?://#i', '', $url);
+        $cleanNormUrl = preg_replace('#^www\.#i', '', $cleanNormUrl);
+        $cleanNormUrl = strtolower(rtrim($cleanNormUrl, '/'));
+
+        return [
+            'host' => $cleanNormHost ?: null,
+            'url'  => $cleanNormUrl ?: null,
+        ];
+    }
+
+    /**
+     * Find an existing business matching the given URL by exact normalized domain host or URL.
+     */
+    private function findBusinessByUrl(?string $url, ?int $excludeBusinessId = null, $limitToBusinessIds = null): ?Business
+    {
+        $norm = $this->extractNormalizedHostAndUrl($url);
+        $cleanNormHost = $norm['host'];
+        $cleanNormUrl  = $norm['url'];
+
+        if (empty($cleanNormHost) && empty($cleanNormUrl)) {
+            return null;
+        }
+
+        if (!empty($cleanNormHost)) {
+            $query = Business::whereNotNull('permanent_url')
+                ->where('permanent_url', '!=', '')
+                ->whereRaw(
+                    "SUBSTRING_INDEX(LOWER(TRIM(TRAILING '/' FROM TRIM(REPLACE(REPLACE(REPLACE(permanent_url, 'https://', ''), 'http://', ''), 'www.', '')))), '/', 1) = ?",
+                    [$cleanNormHost]
+                );
+            if ($excludeBusinessId !== null) {
+                $query->where('id', '!=', $excludeBusinessId);
+            }
+            if ($limitToBusinessIds !== null) {
+                $query->whereIn('id', $limitToBusinessIds);
+            }
+            $existing = $query->first();
+            if ($existing) {
+                return $existing;
+            }
+
+            $bwQuery = \App\Models\BusinessWebsite::whereNotNull('website_url')
+                ->where('website_url', '!=', '')
+                ->whereRaw(
+                    "SUBSTRING_INDEX(LOWER(TRIM(TRAILING '/' FROM TRIM(REPLACE(REPLACE(REPLACE(website_url, 'https://', ''), 'http://', ''), 'www.', '')))), '/', 1) = ?",
+                    [$cleanNormHost]
+                );
+            if ($excludeBusinessId !== null) {
+                $bwQuery->where('business_id', '!=', $excludeBusinessId);
+            }
+            if ($limitToBusinessIds !== null) {
+                $bwQuery->whereIn('business_id', $limitToBusinessIds);
+            }
+            $bwBizId = $bwQuery->value('business_id');
+            if ($bwBizId) {
+                return Business::find($bwBizId);
+            }
+        }
+
+        if (!empty($cleanNormUrl)) {
+            $fallbackQuery = Business::whereIn('permanent_url', [
+                $url,
+                'https://' . $cleanNormUrl,
+                'http://' . $cleanNormUrl,
+                'https://www.' . $cleanNormUrl,
+                'http://www.' . $cleanNormUrl,
+                'https://' . $cleanNormUrl . '/',
+                'https://www.' . $cleanNormUrl . '/',
+                $cleanNormUrl,
+            ]);
+            if ($excludeBusinessId !== null) {
+                $fallbackQuery->where('id', '!=', $excludeBusinessId);
+            }
+            if ($limitToBusinessIds !== null) {
+                $fallbackQuery->whereIn('id', $limitToBusinessIds);
+            }
+            return $fallbackQuery->first();
+        }
+
+        return null;
+    }
+
+    private function isUrlOwnedByOtherBusiness(?string $url, int $businessId): bool
+    {
+        return $this->findBusinessByUrl($url, $businessId) !== null;
+    }
+
+    /**
+     * Deduplicate against existing businesses by EITHER business name OR normalized URL.
+     */
+    private function findExistingBusinessForDeduplication(string $name, ?string $url): array
+    {
+        $urlMatch  = !empty($url) ? $this->findBusinessByUrl($url) : null;
+        $nameMatch = null;
+
+        if ($name !== '') {
+            $normName = mb_strtolower(trim($name));
+            $nameBizId = BusinessTranslation::where('lang_id', 1)
+                ->whereRaw('LOWER(TRIM(name)) = ?', [$normName])
+                ->value('business_id');
+            if (!$nameBizId) {
+                $nameBizId = BusinessTranslation::whereRaw('LOWER(TRIM(name)) = ?', [$normName])
+                    ->value('business_id');
+            }
+            if ($nameBizId) {
+                $nameMatch = Business::find($nameBizId);
+            }
+        }
+
+        $reasons = [];
+        if ($nameMatch) {
+            $reasons[] = 'identical name';
+        }
+        if ($urlMatch) {
+            $reasons[] = 'identical URL';
+        }
+
+        return [
+            'business' => $urlMatch ?: $nameMatch,
+            'reasons'  => $reasons,
+        ];
+    }
+
+    /**
+     * Safely resolve a category or subcategory ID from an ID or name string.
+     */
+    private function resolveCategoryId(mixed $val): ?int
+    {
+        return self::resolveCategoryIdStatic($val);
+    }
+
+    public static function resolveCategoryIdStatic(mixed $val): ?int
+    {
+        if (empty($val) || (!is_numeric($val) && !is_string($val))) {
+            return null;
+        }
+        if (is_numeric($val)) {
+            $intVal = (int) $val;
+            if ($intVal > 0 && Category::where('id', $intVal)->exists()) {
+                return $intVal;
+            }
+            return null;
+        }
+        $clean = trim($val);
+        if ($clean === '') {
+            return null;
+        }
+        $found = \App\Models\CategoryTranslation::where('lang_id', 1)
+            ->whereRaw('LOWER(name) = ?', [mb_strtolower($clean)])
+            ->value('category_id');
+        if (!$found) {
+            $found = \App\Models\CategoryTranslation::whereRaw('LOWER(name) = ?', [mb_strtolower($clean)])
+                ->value('category_id');
+        }
+        if (!$found) {
+            $found = \App\Models\CategoryTranslation::where('lang_id', 1)
+                ->where('name', 'like', '%' . $clean . '%')
+                ->value('category_id');
+        }
+        return $found ? (int) $found : null;
+    }
+
+    /**
+     * Automatically update/fix a business's permanent_url from batch output if valid and unowned by another record.
+     */
+    private function updateBusinessUrlFromBatch(Business $biz, mixed $rawUrl): bool
+    {
+        $sanitized = $this->sanitizeBusinessUrl($rawUrl);
+        if ($sanitized === null) {
+            return false;
+        }
+        if ($biz->permanent_url === $sanitized) {
+            return false;
+        }
+        if ($this->isUrlOwnedByOtherBusiness($sanitized, $biz->id)) {
+            Log::warning("Skipped batch URL update for business #{$biz->id}: '{$sanitized}' already belongs to another business.");
+            return false;
+        }
+        $biz->permanent_url = $sanitized;
+        $biz->save();
+        return true;
     }
 
     /**
@@ -767,8 +954,9 @@ class ContentGenerationController extends Controller
             }
         }
         if (!empty($catData)) {
-            self::applyCategoriesToBusiness($business, $catData);
-            $appliedCount++;
+            if (self::applyCategoriesToBusiness($business, $catData)) {
+                $appliedCount++;
+            }
         }
 
         // Basic Business Information ("At a glance")
@@ -1833,7 +2021,6 @@ class ContentGenerationController extends Controller
             $allCategoriesList = Category::whereNull('parent_id')
                 ->where('status', 1)
                 ->with(['children' => fn($q) => $q->where('status', 1)])
-                ->take(20)
                 ->get()
                 ->map(function($cat) {
                     $subs = $cat->children->map(fn($c) => "[ID: {$c->id}] {$c->name}")->implode(', ');
@@ -2586,7 +2773,13 @@ class ContentGenerationController extends Controller
                 break;
         }
 
-        // When content is applied to a business, activate it so it shows on the frontend
+        // When content is applied to a business, auto-fix URL if returned in payload and activate it
+        if ($bizRecord) {
+            $rawResultUrl = $data['business_url'] ?? ($data['url'] ?? ($data['permanent_url'] ?? null));
+            if ($rawResultUrl !== null) {
+                $this->updateBusinessUrlFromBatch($bizRecord, $rawResultUrl);
+            }
+        }
         Business::where('id', $businessId)->update(['status' => 1]);
         BusinessTranslation::where('business_id', $businessId)->update(['status' => 1]);
 
@@ -3888,12 +4081,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             if (!is_array($bData)) continue;
 
             $rawBizId = $bData['business_id'] ?? ($bData['id'] ?? null);
-            $bizName  = trim($bData['business_name'] ?? ($bData['name'] ?? ''));
-            $bizUrl   = trim($bData['business_url'] ?? ($bData['url'] ?? ($bData['permanent_url'] ?? '')));
-
-            if (!empty($bizUrl) && !preg_match('/^https?:\/\//i', $bizUrl)) {
-                $bizUrl = 'https://' . $bizUrl;
-            }
+            $rawName  = $bData['business_name'] ?? ($bData['name'] ?? '');
+            $bizName  = (is_string($rawName) || is_numeric($rawName)) ? trim((string)$rawName) : '';
+            $rawUrl   = $bData['business_url'] ?? ($bData['url'] ?? ($bData['permanent_url'] ?? ($bData['website'] ?? ($bData['website_url'] ?? ''))));
+            $bizUrl   = $this->sanitizeBusinessUrl($rawUrl);
 
             $biz = null;
 
@@ -3918,16 +4109,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             // 2b. Try matching by URL against businesses in this batch job
             if (!$biz && !empty($bizUrl) && $job) {
                 $jobBizIds = $job->queueItems()->where('resource_type', 'business')->pluck('resource_id')->unique();
-                $cleanNormUrl = preg_replace('#^https?://#i', '', $bizUrl);
-                $cleanNormUrl = preg_replace('#^www\.#i', '', $cleanNormUrl);
-                $cleanNormUrl = strtolower(rtrim($cleanNormUrl, '/'));
-                if (!empty($cleanNormUrl)) {
-                    $biz = Business::whereIn('id', $jobBizIds)
-                        ->whereRaw(
-                            "LOWER(TRIM(TRAILING '/' FROM TRIM(REPLACE(REPLACE(REPLACE(permanent_url, 'https://', ''), 'http://', ''), 'www.', '')))) = ?",
-                            [$cleanNormUrl]
-                        )->first();
-                }
+                $biz = $this->findBusinessByUrl($bizUrl, null, $jobBizIds);
             }
 
             // 3. Try matching globally by business name in translations (exact, case-insensitive, or cleaned)
@@ -3942,15 +4124,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
             // 3b. Try matching globally by permanent URL (exact normalized match)
             if (!$biz && !empty($bizUrl)) {
-                $cleanNormUrl = preg_replace('#^https?://#i', '', $bizUrl);
-                $cleanNormUrl = preg_replace('#^www\.#i', '', $cleanNormUrl);
-                $cleanNormUrl = strtolower(rtrim($cleanNormUrl, '/'));
-                if (!empty($cleanNormUrl)) {
-                    $biz = Business::whereRaw(
-                        "LOWER(TRIM(TRAILING '/' FROM TRIM(REPLACE(REPLACE(REPLACE(permanent_url, 'https://', ''), 'http://', ''), 'www.', '')))) = ?",
-                        [$cleanNormUrl]
-                    )->first();
-                }
+                $biz = $this->findBusinessByUrl($bizUrl);
             }
 
             // 4. Fallback: If no ID, name, or URL could match and this batch job only has 1 business in its queue items
@@ -3964,10 +4138,6 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             // 6. If business still does not exist, auto-create it on the fly!
             if (!$biz && !empty($bizName)) {
                 $cleanName = trim(preg_replace('/\s*\([^)]*\)/', '', $bizName));
-                $bizUrl = trim($bData['business_url'] ?? ($bData['url'] ?? ''));
-                if (!empty($bizUrl) && !preg_match('/^https?:\/\//i', $bizUrl)) {
-                    $bizUrl = 'https://' . $bizUrl;
-                }
 
                 $baseSlug = Str::slug($cleanName);
                 if (empty($baseSlug)) {
@@ -3980,7 +4150,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                     $counter++;
                 }
 
-                $affLinkInitial = trim($bData['affiliate_link'] ?? ($bData['affiliate_url'] ?? ''));
+                $affLinkInitial = is_string($bData['affiliate_link'] ?? ($bData['affiliate_url'] ?? '')) ? trim((string)($bData['affiliate_link'] ?? ($bData['affiliate_url'] ?? ''))) : '';
                 $isAffInitial = (!empty($affLinkInitial) || !empty($bData['is_affiliate'])) ? 1 : 0;
                 $biz = Business::create([
                     'permanent_url'        => $bizUrl ?: null,
@@ -4007,6 +4177,11 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             if (!$biz) continue;
             $bizId = $biz->id;
             $appliedBusinessesCount++;
+
+            // Automatically fix/update permanent_url on existing businesses when batch provides a valid URL
+            if (!empty($bizUrl)) {
+                $this->updateBusinessUrlFromBatch($biz, $bizUrl);
+            }
 
             // Order fields so 'categories' is processed first to set category_id before pros_cons & features!
             $orderedFields = self::CONTENT_FIELDS;
@@ -4064,14 +4239,24 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                         if (array_is_list($fieldVal)) {
                             $normalizedData = $fieldVal;
                         } else {
-                            $primaryCatId = !empty($fieldVal['primary_category_id']) ? (int)$fieldVal['primary_category_id'] : (!empty($fieldVal['category_id']) && is_numeric($fieldVal['category_id']) ? (int)$fieldVal['category_id'] : null);
-                            $primarySubId = !empty($fieldVal['primary_subcategory_id']) ? (int)$fieldVal['primary_subcategory_id'] : (!empty($fieldVal['subcategory_id']) && is_numeric($fieldVal['subcategory_id']) ? (int)$fieldVal['subcategory_id'] : null);
-                            $catIds = isset($fieldVal['category_ids']) && is_array($fieldVal['category_ids'])
-                                ? array_values(array_filter(array_map('intval', $fieldVal['category_ids'])))
-                                : [];
-                            $subIds = isset($fieldVal['subcategory_ids']) && is_array($fieldVal['subcategory_ids'])
-                                ? array_values(array_filter(array_map('intval', $fieldVal['subcategory_ids'])))
-                                : [];
+                            $rawPriCat = $fieldVal['primary_category_id'] ?? ($fieldVal['category_id'] ?? null);
+                            $primaryCatId = is_numeric($rawPriCat) ? (int)$rawPriCat : $rawPriCat;
+                            $rawPriSub = $fieldVal['primary_subcategory_id'] ?? ($fieldVal['subcategory_id'] ?? null);
+                            $primarySubId = is_numeric($rawPriSub) ? (int)$rawPriSub : $rawPriSub;
+                            $normalizeIdList = function ($list) {
+                                if (!is_array($list)) return [];
+                                $out = [];
+                                foreach ($list as $v) {
+                                    if (is_numeric($v) && (int)$v > 0) {
+                                        $out[] = (int)$v;
+                                    } elseif (is_string($v) && trim($v) !== '') {
+                                        $out[] = trim($v);
+                                    }
+                                }
+                                return array_values($out);
+                            };
+                            $catIds = isset($fieldVal['category_ids']) ? $normalizeIdList($fieldVal['category_ids']) : [];
+                            $subIds = isset($fieldVal['subcategory_ids']) ? $normalizeIdList($fieldVal['subcategory_ids']) : [];
 
                             $normalizedData = [
                                 'primary_category_id'    => $primaryCatId,
@@ -4079,6 +4264,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                                 'category_ids'           => $catIds,
                                 'subcategory_ids'        => $subIds,
                             ];
+                            if (isset($fieldVal['subcategories'])) $normalizedData['subcategories'] = $fieldVal['subcategories'];
                             if (isset($fieldVal['primary_category'])) $normalizedData['primary_category'] = $fieldVal['primary_category'];
                             if (isset($fieldVal['primary_subcategory'])) $normalizedData['primary_subcategory'] = $fieldVal['primary_subcategory'];
                             if (isset($fieldVal['primary_category_name'])) $normalizedData['primary_category_name'] = $fieldVal['primary_category_name'];
@@ -4283,6 +4469,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 [
                     "business_id"         => 101,
                     "business_name"       => "HostGator",
+                    "business_url"        => "https://www.hostgator.com",
                     "short_description"   => "Leading web hosting provider offering shared, VPS, and dedicated servers with unmetered bandwidth.",
                     "long_description"    => "HostGator is a global provider of web hosting and related services. Founded in a Florida dorm room, it has grown into a world-leading provider of Shared, Reseller, VPS, and Dedicated web hosting.",
                     "usps"                => [
@@ -4404,39 +4591,16 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
 
     /**
-     * Apply Pros and Cons to a Business strictly from existing CategoryProCon records.
+     * Apply Categories and Subcategories to a Business from IDs or names.
+     * Returns true if at least one valid category or subcategory was applied.
      */
-    public static function applyCategoriesToBusiness(Business $business, $catData): void
+    public static function applyCategoriesToBusiness(Business $business, $catData): bool
     {
         $primaryCatId = null;
         $secondaryCatIds = [];
         $subCatIds = [];
 
-        // Helper to resolve category ID from ID or name
-        $resolveCatId = function ($val) {
-            if (empty($val)) return null;
-            if (is_numeric($val) && Category::where('id', (int)$val)->exists()) {
-                return (int)$val;
-            }
-            if (is_string($val) && trim($val) !== '') {
-                $clean = trim($val);
-                // Exact match in English first
-                $found = \App\Models\CategoryTranslation::where('lang_id', 1)
-                    ->whereRaw('LOWER(name) = ?', [strtolower($clean)])
-                    ->value('category_id');
-                if (!$found) {
-                    $found = \App\Models\CategoryTranslation::whereRaw('LOWER(name) = ?', [strtolower($clean)])
-                        ->value('category_id');
-                }
-                if (!$found) {
-                    $found = \App\Models\CategoryTranslation::where('lang_id', 1)
-                        ->where('name', 'like', '%' . $clean . '%')
-                        ->value('category_id');
-                }
-                if ($found) return (int)$found;
-            }
-            return null;
-        };
+        $resolveCatId = fn($val) => self::resolveCategoryIdStatic($val);
 
         if (is_string($catData) || is_numeric($catData)) {
             $resolved = $resolveCatId($catData);
@@ -4567,6 +4731,8 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         } elseif (!empty($allPivotIds)) {
             $business->subCategories()->syncWithoutDetaching($allPivotIds);
         }
+
+        return ($primaryCatId !== null || !empty($allPivotIds));
     }
 
     public static function applyProsConsToBusiness(Business $business, array $data): int

@@ -48,7 +48,14 @@
         @endif
         @if(session('error'))
             <div class="alert alert-danger alert-dismissible fade show mb-3" role="alert">
-                <em class="icon ni ni-cross-circle me-1"></em> {{ session('error') }}
+                <div><em class="icon ni ni-cross-circle me-1"></em> {{ session('error') }}</div>
+                @if(session('duplicate_items') && is_array(session('duplicate_items')))
+                    <ul class="mb-0 mt-1 ps-3" style="font-size: 12px; line-height: 1.6;">
+                        @foreach(session('duplicate_items') as $dupItem)
+                            <li>{{ $dupItem }}</li>
+                        @endforeach
+                    </ul>
+                @endif
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
         @endif
