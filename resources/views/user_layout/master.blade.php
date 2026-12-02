@@ -147,6 +147,7 @@
         $currentRoute = Route::currentRouteName();
         $isHomeRoute = ($currentRoute === 'home' || request()->is('/') || request()->is($currentLangCode ?? 'en-us'));
         $isTopRatedRoute = in_array($currentRoute, ['top-rated-product', 'top-rated-product.page-only', 'top-rated-product.category-page']);
+        $isDetailRoute = (in_array($currentRoute, ['category.detail', 'user.product_detail']) && isset($business));
     @endphp
     @if ($isHomeRoute)
     <!-- Verbatim Critical Above-the-Fold CSS (0 Render-Blocking, 100% Exact Cascade) -->
@@ -156,6 +157,11 @@
     @elseif ($isTopRatedRoute)
     <!-- Verbatim Critical Above-the-Fold CSS for Top Rated (0 Render-Blocking, 100% Exact Cascade) -->
     <style id="critical-top-rated-css">{!! file_get_contents(public_path('front/css/critical-top-rated.min.css')) !!}</style>
+    <link rel="preload" href="{{ asset('front/css/app.bundle.min.css') }}?v=6" as="style" onload="this.onload=null;this.rel='stylesheet'">
+    <noscript><link rel="stylesheet" href="{{ asset('front/css/app.bundle.min.css') }}?v=6"></noscript>
+    @elseif ($isDetailRoute)
+    <!-- Verbatim Critical CSS for Business Detail (0 Render-Blocking, 100% Exact Cascade) -->
+    <style id="critical-detail-css">{!! file_get_contents(public_path('front/css/critical-detail.min.css')) !!}</style>
     <link rel="preload" href="{{ asset('front/css/app.bundle.min.css') }}?v=6" as="style" onload="this.onload=null;this.rel='stylesheet'">
     <noscript><link rel="stylesheet" href="{{ asset('front/css/app.bundle.min.css') }}?v=6"></noscript>
     @else
@@ -1603,7 +1609,8 @@ window.addEventListener('load', function() {
                             @if($cat->translation)
                             <li>
                                 <a href="#category-panel" class="parent-category-item"
-                                    data-category-id="{{ $cat->id }}">
+                                    data-category-id="{{ $cat->id }}"
+                                    aria-label="Browse {{ $cat->translation->name }} subcategories">
                                     {{ $cat->translation->name }}
                                     <i class="fa-solid fa-chevron-right float-end mt-1"></i>
                                 </a>

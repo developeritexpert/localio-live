@@ -128,9 +128,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 <script>
     console.log("Gallery script block rendered");
 
-    let modalImages = {
-        !!json_encode($images) !!
-    };
+    let modalImages = {!! json_encode($images) !!};
     let currentModalIndex = 0;
 
     function updateModalImage(index) {
@@ -266,27 +264,11 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
             if (window.Livewire) {
                 if (typeof Livewire.dispatch === 'function') {
                     Livewire.dispatch('openReviewModal', {
-                        businessId: {
-                            {
-                                $pendingBusId
-                            }
-                        },
-                        recommend: {
-                            {
-                                json_encode($pendingRec)
-                            }
-                        }
+                        businessId: {{ $pendingBusId }},
+                        recommend: {!! json_encode($pendingRec) !!}
                     });
                 } else if (typeof Livewire.emit === 'function') {
-                    Livewire.emit('openReviewModal', {
-                        {
-                            $pendingBusId
-                        }
-                    }, {
-                        {
-                            json_encode($pendingRec)
-                        }
-                    });
+                    Livewire.emit('openReviewModal', {{ $pendingBusId }}, {!! json_encode($pendingRec) !!});
                 }
             }
             if (attempts < 5) {
@@ -377,7 +359,7 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
                     <div class="div_prent_ever">
 
                         <div class="row frst_rw align-items-center">
-                            <div class="col-md-6" data-aos="fade-up" data-aos-duration="1000">
+                            <div class="col-md-6">
                                 <div class="ans_lft">
                                     <div class="asn-rating">
                                         @php
@@ -435,7 +417,7 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
                                 </div>
                             </div>
 
-                            <div class="col-md-6" data-aos="fade-up" data-aos-duration="1000">
+                            <div class="col-md-6">
                                 <div class="ans_ryt">
                                     <div class="site_vsit">
                                         <ul class="list-unstyled">
@@ -567,21 +549,13 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
                                                 <div class="do-you-recommend " style="display: flex; justify-content: space-between; align-items: center;">
                                                     <span style="font-weight: 600; color: #002347; font-size: 14px;">{{ get_recommend_question($business->translations->first()->name ?? 'this business') }}</span>
                                                     <div style="display: flex; gap: 8px;">
-                                                        @auth
-                                                        <a href="javascript:void(0)" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: true })" style="width: 30px; height: 30px; border-radius: 50%; background-color: #007bff; color: white; display: flex; align-items: center; justify-content: center; text-decoration: none;" onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor='#007bff';">
-                                                            <i class="fas fa-thumbs-up"></i>
-                                                        </a>
-                                                        <a href="javascript:void(0)" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: false })" style="width: 30px; height: 30px; border-radius: 50%; background-color: #007bff; color: white; display: flex; align-items: center; justify-content: center; text-decoration: none;" onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor='#007bff';">
-                                                            <i class="fas fa-thumbs-down"></i>
-                                                        </a>
-                                                        @else
-                                                        <a href="javascript:void(0)" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: true })" style="width: 30px; height: 30px; border-radius: 50%; background-color: #007bff; color: white; display: flex; align-items: center; justify-content: center; text-decoration: none;" onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor='#007bff';">
-                                                            <i class="fas fa-thumbs-up"></i>
-                                                        </a>
-                                                        <a href="javascript:void(0)" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: false })" style="width: 30px; height: 30px; border-radius: 50%; background-color: #007bff; color: white; display: flex; align-items: center; justify-content: center; text-decoration: none;" onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor='#007bff';">
-                                                            <i class="fas fa-thumbs-down"></i>
-                                                        </a>
-                                                        @endauth
+                                                        @php $__recBizName = $business->translations->first()->name ?? 'this business'; @endphp
+                                                        <button type="button" aria-label="Yes, I recommend {{ $__recBizName }}" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: true })" style="width: 30px; height: 30px; border-radius: 50%; background-color: #007bff; color: white; display: flex; align-items: center; justify-content: center; border: none; padding: 0; cursor: pointer;" onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor='#007bff';">
+                                                            <i class="fas fa-thumbs-up" aria-hidden="true"></i>
+                                                        </button>
+                                                        <button type="button" aria-label="No, I do not recommend {{ $__recBizName }}" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: false })" style="width: 30px; height: 30px; border-radius: 50%; background-color: #007bff; color: white; display: flex; align-items: center; justify-content: center; border: none; padding: 0; cursor: pointer;" onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor='#007bff';">
+                                                            <i class="fas fa-thumbs-down" aria-hidden="true"></i>
+                                                        </button>
                                                     </div>
                                                 </div>
                                             </div>
@@ -693,7 +667,7 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
     <section class="revie_img_sec blue-host_rvw">
         <div class="container">
             <div class="image_revie_inr mt-3">
-                <div class="is-asana-wrp imges_left_sde" data-aos="fade-up" data-aos-duration="1000">
+                <div class="is-asana-wrp imges_left_sde">
                     <div class="row sld_rw">
                         <div class="col-lg-12">
                             <div class="is-asana-lft">
@@ -2337,38 +2311,42 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
                                                         </div>
                                                         <div style="display: flex; gap: 12px; align-items: center;">
                                                             @auth
-                                                            <button
+                                                            <button type="button"
+                                                                aria-label="Yes, I recommend {{ $business->translations->first()->name ?? 'this business' }}"
                                                                 onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: true });"
                                                                 style="padding: 12px 12px; border-radius: 30px; border: 1px solid #cbd5e0; background: #ffffff; color: #2d3748; font-weight: 600; font-size: 18px; display: flex; align-items: center; gap: 8px; cursor: pointer; transition: all 0.2s;"
                                                                 onmouseover="this.style.borderColor='#a0aec0'; this.style.backgroundColor='#f7fafc';"
                                                                 onmouseout="this.style.borderColor='#cbd5e0'; this.style.backgroundColor='#ffffff';">
-                                                                <i class="fas fa-thumbs-up"></i>
+                                                                <i class="fas fa-thumbs-up" aria-hidden="true"></i>
                                                             </button>
 
-                                                            <button
+                                                            <button type="button"
+                                                                aria-label="No, I do not recommend {{ $business->translations->first()->name ?? 'this business' }}"
                                                                 onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: false });"
                                                                 style="padding: 12px 12px; border-radius: 30px; border: 1px solid #cbd5e0; background: #ffffff; color: #2d3748; font-weight: 600; font-size: 18px; display: flex; align-items: center; gap: 8px; cursor: pointer; transition: all 0.2s;"
                                                                 onmouseover="this.style.borderColor='#a0aec0'; this.style.backgroundColor='#f7fafc';"
                                                                 onmouseout="this.style.borderColor='#cbd5e0'; this.style.backgroundColor='#ffffff';">
-                                                                <i class="fas fa-thumbs-down"></i>
+                                                                <i class="fas fa-thumbs-down" aria-hidden="true"></i>
                                                             </button>
 
                                                             @else
 
-                                                            <button
+                                                            <button type="button"
+                                                                aria-label="Yes, I recommend {{ $business->translations->first()->name ?? 'this business' }}"
                                                                 onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: true });"
                                                                 style="padding: 12px 12px; border-radius: 30px; border: 1px solid #cbd5e0; background: #ffffff; color: #2d3748; font-weight: 600; font-size: 18px; display: flex; align-items: center; gap: 8px; cursor: pointer; transition: all 0.2s;"
                                                                 onmouseover="this.style.borderColor='#a0aec0'; this.style.backgroundColor='#f7fafc';"
                                                                 onmouseout="this.style.borderColor='#cbd5e0'; this.style.backgroundColor='#ffffff';">
-                                                                <i class="fas fa-thumbs-up"></i>
+                                                                <i class="fas fa-thumbs-up" aria-hidden="true"></i>
                                                             </button>
 
-                                                            <button
+                                                            <button type="button"
+                                                                aria-label="No, I do not recommend {{ $business->translations->first()->name ?? 'this business' }}"
                                                                 onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: false });"
                                                                 style="padding: 12px 12px; border-radius: 30px; border: 1px solid #cbd5e0; background: #ffffff; color: #2d3748; font-weight: 600; font-size: 18px; display: flex; align-items: center; gap: 8px; cursor: pointer; transition: all 0.2s;"
                                                                 onmouseover="this.style.borderColor='#a0aec0'; this.style.backgroundColor='#f7fafc';"
                                                                 onmouseout="this.style.borderColor='#cbd5e0'; this.style.backgroundColor='#ffffff';">
-                                                                <i class="fas fa-thumbs-down"></i>
+                                                                <i class="fas fa-thumbs-down" aria-hidden="true"></i>
                                                             </button>
 
                                                             @endauth
@@ -2950,21 +2928,13 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
                                         <div class="do-you-recommend" style=" display: flex; justify-content: space-between; align-items: center;">
                                             <span style="font-weight: 600; color: #002347; font-size: 14px;">{{ get_recommend_question($business->translations->first()->name ?? 'this business') }}</span>
                                             <div style="display: flex; gap: 8px;">
-                                                @auth
-                                                <a href="javascript:void(0)" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: true })" style="width: 30px; height: 30px; border-radius: 50%; background-color:  #007bff ; color: white; display: flex; align-items: center; justify-content: center; text-decoration: none; " onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor=' #007bff ';">
-                                                    <i class="fas fa-thumbs-up"></i>
-                                                </a>
-                                                <a href="javascript:void(0)" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: false })" style="width: 30px; height: 30px; border-radius: 50%; background-color:  #007bff ; color: white; display: flex; align-items: center; justify-content: center; text-decoration: none; " onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor=' #007bff ';">
-                                                    <i class="fas fa-thumbs-down"></i>
-                                                </a>
-                                                @else
-                                                <a href="javascript:void(0)" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: true })" style="width: 30px; height: 30px; border-radius: 50%; background-color:  #007bff ; color: white; display: flex; align-items: center; justify-content: center; text-decoration: none; " onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor=' #007bff ';">
-                                                    <i class="fas fa-thumbs-up"></i>
-                                                </a>
-                                                <a href="javascript:void(0)" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: false })" style="width: 30px; height: 30px; border-radius: 50%; background-color:  #007bff ; color: white; display: flex; align-items: center; justify-content: center; text-decoration: none; " onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor=' #007bff ';">
-                                                    <i class="fas fa-thumbs-down"></i>
-                                                </a>
-                                                @endauth
+                                                @php $__recBizNameDesktop = $business->translations->first()->name ?? 'this business'; @endphp
+                                                <button type="button" aria-label="Yes, I recommend {{ $__recBizNameDesktop }}" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: true })" style="width: 30px; height: 30px; border-radius: 50%; background-color: #007bff; color: white; display: flex; align-items: center; justify-content: center; border: none; padding: 0; cursor: pointer;" onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor='#007bff';">
+                                                    <i class="fas fa-thumbs-up" aria-hidden="true"></i>
+                                                </button>
+                                                <button type="button" aria-label="No, I do not recommend {{ $__recBizNameDesktop }}" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: false })" style="width: 30px; height: 30px; border-radius: 50%; background-color: #007bff; color: white; display: flex; align-items: center; justify-content: center; border: none; padding: 0; cursor: pointer;" onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor='#007bff';">
+                                                    <i class="fas fa-thumbs-down" aria-hidden="true"></i>
+                                                </button>
                                             </div>
                                         </div>
                                     </div>
@@ -3503,12 +3473,12 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
                                                     <span style="text-decoration: none;"><i class="fas fa-pencil-alt "></i> </span>Write a review
                                                 </button>
                                                 @else
-                                                <a href="javascript:void(0)"
+                                                <button type="button"
                                                     onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }} })"
                                                     class="btn-write-review-link"
                                                     style="background: transparent; border: none; color: #003f7d; font-weight: 600; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;">
                                                     <span style="text-decoration: none;"><i class="fas fa-pencil-alt "></i> </span>Write a review
-                                                </a>
+                                                </button>
                                                 @endauth
                                             </div>
                                         </div>
@@ -3844,22 +3814,7 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
     //     }
     // });
 </script>
-<script>
-    const form = document.getElementById('some-form');
-    console.log(form); // should not be null
-    if (form) {
-        form.submit();
-    } else {
-        console.warn('Form not found');
-    }
-</script>
-
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"
-    integrity="sha512-v2CJ7UaYy4JwqLDIrZUI/4hqeoQieOmAZNXBeQyjo21dadnwR+8ZaIJVT8EE2iyI61OV8e6M8PP2/4hpQINQ/g=="
-    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-
-<script src="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
+{{-- Duplicate jQuery 3.7.1, jQuery 3.6.0, and Bootstrap 4.5.2 removed (already loaded via master layout) --}}
 
 <script>
     window.addEventListener('review-submitted', () => {
@@ -3930,7 +3885,9 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
 </script>
 
 <script>
-    $(document).ready(function() {
+    document.addEventListener('DOMContentLoaded', function() {
+        if (typeof jQuery === 'undefined' || !jQuery.fn.slick) return;
+        var $ = jQuery;
         let slidersReady = false;
 
         // Initialize main slider (big image)
@@ -4034,9 +3991,11 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
             });
         }
 
-        $(window).on('load', function() {
-            preloadSliderImages(); // Preload images on window load
-        });
+        if (document.readyState === 'complete') {
+            preloadSliderImages();
+        } else {
+            window.addEventListener('load', preloadSliderImages);
+        }
     });
 </script>
 
@@ -4094,9 +4053,12 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
 <script>
     document.addEventListener("DOMContentLoaded", function() {
         const swiperContainer = document.querySelector(".myReviewSlider");
+        if (!swiperContainer) return;
         const wrapper = swiperContainer.querySelector(".swiper-wrapper");
+        if (!wrapper) return;
         let slides = wrapper.querySelectorAll(".swiper-slide");
         let slideCount = slides.length;
+        if (slideCount === 0 || typeof Swiper === 'undefined') return;
 
         const slidesPerView = 1;
         const slidesPerGroup = 1;
@@ -4160,7 +4122,9 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
 </script>
 
 <script>
-    $(document).ready(function() {
+    document.addEventListener('DOMContentLoaded', function() {
+        if (typeof jQuery === 'undefined') return;
+        var $ = jQuery;
         // Smooth scroll on "View All Reviews"
         $("#scrollToReviews").on("click", function(e) {
             e.preventDefault();
@@ -4178,95 +4142,108 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
 </script>
 
 <script>
-    $(function() {
-                let selectedRating = 0;
-                let selectedFeatureId = null;
-                let businessId = "{{ $business->id ?? '' }}";
+    document.addEventListener('DOMContentLoaded', function() {
+        if (typeof jQuery === 'undefined') return;
+        var $ = jQuery;
+        let selectedRating = 0;
+        let selectedFeatureId = null;
+        let businessId = "{{ $business->id ?? '' }}";
 
-                // Setup CSRF token
-                $.ajaxSetup({
-                    headers: {
-                        'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+        // Setup CSRF token
+        $.ajaxSetup({
+            headers: {
+                'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+            }
+        });
+
+        function toggleReviewPopup(show) {
+            const modalEl = document.getElementById('reviewPopup');
+            if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+                const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+                show ? modal.show() : modal.hide();
+            } else if (typeof $.fn.modal === 'function') {
+                $('#reviewPopup').modal(show ? 'show' : 'hide');
+            }
+        }
+
+        // Open popup when clicking rating text
+        $('.open-review-popup').on('click', function() {
+            selectedFeatureId = $(this).data('feature');
+            $('#popupFeatureId').val(selectedFeatureId);
+            toggleReviewPopup(true);
+        });
+
+        // Star selection
+        $('.popup-star').on('mouseover', function() {
+            const value = $(this).data('value');
+            $('.popup-star').each(function() {
+                $(this).css('color', $(this).data('value') <= value ? '#fbc02d' : '#ccc');
+            });
+        }).on('mouseout', function() {
+            $('.popup-star').each(function() {
+                $(this).css('color', $(this).data('value') <= selectedRating ? '#fbc02d' : '#ccc');
+            });
+        }).on('click', function() {
+            selectedRating = $(this).data('value');
+            $('#popupRating').val(selectedRating);
+            $('.popup-star').each(function() {
+                $(this).css('color', $(this).data('value') <= selectedRating ? '#fbc02d' : '#ccc');
+            });
+        });
+
+        // Submit review via AJAX
+        $('#submitPopupReview').on('click', function(e) {
+            e.preventDefault();
+
+            const featureId = $('#popupFeatureId').val();
+            const rating = $('#popupRating').val();
+            const comment = $('#popupComment').val();
+
+            if (!rating) {
+                toastr.warning('Please select a rating before submitting.');
+                return;
+            }
+
+            $.ajax({
+                url: "{{ route('business.feature.review.store', app()->getLocale()) }}",
+                type: "POST",
+                dataType: "json",
+                data: {
+                    business_id: businessId,
+                    feature_id: featureId,
+                    rating: rating,
+                    comment: comment
+                },
+                beforeSend: function() {
+                    $('#submitPopupReview').prop('disabled', true);
+                },
+                success: function(response) {
+                    if (response.success) {
+                        toastr.success(response.message);
+                        toggleReviewPopup(false);
+                        $('#popupComment').val('');
+                        $('.popup-star').css('color', '#ccc');
+                        selectedRating = 0;
+                    } else {
+                        toastr.error(response.message || 'Something went wrong.');
                     }
-                });
-
-                // Open popup when clicking rating text
-                $('.open-review-popup').on('click', function() {
-                    selectedFeatureId = $(this).data('feature');
-                    $('#popupFeatureId').val(selectedFeatureId);
-                    $('#reviewPopup').modal('show');
-                });
-
-                // Star selection
-                $('.popup-star').on('mouseover', function() {
-                    const value = $(this).data('value');
-                    $('.popup-star').each(function() {
-                        $(this).css('color', $(this).data('value') <= value ? '#fbc02d' : '#ccc');
-                    });
-                }).on('mouseout', function() {
-                    $('.popup-star').each(function() {
-                        $(this).css('color', $(this).data('value') <= selectedRating ? '#fbc02d' : '#ccc');
-                    });
-                }).on('click', function() {
-                    selectedRating = $(this).data('value');
-                    $('#popupRating').val(selectedRating);
-                    $('.popup-star').each(function() {
-                        $(this).css('color', $(this).data('value') <= selectedRating ? '#fbc02d' : '#ccc');
-                    });
-                });
-
-                // Submit review via AJAX
-                $('#submitPopupReview').on('click', function(e) {
-                    e.preventDefault();
-
-                    const featureId = $('#popupFeatureId').val();
-                    const rating = $('#popupRating').val();
-                    const comment = $('#popupComment').val();
-
-                    if (!rating) {
-                        toastr.warning('Please select a rating before submitting.');
-                        return;
+                },
+                error: function(xhr) {
+                    if (xhr.status === 401) {
+                        toastr.error("{{ static_text('error_review_login_required') ?: 'You must be logged in to submit a review.' }}");
+                    } else if (xhr.status === 422 && xhr.responseJSON?.errors) {
+                        const errors = Object.values(xhr.responseJSON.errors).flat().join('<br>');
+                        toastr.error(errors);
+                    } else {
+                        toastr.error("{{ static_text('error_review_submit_failed') ?: 'Error submitting review. Please try again.' }}");
                     }
-
-                    $.ajax({
-                        url: "{{ route('business.feature.review.store', app()->getLocale()) }}",
-                        type: "POST",
-                        dataType: "json",
-                        data: {
-                            business_id: businessId,
-                            feature_id: featureId,
-                            rating: rating,
-                            comment: comment
-                        },
-                        beforeSend: function() {
-                            $('#submitPopupReview').prop('disabled', true);
-                        },
-                        success: function(response) {
-                            if (response.success) {
-                                toastr.success(response.message);
-                                $('#reviewPopup').modal('hide');
-                                $('#popupComment').val('');
-                                $('.popup-star').css('color', '#ccc');
-                                selectedRating = 0;
-                            } else {
-                                toastr.error(response.message || 'Something went wrong.');
-                            }
-                        },
-                        error: function(xhr) {
-                            if (xhr.status === 401) {
-                                toastr.error("{{ static_text('error_review_login_required') ?: 'You must be logged in to submit a review.' }}");
-                            } else if (xhr.status === 422 && xhr.responseJSON?.errors) {
-                                const errors = Object.values(xhr.responseJSON.errors).flat().join('<br>');
-                                toastr.error(errors);
-                            } else {
-                                toastr.error("{{ static_text('error_review_submit_failed') ?: 'Error submitting review. Please try again.' }}");
-                            }
-                        },
-                        complete: function() {
-                            $('#submitPopupReview').prop('disabled', false);
-                        }
-                    });
-                });
+                },
+                complete: function() {
+                    $('#submitPopupReview').prop('disabled', false);
+                }
+            });
+        });
+    });
 </script>
 
 <div class="modal fade" id="imageGalleryModal" tabindex="-1" aria-hidden="true" style="z-index: 999999;">
@@ -4329,11 +4306,11 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
 
             <div class="gallery-body">
 
-                <button type="button" id="modalPrevBtn"
+                <button type="button" id="modalPrevBtn" aria-label="Previous image"
                     style="position: absolute; left: 24px; top: 50%; transform: translateY(-50%); background: #ffffff; border: 1px solid #eaeaea; width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); font-size: 18px; color: #333; z-index: 1000; transition: all 0.2s;"
                     onmouseover="this.style.backgroundColor='#007bff'; this.style.color='#ffffff';"
                     onmouseout="this.style.backgroundColor='#ffffff'; this.style.color='#333';">
-                    <i class="fa-solid fa-chevron-left"></i>
+                    <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
                 </button>
 
                 <div class="gallery-image-wrap">
@@ -4342,11 +4319,11 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
                         style="max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; display: block; width: auto; height: auto;">
                 </div>
 
-                <button type="button" id="modalNextBtn"
+                <button type="button" id="modalNextBtn" aria-label="Next image"
                     style="position: absolute; right: 24px; top: 50%; transform: translateY(-50%); background: #ffffff; border: 1px solid #eaeaea; width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); font-size: 18px; color: #333; z-index: 1000; transition: all 0.2s;"
                     onmouseover="this.style.backgroundColor='#007bff'; this.style.color='#ffffff';"
                     onmouseout="this.style.backgroundColor='#ffffff'; this.style.color='#333';">
-                    <i class="fa-solid fa-chevron-right"></i>
+                    <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
                 </button>
             </div>
 
