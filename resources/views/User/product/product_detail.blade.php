@@ -125,167 +125,6 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
     }
 @endphp
 
-<script>
-    console.log("Gallery script block rendered");
-
-    let modalImages = {!! json_encode($images) !!};
-    let currentModalIndex = 0;
-
-    function updateModalImage(index) {
-        console.log("updateModalImage called with index:", index);
-        currentModalIndex = parseInt(index, 10);
-        if (currentModalIndex >= 0 && currentModalIndex < modalImages.length) {
-            let rawImg = modalImages[currentModalIndex];
-            let imgUrl = (rawImg.startsWith('http://') || rawImg.startsWith('https://')) ?
-                rawImg :
-                '{{ asset("") }}' + rawImg.replace(/^\/+/, '');
-            console.log("Updating modal active image src to:", imgUrl);
-            let activeImg = document.getElementById('modalActiveImg');
-            if (activeImg) {
-                activeImg.src = imgUrl;
-            } else {
-                console.error("modalActiveImg element not found");
-            }
-
-            const thumbs = document.querySelectorAll('.modal-thumb-item');
-            thumbs.forEach(thumb => {
-                thumb.classList.remove('active-thumb');
-                thumb.style.borderColor = 'transparent';
-                thumb.style.opacity = '0.6';
-            });
-
-            const activeThumb = document.querySelector(`.modal-thumb-item[data-index="${currentModalIndex}"]`);
-            if (activeThumb) {
-                activeThumb.classList.add('active-thumb');
-                activeThumb.style.borderColor = '#007bff';
-                activeThumb.style.opacity = '1';
-            } else {
-                console.warn("Active thumbnail element not found for index:", currentModalIndex);
-            }
-        } else {
-            console.error("Invalid currentModalIndex:", currentModalIndex, "Images count:", modalImages.length);
-        }
-    }
-
-    window.openGallery = function(index) {
-        console.log("Global openGallery called with index:", index);
-        try {
-            updateModalImage(index);
-            const modalEl = document.getElementById('imageGalleryModal');
-            if (modalEl) {
-                console.log("Found modalEl, initializing Bootstrap Modal instance");
-                if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
-                    const modal = new bootstrap.Modal(modalEl);
-                    modal.show();
-                    console.log("Bootstrap modal.show() invoked successfully");
-                } else {
-                    console.error("bootstrap or bootstrap.Modal is undefined! Make sure bootstrap bundle JS is loaded.");
-                    // Fallback in case bootstrap object is missing:
-                    modalEl.classList.add('show');
-                    modalEl.style.display = 'block';
-                    document.body.classList.add('modal-open');
-                    let backdrop = document.createElement('div');
-                    backdrop.className = 'modal-backdrop fade show';
-                    document.body.appendChild(backdrop);
-                    console.log("Applied fallback modal display style rules");
-                }
-            } else {
-                console.error("imageGalleryModal element not found");
-            }
-        } catch (err) {
-            console.error("Error in openGallery function:", err);
-        }
-    };
-
-    window.addEventListener('load', function() {
-        console.log("Gallery window load event fired. Images parsed:", modalImages);
-
-        const thumbContainer = document.getElementById('modalThumbContainer');
-        if (thumbContainer) {
-            thumbContainer.addEventListener('click', function(e) {
-                const thumbItem = e.target.closest('.modal-thumb-item');
-                if (thumbItem) {
-                    const index = thumbItem.getAttribute('data-index');
-                    console.log("Modal thumbnail clicked. Index:", index);
-                    updateModalImage(index);
-                }
-            });
-        }
-
-        const prevBtn = document.getElementById('modalPrevBtn');
-        if (prevBtn) {
-            prevBtn.addEventListener('click', function() {
-                let nextIndex = (currentModalIndex - 1 + modalImages.length) % modalImages.length;
-                console.log("Modal prev button clicked. Next index:", nextIndex);
-                updateModalImage(nextIndex);
-            });
-        }
-
-        const nextBtn = document.getElementById('modalNextBtn');
-        if (nextBtn) {
-            nextBtn.addEventListener('click', function() {
-                let nextIndex = (currentModalIndex + 1) % modalImages.length;
-                console.log("Modal next button clicked. Next index:", nextIndex);
-                updateModalImage(nextIndex);
-            });
-        }
-
-        document.addEventListener('keydown', function(e) {
-            const modalEl = document.getElementById('imageGalleryModal');
-            if (modalEl && modalEl.classList.contains('show')) {
-                if (e.key === 'ArrowLeft') {
-                    let nextIndex = (currentModalIndex - 1 + modalImages.length) % modalImages.length;
-                    console.log("Left arrow pressed. Next index:", nextIndex);
-                    updateModalImage(nextIndex);
-                } else if (e.key === 'ArrowRight') {
-                    let nextIndex = (currentModalIndex + 1) % modalImages.length;
-                    console.log("Right arrow pressed. Next index:", nextIndex);
-                    updateModalImage(nextIndex);
-                }
-            }
-        });
-    });
-</script>
-
-@livewire('add-review')
-
-@if(auth()->check() && session()->has('pending_review_business_id'))
-@php
-$pendingBusId = session('pending_review_business_id');
-$pendingRec = session('pending_review_recommend');
-session()->forget(['pending_review_business_id', 'pending_review_recommend']);
-@endphp
-<script>
-    (function() {
-        let attempts = 0;
-
-        function triggerPendingReviewModal() {
-            attempts++;
-            if (window.Livewire) {
-                if (typeof Livewire.dispatch === 'function') {
-                    Livewire.dispatch('openReviewModal', {
-                        businessId: {{ $pendingBusId }},
-                        recommend: {!! json_encode($pendingRec) !!}
-                    });
-                } else if (typeof Livewire.emit === 'function') {
-                    Livewire.emit('openReviewModal', {{ $pendingBusId }}, {!! json_encode($pendingRec) !!});
-                }
-            }
-            if (attempts < 5) {
-                setTimeout(triggerPendingReviewModal, 500);
-            }
-        }
-        if (document.readyState === 'complete' || document.readyState === 'interactive') {
-            setTimeout(triggerPendingReviewModal, 300);
-        } else {
-            document.addEventListener('DOMContentLoaded', function() {
-                setTimeout(triggerPendingReviewModal, 300);
-            });
-        }
-    })();
-</script>
-
-@endif
 @include('User.partials.business_detail_styles')
 <div data-business-id="{{ $business->id }}">
     <div class="product_sec">
@@ -4828,6 +4667,168 @@ session()->forget(['pending_review_business_id', 'pending_review_recommend']);
         }
     });
 </script>
+
+<script>
+    console.log("Gallery script block rendered");
+
+    let modalImages = {!! json_encode($images) !!};
+    let currentModalIndex = 0;
+
+    function updateModalImage(index) {
+        console.log("updateModalImage called with index:", index);
+        currentModalIndex = parseInt(index, 10);
+        if (currentModalIndex >= 0 && currentModalIndex < modalImages.length) {
+            let rawImg = modalImages[currentModalIndex];
+            let imgUrl = (rawImg.startsWith('http://') || rawImg.startsWith('https://')) ?
+                rawImg :
+                '{{ asset("") }}' + rawImg.replace(/^\/+/, '');
+            console.log("Updating modal active image src to:", imgUrl);
+            let activeImg = document.getElementById('modalActiveImg');
+            if (activeImg) {
+                activeImg.src = imgUrl;
+            } else {
+                console.error("modalActiveImg element not found");
+            }
+
+            const thumbs = document.querySelectorAll('.modal-thumb-item');
+            thumbs.forEach(thumb => {
+                thumb.classList.remove('active-thumb');
+                thumb.style.borderColor = 'transparent';
+                thumb.style.opacity = '0.6';
+            });
+
+            const activeThumb = document.querySelector(`.modal-thumb-item[data-index="${currentModalIndex}"]`);
+            if (activeThumb) {
+                activeThumb.classList.add('active-thumb');
+                activeThumb.style.borderColor = '#007bff';
+                activeThumb.style.opacity = '1';
+            } else {
+                console.warn("Active thumbnail element not found for index:", currentModalIndex);
+            }
+        } else {
+            console.error("Invalid currentModalIndex:", currentModalIndex, "Images count:", modalImages.length);
+        }
+    }
+
+    window.openGallery = function(index) {
+        console.log("Global openGallery called with index:", index);
+        try {
+            updateModalImage(index);
+            const modalEl = document.getElementById('imageGalleryModal');
+            if (modalEl) {
+                console.log("Found modalEl, initializing Bootstrap Modal instance");
+                if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+                    const modal = new bootstrap.Modal(modalEl);
+                    modal.show();
+                    console.log("Bootstrap modal.show() invoked successfully");
+                } else {
+                    console.error("bootstrap or bootstrap.Modal is undefined! Make sure bootstrap bundle JS is loaded.");
+                    // Fallback in case bootstrap object is missing:
+                    modalEl.classList.add('show');
+                    modalEl.style.display = 'block';
+                    document.body.classList.add('modal-open');
+                    let backdrop = document.createElement('div');
+                    backdrop.className = 'modal-backdrop fade show';
+                    document.body.appendChild(backdrop);
+                    console.log("Applied fallback modal display style rules");
+                }
+            } else {
+                console.error("imageGalleryModal element not found");
+            }
+        } catch (err) {
+            console.error("Error in openGallery function:", err);
+        }
+    };
+
+    window.addEventListener('load', function() {
+        console.log("Gallery window load event fired. Images parsed:", modalImages);
+
+        const thumbContainer = document.getElementById('modalThumbContainer');
+        if (thumbContainer) {
+            thumbContainer.addEventListener('click', function(e) {
+                const thumbItem = e.target.closest('.modal-thumb-item');
+                if (thumbItem) {
+                    const index = thumbItem.getAttribute('data-index');
+                    console.log("Modal thumbnail clicked. Index:", index);
+                    updateModalImage(index);
+                }
+            });
+        }
+
+        const prevBtn = document.getElementById('modalPrevBtn');
+        if (prevBtn) {
+            prevBtn.addEventListener('click', function() {
+                let nextIndex = (currentModalIndex - 1 + modalImages.length) % modalImages.length;
+                console.log("Modal prev button clicked. Next index:", nextIndex);
+                updateModalImage(nextIndex);
+            });
+        }
+
+        const nextBtn = document.getElementById('modalNextBtn');
+        if (nextBtn) {
+            nextBtn.addEventListener('click', function() {
+                let nextIndex = (currentModalIndex + 1) % modalImages.length;
+                console.log("Modal next button clicked. Next index:", nextIndex);
+                updateModalImage(nextIndex);
+            });
+        }
+
+        document.addEventListener('keydown', function(e) {
+            const modalEl = document.getElementById('imageGalleryModal');
+            if (modalEl && modalEl.classList.contains('show')) {
+                if (e.key === 'ArrowLeft') {
+                    let nextIndex = (currentModalIndex - 1 + modalImages.length) % modalImages.length;
+                    console.log("Left arrow pressed. Next index:", nextIndex);
+                    updateModalImage(nextIndex);
+                } else if (e.key === 'ArrowRight') {
+                    let nextIndex = (currentModalIndex + 1) % modalImages.length;
+                    console.log("Right arrow pressed. Next index:", nextIndex);
+                    updateModalImage(nextIndex);
+                }
+            }
+        });
+    });
+</script>
+
+@livewire('add-review')
+
+@if(auth()->check() && session()->has('pending_review_business_id'))
+@php
+$pendingBusId = session('pending_review_business_id');
+$pendingRec = session('pending_review_recommend');
+session()->forget(['pending_review_business_id', 'pending_review_recommend']);
+@endphp
+<script>
+    (function() {
+        let attempts = 0;
+
+        function triggerPendingReviewModal() {
+            attempts++;
+            if (window.Livewire) {
+                if (typeof Livewire.dispatch === 'function') {
+                    Livewire.dispatch('openReviewModal', {
+                        businessId: {{ $pendingBusId }},
+                        recommend: {!! json_encode($pendingRec) !!}
+                    });
+                } else if (typeof Livewire.emit === 'function') {
+                    Livewire.emit('openReviewModal', {{ $pendingBusId }}, {!! json_encode($pendingRec) !!});
+                }
+            }
+            if (attempts < 5) {
+                setTimeout(triggerPendingReviewModal, 500);
+            }
+        }
+        if (document.readyState === 'complete' || document.readyState === 'interactive') {
+            setTimeout(triggerPendingReviewModal, 300);
+        } else {
+            document.addEventListener('DOMContentLoaded', function() {
+                setTimeout(triggerPendingReviewModal, 300);
+            });
+        }
+    })();
+</script>
+
+@endif
 
 @endsection
 

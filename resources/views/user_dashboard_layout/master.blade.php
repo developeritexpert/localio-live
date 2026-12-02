@@ -1140,6 +1140,7 @@ $(document).on('keydown', function(event) {
 });
 </script>
 
+@stack('sidebar_templates')
 </body>
 
 </html>
