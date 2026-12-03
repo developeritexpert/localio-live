@@ -21,7 +21,7 @@ class AdminCheck
         if (Auth::check()) {
             $user = Auth::user();
             if ($user->user_type === 'admin') {
-                if (!session('admin_2fa_verified')) {
+                if (config('auth.admin_2fa_enabled') && !session('admin_2fa_verified')) {
                     return redirect()->route('admin.2fa.show')->with('error', 'Please complete Two-Factor Authentication to access the dashboard.');
                 }
                 $language = Language::find(1);
@@ -34,8 +34,8 @@ class AdminCheck
             return redirect('/')->with('error', 'Access denied.');
         }
 
-        // If admin has 2FA pending in session, redirect to 2FA verification screen
-        if (session('admin_2fa_pending')) {
+        // If admin 2FA is enabled and pending in session, redirect to 2FA verification screen
+        if (config('auth.admin_2fa_enabled') && session('admin_2fa_pending')) {
             return redirect()->route('admin.2fa.show');
         }
 

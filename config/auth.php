@@ -112,4 +112,16 @@ return [
 
     'password_timeout' => 10800,
 
+    /*
+    |--------------------------------------------------------------------------
+    | Admin Two-Factor Authentication (Email Verification Code)
+    |--------------------------------------------------------------------------
+    |
+    | Temporarily toggle admin email code validation on/off via .env
+    | (ADMIN_2FA_ENABLED=true|false) without code or database changes.
+    |
+    */
+
+    'admin_2fa_enabled' => filter_var(env('ADMIN_2FA_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+
 ];
