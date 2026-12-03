@@ -124,39 +124,49 @@ class AuthenticationController extends Controller
                 'user_id' => $user->id,
             ]);
 
-            // Two-Factor Authentication (2FA) for Admin users
+            // Two-Factor Authentication (2FA) for Admin users (toggleable via ADMIN_2FA_ENABLED)
             if ($user->user_type === 'admin') {
-                $otp = (string) rand(100000, 999999);
-                OtpVerification::updateOrCreate(
-                    ['user_id' => $user->id, 'otp_type' => 'admin_2fa'],
-                    [
-                        'otp' => $otp,
-                        'expires_at' => Carbon::now()->addMinutes(10),
-                    ]
-                );
+                if (config('auth.admin_2fa_enabled')) {
+                    $otp = (string) rand(100000, 999999);
+                    OtpVerification::updateOrCreate(
+                        ['user_id' => $user->id, 'otp_type' => 'admin_2fa'],
+                        [
+                            'otp' => $otp,
+                            'expires_at' => Carbon::now()->addMinutes(10),
+                        ]
+                    );
 
-                session([
-                    'admin_2fa_pending' => true,
-                    'admin_2fa_user_id' => $user->id,
-                    'admin_2fa_email' => $user->email,
-                ]);
+                    session([
+                        'admin_2fa_pending' => true,
+                        'admin_2fa_user_id' => $user->id,
+                        'admin_2fa_email' => $user->email,
+                    ]);
 
-                $adminName = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: 'Admin';
-                $htmlBody = "<p>Hello {$adminName},</p>"
-                    . "<p>Your 6-digit login verification code for the Localio Admin Dashboard is:</p>"
-                    . "<div style='font-size: 28px; font-weight: bold; letter-spacing: 6px; padding: 12px 20px; background: #f0f7ff; color: #003f7d; border-radius: 8px; display: inline-block; margin: 15px 0;'>" . $otp . "</div>"
-                    . "<p>This code will expire in 10 minutes. If you did not initiate this login attempt, please secure your account immediately.</p>";
+                    $adminName = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: 'Admin';
+                    $htmlBody = "<p>Hello {$adminName},</p>"
+                        . "<p>Your 6-digit login verification code for the Localio Admin Dashboard is:</p>"
+                        . "<div style='font-size: 28px; font-weight: bold; letter-spacing: 6px; padding: 12px 20px; background: #f0f7ff; color: #003f7d; border-radius: 8px; display: inline-block; margin: 15px 0;'>" . $otp . "</div>"
+                        . "<p>This code will expire in 10 minutes. If you did not initiate this login attempt, please secure your account immediately.</p>";
 
-                try {
-                    MailService::sendRaw($user->email, 'Localio Admin Login Verification Code', $htmlBody);
-                } catch (\Throwable $e) {
-                    Log::error('Admin 2FA email delivery failed: ' . $e->getMessage());
+                    try {
+                        MailService::sendRaw($user->email, 'Localio Admin Login Verification Code', $htmlBody);
+                    } catch (\Throwable $e) {
+                        Log::error('Admin 2FA email delivery failed: ' . $e->getMessage());
+                    }
+                    Log::info("=== ADMIN 2FA OTP FOR {$user->email}: {$otp} ===");
+
+                    Auth::logout();
+
+                    return redirect()->route('admin.2fa.show')->with('success', 'A 6-digit verification code has been sent to your registered email address.');
                 }
-                Log::info("=== ADMIN 2FA OTP FOR {$user->email}: {$otp} ===");
 
-                Auth::logout();
+                session()->forget(['admin_2fa_pending', 'admin_2fa_user_id', 'admin_2fa_email']);
+                if (session()->has('url.intended') && str_contains((string) session('url.intended'), 'admin/verify-2fa')) {
+                    session()->forget('url.intended');
+                }
+                Log::info("Admin #{$user->id} ({$user->email}) logged in without 2FA from IP " . $request->ip());
 
-                return redirect()->route('admin.2fa.show')->with('success', 'A 6-digit verification code has been sent to your registered email address.');
+                return redirect()->intended(route('admin_dashboard'))->with('success', 'Welcome Admin!');
             }
 
             $isFromModal = $request->has('is_modal') || session('register_from_modal') || session()->has('pending_review_business_id');
@@ -689,10 +699,25 @@ class AuthenticationController extends Controller
 
 
     /**
+     * Redirect cleanly away from admin 2FA endpoints when the feature is disabled.
+     */
+    private function disabledAdmin2faRedirect()
+    {
+        session()->forget(['admin_2fa_pending', 'admin_2fa_user_id', 'admin_2fa_email']);
+        if (Auth::check() && Auth::user()->user_type === 'admin') {
+            return redirect()->route('admin_dashboard');
+        }
+        return redirect()->route('login');
+    }
+
+    /**
      * Show the Admin 2FA verification screen.
      */
     public function showAdmin2faForm()
     {
+        if (!config('auth.admin_2fa_enabled')) {
+            return $this->disabledAdmin2faRedirect();
+        }
         if (!session('admin_2fa_pending') || !session('admin_2fa_user_id')) {
             return redirect()->route('login');
         }
@@ -704,6 +729,9 @@ class AuthenticationController extends Controller
      */
     public function verifyAdmin2fa(Request $request)
     {
+        if (!config('auth.admin_2fa_enabled')) {
+            return $this->disabledAdmin2faRedirect();
+        }
         if (!session('admin_2fa_pending') || !session('admin_2fa_user_id')) {
             return redirect()->route('login')->with('error', 'Session expired. Please log in again.');
         }
@@ -760,6 +788,9 @@ class AuthenticationController extends Controller
      */
     public function resendAdmin2fa(Request $request)
     {
+        if (!config('auth.admin_2fa_enabled')) {
+            return $this->disabledAdmin2faRedirect();
+        }
         if (!session('admin_2fa_pending') || !session('admin_2fa_user_id')) {
             return redirect()->route('login');
         }
