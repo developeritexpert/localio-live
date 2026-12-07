@@ -1252,43 +1252,113 @@ class ContentGenerationController extends Controller
         return $appliedCount;
     }
 
-    public function businesses(Request $request)
+    /**
+     * Subquery returning business IDs where every content field is completed.
+     */
+    private function completedBusinessSubquery()
     {
-        $fields     = self::CONTENT_FIELDS;
-        $fieldCount = count($fields);
+        $fields = self::CONTENT_FIELDS;
 
-        // Subquery for businesses where all content fields are completed in AiContentQueue
-        $completedSubquery = AiContentQueue::select('resource_id')
+        return AiContentQueue::select('resource_id')
             ->where('resource_type', 'business')
             ->whereIn('content_field', $fields)
             ->where('status', 'completed')
             ->groupBy('resource_id')
-            ->havingRaw('COUNT(DISTINCT content_field) >= ?', [$fieldCount]);
+            ->havingRaw('COUNT(DISTINCT content_field) >= ?', [count($fields)]);
+    }
 
-        $baseQuery = Business::query();
-
+    /**
+     * Apply the businesses content-generation listing filters to a query.
+     */
+    private function applyBusinessListFilters(Request $request, $query): void
+    {
         if ($request->filled('category_id')) {
-            $catId = (int)$request->category_id;
+            $catId = (int) $request->category_id;
             $subIds = Category::where('parent_id', $catId)->pluck('id')->toArray();
             $allCategoryIds = array_merge([$catId], $subIds);
 
-            $baseQuery->where(function($q) use ($allCategoryIds) {
+            $query->where(function ($q) use ($allCategoryIds) {
                 $q->whereIn('category_id', $allCategoryIds)
                   ->orWhereHas('subCategories', fn($sq) => $sq->whereIn('categories.id', $allCategoryIds));
             });
         }
         if ($request->filled('status')) {
-            $baseQuery->where('status', $request->status);
+            $query->where('status', $request->status);
         }
         if ($request->filled('search')) {
-            $baseQuery->whereHas('translations', function ($q) use ($request) {
+            $query->whereHas('translations', function ($q) use ($request) {
                 $q->where('lang_id', 1)->where('name', 'like', '%' . $request->search . '%');
             });
         }
+    }
+
+    /**
+     * Return IDs of filtered pending businesses whose overall status is not Processing.
+     */
+    private function getSubmittablePendingBusinessIds(Request $request): array
+    {
+        $fields = self::CONTENT_FIELDS;
+        $baseQuery = Business::query();
+        $this->applyBusinessListFilters($request, $baseQuery);
+
+        $candidateIds = $baseQuery
+            ->whereNotIn('id', $this->completedBusinessSubquery())
+            ->orderBy('id', 'desc')
+            ->pluck('id')
+            ->toArray();
+
+        if (empty($candidateIds)) {
+            return [];
+        }
+
+        $queueRows = AiContentQueue::select(['id', 'resource_id', 'content_field', 'status', 'updated_at'])
+            ->where('resource_type', 'business')
+            ->whereIn('resource_id', $candidateIds)
+            ->whereIn('content_field', $fields)
+            ->orderBy('updated_at')
+            ->orderBy('id')
+            ->get();
+
+        $latestStatusMap = [];
+        foreach ($queueRows as $row) {
+            $latestStatusMap[$row->resource_id][$row->content_field] = $row->status;
+        }
+
+        $submittableIds = [];
+        foreach ($candidateIds as $bizId) {
+            $bizStatuses = $latestStatusMap[$bizId] ?? [];
+            $hasFailed = false;
+            $hasProcessing = false;
+            foreach ($fields as $f) {
+                $status = $bizStatuses[$f] ?? null;
+                if ($status === 'failed') {
+                    $hasFailed = true;
+                } elseif ($status === 'processing' || $status === 'pending') {
+                    $hasProcessing = true;
+                }
+            }
+            if ($hasProcessing && !$hasFailed) {
+                continue;
+            }
+            $submittableIds[] = $bizId;
+        }
+
+        return $submittableIds;
+    }
+
+    public function businesses(Request $request)
+    {
+        $fields = self::CONTENT_FIELDS;
+
+        $completedSubquery = $this->completedBusinessSubquery();
+
+        $baseQuery = Business::query();
+        $this->applyBusinessListFilters($request, $baseQuery);
 
         $pendingCount   = (clone $baseQuery)->whereNotIn('id', $completedSubquery)->count();
         $completedCount = (clone $baseQuery)->whereIn('id', $completedSubquery)->count();
         $allCount       = (clone $baseQuery)->count();
+        $submittablePendingCount = count($this->getSubmittablePendingBusinessIds($request));
 
         $activeTab = $request->get('tab', 'pending');
         if (!in_array($activeTab, ['pending', 'completed', 'all'])) {
@@ -1349,7 +1419,7 @@ class ContentGenerationController extends Controller
 
         return view('Admin.content-generation.businesses', compact(
             'businesses', 'fieldStatusMap', 'categories', 'fields', 'configuredPrompts', 'lastPollAt', 'batchSize',
-            'activeTab', 'pendingCount', 'completedCount', 'allCount', 'perPage'
+            'activeTab', 'pendingCount', 'completedCount', 'allCount', 'perPage', 'submittablePendingCount'
         ));
     }
 
@@ -1837,18 +1907,31 @@ class ContentGenerationController extends Controller
     public function submitBatch(Request $request)
     {
         $validFields = array_merge(self::CONTENT_FIELDS, ['content', 'features', 'metatags']);
-        $request->validate([
-            'business_ids'   => 'required|array|min:1',
-            'business_ids.*' => 'integer|exists:businesses,id',
-            'fields'         => 'required|array|min:1',
-            'fields.*'       => 'string|in:' . implode(',', $validFields),
-            'provider'       => 'required|in:manual,openai,anthropic',
-            'batch_size'     => 'nullable|integer|min:1|max:50',
-        ]);
+        $submitAllPending = $request->boolean('submit_all_pending');
 
-        $provider    = $request->provider;
-        $businessIds = array_values(array_unique($request->business_ids));
-        $fields      = $request->fields;
+        $rules = [
+            'fields'     => 'required|array|min:1',
+            'fields.*'   => 'string|in:' . implode(',', $validFields),
+            'provider'   => 'required|in:manual,openai,anthropic',
+            'batch_size' => 'nullable|integer|min:1|max:50',
+        ];
+        if (!$submitAllPending) {
+            $rules['business_ids'] = 'required|array|min:1';
+            $rules['business_ids.*'] = 'integer|exists:businesses,id';
+        }
+        $request->validate($rules);
+
+        $provider = $request->provider;
+        $fields   = $request->fields;
+
+        if ($submitAllPending) {
+            $businessIds = $this->getSubmittablePendingBusinessIds($request);
+            if (empty($businessIds)) {
+                return back()->with('warning', 'No non-processing pending businesses found to submit.');
+            }
+        } else {
+            $businessIds = array_values(array_unique($request->business_ids));
+        }
 
         if ($request->filled('batch_size')) {
             WebSetting::updateOrCreate(['key' => 'ai_batch_size'], ['value' => (int)$request->batch_size]);

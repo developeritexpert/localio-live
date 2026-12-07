@@ -137,6 +137,10 @@
         <form id="batchForm" action="{{ route('content-gen.submit-batch') }}" method="POST">
             @csrf
             <input type="hidden" name="tab" value="{{ $activeTab }}">
+            <input type="hidden" name="submit_all_pending" id="submitAllPendingInput" value="0">
+            <input type="hidden" name="category_id" value="{{ request('category_id') }}">
+            <input type="hidden" name="status" value="{{ request('status') }}">
+            <input type="hidden" name="search" value="{{ request('search') }}">
 
             {{-- Batch Controls Bar --}}
             <div class="card card-bordered mb-3">
@@ -168,11 +172,19 @@
                             </div>
                         </div>
                         @endforeach
-                        <div class="col-auto ms-auto d-flex align-items-center gap-1">
+                        <div class="col-auto ms-auto d-flex flex-wrap align-items-center gap-1">
                             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectAll()">Select All</button>
                             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="deselectAll()">Clear</button>
                             <button type="submit" class="btn btn-sm btn-primary ms-1" id="submitBatchBtn" disabled>
                                 <em class="icon ni ni-send"></em> Submit Batch (<span id="selectedCount">0</span>)
+                            </button>
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-primary ms-1"
+                                    id="submitAllPendingBtn"
+                                    onclick="submitAllPending()"
+                                    {{ ($submittablePendingCount ?? 0) === 0 ? 'disabled' : '' }}
+                                    title="Submit all pending businesses that are not currently Processing">
+                                <em class="icon ni ni-send"></em> Submit All Pending (<span id="submittablePendingCount">{{ $submittablePendingCount ?? 0 }}</span>)
                             </button>
                             <button type="button" class="btn btn-sm btn-outline-danger ms-1" id="deleteSelectedBtn" onclick="deleteSelectedBusinesses()" disabled title="Delete selected businesses">
                                 <em class="icon ni ni-trash"></em> Delete Selected (<span id="selectedCountDelete">0</span>)
@@ -507,7 +519,31 @@ function uploadBusinessLogo(businessId, input) {
     });
 }
 
+document.getElementById('submitBatchBtn').addEventListener('click', function() {
+    document.getElementById('submitAllPendingInput').value = '0';
+});
+
+function submitAllPending() {
+    const pendingCount = parseInt(document.getElementById('submittablePendingCount')?.textContent || '0', 10);
+    if (pendingCount <= 0) {
+        return;
+    }
+    const checkedFields = document.querySelectorAll('.field-checkbox:checked').length;
+    if (checkedFields === 0) {
+        alert('Please select at least one content field to generate.');
+        return;
+    }
+    const providerEl = document.querySelector('#batchForm [name=provider]');
+    const providerLabel = providerEl ? providerEl.options[providerEl.selectedIndex].text : '';
+    const batchSize = document.querySelector('#batchForm [name=batch_size]')?.value || '1';
+    if (confirm(`Submit all ${pendingCount} non-processing pending business(es)?\n\nProvider: ${providerLabel}\nBatch size: ${batchSize} / batch`)) {
+        document.getElementById('submitAllPendingInput').value = '1';
+        document.getElementById('batchForm').submit();
+    }
+}
+
 function generateAll(businessId) {
+    document.getElementById('submitAllPendingInput').value = '0';
     document.querySelectorAll('.business-check').forEach(c => c.checked = false);
     const bCheck = document.querySelector('.business-check[value="' + businessId + '"]');
     if (bCheck) bCheck.checked = true;
