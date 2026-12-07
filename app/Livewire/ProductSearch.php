@@ -37,7 +37,8 @@ class ProductSearch extends Component
     public function performSearch()
     {
         if (!empty($this->searchTerm)) {
-            $this->searchResults = Business::with('translations')
+            $this->searchResults = Business::where('status', 1)
+                ->with('translations')
                 ->whereHas('translations', function ($query) {
                     $query->where('name', 'like', '%' . $this->searchTerm . '%')
                         ->where('lang_id', $this->lang_id);
@@ -72,10 +73,13 @@ class ProductSearch extends Component
 
     public function redirectToProduct($productId)
     {
-        $Business = Business::where('id', $productId)->with(['translations' => function ($query) {
+        $Business = Business::where('status', 1)->where('id', $productId)->with(['translations' => function ($query) {
             $query->where('lang_id', $this->lang_id);
         }])->first();
 
+        if (!$Business || $Business->translations->isEmpty()) {
+            return;
+        }
         $business_slug = $Business->translations->first()->slug;
         return redirect()->route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $business_slug]);  // Redirect to product details page
     }
@@ -83,7 +87,8 @@ class ProductSearch extends Component
     // Method to load products based on the search term (original functionality)
     public function loadbusinesses()
     {
-        $this->businesses = Business::with('translations')
+        $this->businesses = Business::where('status', 1)
+            ->with('translations')
             ->whereHas('languages', function ($query) {
                 $query->where('language_id', $this->lang_id);
             })

@@ -75,7 +75,8 @@ class SearchBar extends Component
     public function redirectToProduct($businessId)
     {
         $lang_id = getCurrentLanguageID();
-        $business = Business::where('id', $businessId)
+        $business = Business::where('status', 1)
+            ->where('id', $businessId)
             ->with(['translations' => function ($query) use ($lang_id) {
                 $query->where('lang_id', $lang_id);
             }])

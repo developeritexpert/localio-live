@@ -613,8 +613,8 @@ class ContentGenerationController extends Controller
                     $createdCount++;
                 }
 
-                // Ingest all other fields (category, descriptions, rating, usps, pros_cons, faqs, services)
-                $this->applyBusinessFields($business, $item);
+                // Ingest metadata/fields without activating draft status on JSON import
+                $this->applyBusinessFields($business, $item, false);
             }
 
             DB::commit();
@@ -928,7 +928,7 @@ class ContentGenerationController extends Controller
     /**
      * Helper to ingest and apply all structured fields for a business.
      */
-    public function applyBusinessFields(Business $business, array $item): int
+    public function applyBusinessFields(Business $business, array $item, bool $activate = false): int
     {
         $businessId = $business->id;
         $appliedCount = 0;
@@ -1243,7 +1243,7 @@ class ContentGenerationController extends Controller
             $appliedCount++;
         }
 
-        if ($appliedCount > 0) {
+        if ($activate && $appliedCount > 0) {
             $business->status = 1;
             $business->save();
             BusinessTranslation::where('business_id', $businessId)->update(['status' => 1]);
@@ -2594,7 +2594,7 @@ class ContentGenerationController extends Controller
     /**
      * GAP 1: Write the parsed JSON result into the correct Localio record columns.
      */
-    private function applyResultToRecord(AiContentQueue $item, array $data): void
+    private function applyResultToRecord(AiContentQueue $item, array $data, bool $activate = true): void
     {
         if ($item->resource_type === 'category_feature') {
             $featureId = $item->resource_id;
@@ -2863,8 +2863,11 @@ class ContentGenerationController extends Controller
                 $this->updateBusinessUrlFromBatch($bizRecord, $rawResultUrl);
             }
         }
-        Business::where('id', $businessId)->update(['status' => 1]);
-        BusinessTranslation::where('business_id', $businessId)->update(['status' => 1]);
+        $isNullRatingOnly = ($field === 'rating' && ($data['rating'] ?? ($data['value'] ?? null)) === null);
+        if ($activate && !$isNullRatingOnly) {
+            Business::where('id', $businessId)->update(['status' => 1]);
+            BusinessTranslation::where('business_id', $businessId)->update(['status' => 1]);
+        }
 
         // Sync English hashes to detect changes and flag outdated translations
         try {
@@ -4238,7 +4241,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 $biz = Business::create([
                     'permanent_url'        => $bizUrl ?: null,
                     'affiliate_link'       => $affLinkInitial ?: null,
-                    'status'               => 1,
+                    'status'               => 0,
                     'created_by'           => auth()->id() ?? 1,
                     'is_affiliate'         => $isAffInitial,
                     'active_all_countries' => 1,
@@ -4250,7 +4253,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                     'lang_id'     => 1,
                     'name'        => $cleanName,
                     'slug'        => $slug,
-                    'status'      => 1,
+                    'status'      => 0,
                 ]);
 
                 $biz->languages()->syncWithoutDetaching([1]);
@@ -4260,6 +4263,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             if (!$biz) continue;
             $bizId = $biz->id;
             $appliedBusinessesCount++;
+            $bizAppliedFields = 0;
 
             // Automatically fix/update permanent_url on existing businesses when batch provides a valid URL
             if (!empty($bizUrl)) {
@@ -4416,8 +4420,12 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
                 // Apply directly to database record
                 try {
-                    $this->applyResultToRecord($queueItem, $normalizedData);
+                    $this->applyResultToRecord($queueItem, $normalizedData, false);
                     $appliedFieldsCount++;
+                    $isSubstantive = ($field !== 'rating' || ($normalizedData['rating'] ?? null) !== null);
+                    if ($isSubstantive) {
+                        $bizAppliedFields++;
+                    }
                     if ($field === 'categories') {
                         $biz->refresh();
                     }
@@ -4507,9 +4515,17 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 }
             }
 
-            // Activate business on frontend now that content has been added
-            $biz->update(['status' => 1]);
-            BusinessTranslation::where('business_id', $bizId)->update(['status' => 1]);
+            $hasUploadedBatchInfo = $bizAppliedFields > 0
+                || !empty($glanceUpdates)
+                || !empty($serviceGuideUpdates)
+                || !empty($affLink)
+                || (!empty($bData['websites']) && is_array($bData['websites']));
+
+            if ($hasUploadedBatchInfo) {
+                // Activate business on frontend now that content has been added
+                $biz->update(['status' => 1]);
+                BusinessTranslation::where('business_id', $bizId)->update(['status' => 1]);
+            }
         }
 
             DB::commit();

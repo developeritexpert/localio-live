@@ -2126,6 +2126,23 @@ class BusinessEdit extends Component
         return isset($this->touchedFields[$field]) && $this->getErrorBag()->has($field);
     }
 
+    /**
+     * Determine whether manual content/information has been entered for this business.
+     */
+    protected function hasAddedBusinessInfo(): bool
+    {
+        return !empty(trim($this->business_description ?? ''))
+            || !empty(trim($this->short_description ?? ''))
+            || !empty(trim($this->long_preview_description ?? ''))
+            || !empty(trim($this->after_image_description ?? ''))
+            || !empty($this->admin_rating)
+            || !empty($this->businessPros)
+            || !empty($this->businessOfferings)
+            || !empty($this->businessUsps)
+            || !empty($this->businessFAQs)
+            || !empty($this->selectedFeatures);
+    }
+
     // create
     protected function createBusiness()
     {
@@ -2166,14 +2183,7 @@ class BusinessEdit extends Component
             }
         }
 
-        $hasAddedInfo = !empty(trim($this->business_description ?? ''))
-            || !empty(trim($this->short_description ?? ''))
-            || !empty($this->admin_rating)
-            || !empty($this->businessPros)
-            || !empty($this->businessOfferings)
-            || !empty($this->businessUsps);
-
-        $finalStatus = (!empty($this->status) || $hasAddedInfo) ? 1 : 0;
+        $finalStatus = (!empty($this->status) || $this->hasAddedBusinessInfo()) ? 1 : 0;
 
         return Business::create([
             'affiliate_partner' => $isAffVal ? ($this->affiliate_partner ?: 'partner') : null,
@@ -2249,7 +2259,7 @@ class BusinessEdit extends Component
             'secondary_keywords' => $this->secondary_keywords,
             'long_tail_keywords' => $this->long_tail_keywords,
             'high_intent_keywords' => $this->high_intent_keywords,
-            'status' => 1
+            'status' => (int) ($business->status ?? 0)
         ]);
     }
 
@@ -2297,14 +2307,7 @@ class BusinessEdit extends Component
             }
         }
 
-        $hasAddedInfo = !empty(trim($this->business_description ?? ''))
-            || !empty(trim($this->short_description ?? ''))
-            || !empty($this->admin_rating)
-            || !empty($this->businessPros)
-            || !empty($this->businessOfferings)
-            || !empty($this->businessUsps);
-
-        $finalStatus = (!empty($this->status) || $hasAddedInfo) ? 1 : 0;
+        $finalStatus = (!empty($this->status) || $this->hasAddedBusinessInfo()) ? 1 : 0;
 
         $business->update([
             'affiliate_partner' => $isAffVal ? ($this->affiliate_partner ?: 'partner') : null,
@@ -2388,7 +2391,7 @@ class BusinessEdit extends Component
                 'secondary_keywords' => $this->secondary_keywords,
                 'long_tail_keywords' => $this->long_tail_keywords,
                 'high_intent_keywords' => $this->high_intent_keywords,
-                'status' => 1
+                'status' => (int) ($business->status ?? 0)
             ]
         );
     }
