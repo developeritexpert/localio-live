@@ -2100,10 +2100,12 @@ class ContentGenerationController extends Controller
                 if (!empty($consList)) $availableConsStr = "- " . implode("\n- ", $consList);
             }
 
-            // Category list for categories field
+            // Category list for categories field (exclude linked/alias subcategories)
             $allCategoriesList = Category::whereNull('parent_id')
+                ->whereNull('target_category_id')
                 ->where('status', 1)
-                ->with(['children' => fn($q) => $q->where('status', 1)])
+                ->with(['children' => fn($q) => $q->whereNull('target_category_id')->where('status', 1)->orderBy('id')])
+                ->orderBy('id')
                 ->get()
                 ->map(function($cat) {
                     $subs = $cat->children->map(fn($c) => "[ID: {$c->id}] {$c->name}")->implode(', ');
@@ -3413,19 +3415,22 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         return (string)$job->id;
     }
 
-    public function downloadBatchJson(AiBatchJob $job)
+    /**
+     * Strict no-store/no-cache headers for dynamic admin batch & reference exports.
+     */
+    private function noCacheHeaders(array $extra = []): array
     {
-        $payload  = $this->buildCleanBatchPayload($job);
-        $content  = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        $filename = $this->getBatchJobFilenameCode($job) . '.json';
-
-        return response($content, 200, [
-            'Content-Type'        => 'application/json; charset=utf-8',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
-        ]);
+        return array_merge([
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+            'Pragma'        => 'no-cache',
+            'Expires'       => 'Sat, 01 Jan 2000 00:00:00 GMT',
+        ], $extra);
     }
 
-    public function downloadBulkBatchJson(Request $request)
+    /**
+     * Shared batch job query builder for ZIP and direct JSON bulk exports.
+     */
+    private function buildBatchJobsDownloadQuery(Request $request)
     {
         $query = AiBatchJob::query();
 
@@ -3436,14 +3441,53 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 $query->whereIn('id', $ids);
             }
         } elseif ($request->filled('status') && $request->status !== 'all') {
-            $query->where('status', $request->status);
-        } else {
-            if (!$request->filled('status')) {
-                $query->where('status', 'pending');
+            if ($request->status === 'pending') {
+                $query->whereIn('status', ['pending', 'processing']);
+            } else {
+                $query->where('status', $request->status);
             }
+        } elseif (!$request->filled('status')) {
+            $query->whereIn('status', ['pending', 'processing']);
         }
 
-        $jobs = $query->orderBy('id', 'desc')->get();
+        return $query;
+    }
+
+    /**
+     * Generate a collision-free filename for a batch job inside bulk exports.
+     */
+    private function formatUniqueBatchFilename(AiBatchJob $job, array &$usedFilenames): string
+    {
+        $baseName = $this->getBatchJobFilenameCode($job);
+        $filename = $baseName . '.json';
+
+        if (isset($usedFilenames[$filename])) {
+            $usedFilenames[$filename]++;
+            $filename = $baseName . '_' . $usedFilenames[$filename] . '.json';
+        } else {
+            $usedFilenames[$filename] = 1;
+        }
+
+        return $filename;
+    }
+
+    public function downloadBatchJson(AiBatchJob $job)
+    {
+        $payload  = $this->buildCleanBatchPayload($job);
+        $content  = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $filename = $this->getBatchJobFilenameCode($job) . '.json';
+
+        return response($content, 200, $this->noCacheHeaders([
+            'Content-Type'        => 'application/json; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+        ]));
+    }
+
+    public function downloadBulkBatchJson(Request $request)
+    {
+        $jobs = $this->buildBatchJobsDownloadQuery($request)
+            ->orderBy('id', 'desc')
+            ->get();
 
         if ($jobs->isEmpty()) {
             return back()->with('error', 'No batch jobs found matching your download criteria.');
@@ -3462,59 +3506,32 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         foreach ($jobs as $job) {
             $payload  = $this->buildCleanBatchPayload($job);
             $json     = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            $baseName = $this->getBatchJobFilenameCode($job);
-            $filename = $baseName . '.json';
-
-            if (isset($usedFilenames[$filename])) {
-                $usedFilenames[$filename]++;
-                $filename = $baseName . '_' . $usedFilenames[$filename] . '.json';
-            } else {
-                $usedFilenames[$filename] = 1;
-            }
+            $filename = $this->formatUniqueBatchFilename($job, $usedFilenames);
 
             $zip->addFromString($filename, $json);
         }
 
         $zip->close();
 
-        return response()->download($zipPath, $zipFileName, [
+        $response = response()->download($zipPath, $zipFileName, $this->noCacheHeaders([
             'Content-Type' => 'application/zip',
-        ])->deleteFileAfterSend(true);
+        ]))->deleteFileAfterSend(true);
+        $response->setPrivate();
+        $response->headers->set('Cache-Control', 'private, no-store, no-cache, must-revalidate, max-age=0');
+        return $response;
     }
 
     public function getBulkBatchPayloads(Request $request)
     {
-        $query = AiBatchJob::query();
-
-        if ($request->filled('ids')) {
-            $ids = is_array($request->ids) ? $request->ids : explode(',', (string)$request->ids);
-            $ids = array_filter(array_map('intval', $ids));
-            if (!empty($ids)) {
-                $query->whereIn('id', $ids);
-            }
-        } elseif ($request->filled('status') && $request->status !== 'all') {
-            $query->where('status', $request->status);
-        } else {
-            if (!$request->filled('status')) {
-                $query->where('status', 'pending');
-            }
-        }
-
-        $jobs = $query->orderBy('id', 'desc')->get();
+        $jobs = $this->buildBatchJobsDownloadQuery($request)
+            ->orderBy('id', 'desc')
+            ->get();
 
         $usedFilenames = [];
         $items = [];
         foreach ($jobs as $job) {
             $payload  = $this->buildCleanBatchPayload($job);
-            $baseName = $this->getBatchJobFilenameCode($job);
-            $filename = $baseName . '.json';
-
-            if (isset($usedFilenames[$filename])) {
-                $usedFilenames[$filename]++;
-                $filename = $baseName . '_' . $usedFilenames[$filename] . '.json';
-            } else {
-                $usedFilenames[$filename] = 1;
-            }
+            $filename = $this->formatUniqueBatchFilename($job, $usedFilenames);
 
             $items[] = [
                 'id'       => $job->id,
@@ -3528,15 +3545,18 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             'success' => true,
             'count'   => count($items),
             'items'   => $items,
-        ]);
+        ], 200, $this->noCacheHeaders());
     }
 
     public function downloadCategories()
     {
         $categories = Category::whereNull('parent_id')
+            ->whereNull('target_category_id')
             ->with([
                 'translation' => fn($q) => $q->where('lang_id', 1),
-                'children.translation' => fn($q) => $q->where('lang_id', 1),
+                'children' => fn($q) => $q->whereNull('target_category_id')
+                    ->orderBy('id')
+                    ->with(['translation' => fn($tq) => $tq->where('lang_id', 1)]),
             ])
             ->orderBy('id')
             ->get()
@@ -3562,10 +3582,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
         $json = json_encode($categories, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-        return response($json, 200, [
+        return response($json, 200, $this->noCacheHeaders([
             'Content-Type'        => 'application/json; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="localio_categories_and_ids.json"',
-        ]);
+        ]));
     }
 
     public function downloadCountries()
@@ -3581,10 +3601,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
         $json = json_encode($countries, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-        return response($json, 200, [
+        return response($json, 200, $this->noCacheHeaders([
             'Content-Type'        => 'application/json; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="localio_country_ids.json"',
-        ]);
+        ]));
     }
 
     public function downloadProsCons()
@@ -3624,10 +3644,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
         $json = json_encode($categories, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-        return response($json, 200, [
+        return response($json, 200, $this->noCacheHeaders([
             'Content-Type'        => 'application/json; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="localio_pros_and_cons_and_ids.json"',
-        ]);
+        ]));
     }
 
     public function downloadFeatures()
@@ -3662,10 +3682,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
         $json = json_encode($categories, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-        return response($json, 200, [
+        return response($json, 200, $this->noCacheHeaders([
             'Content-Type'        => 'application/json; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="localio_features_and_ids.json"',
-        ]);
+        ]));
     }
 
     // -------------------------------------------------------------------------

@@ -23,13 +23,13 @@
                             <em class="icon ni ni-download-cloud me-1"></em> Download Batch Jobs
                         </button>
                         <div class="dropdown-menu dropdown-menu-end shadow">
-                            <a class="dropdown-item d-flex align-items-center justify-content-between" href="{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'pending']) }}" title="Download all pending batch jobs inside a single ZIP archive">
+                            <a class="dropdown-item d-flex align-items-center justify-content-between" href="{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'pending', '_' => now()->timestamp]) }}" onclick="this.href='{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'pending']) }}&_=' + Date.now()" title="Download all pending batch jobs inside a single ZIP archive">
                                 <span><em class="icon ni ni-file-zip text-warning me-2 fs-5"></em> Download All Pending (ZIP)</span>
                                 @if(isset($pendingCount) && $pendingCount > 0)
                                     <span class="badge bg-warning ms-3">{{ $pendingCount }}</span>
                                 @endif
                             </a>
-                            <a class="dropdown-item d-flex align-items-center justify-content-between" href="{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'all']) }}" title="Download all batch jobs inside a single ZIP archive">
+                            <a class="dropdown-item d-flex align-items-center justify-content-between" href="{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'all', '_' => now()->timestamp]) }}" onclick="this.href='{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'all']) }}&_=' + Date.now()" title="Download all batch jobs inside a single ZIP archive">
                                 <span><em class="icon ni ni-archive text-primary me-2 fs-5"></em> Download All Jobs (ZIP)</span>
                                 @if(isset($totalCount) && $totalCount > 0)
                                     <span class="badge bg-secondary ms-3">{{ $totalCount }}</span>
@@ -51,16 +51,16 @@
                     <button type="button" class="btn btn-success btn-sm" onclick="openGlobalUploadModal()" title="Paste or upload ChatGPT result JSON — auto-detects batch ID">
                         <em class="icon ni ni-upload-cloud me-1"></em> Upload Batch Result
                     </button>
-                    <a href="{{ route('content-gen.download-categories') }}" class="btn btn-primary btn-sm" title="Download all category names with their IDs as JSON">
+                    <a href="{{ route('content-gen.download-categories', ['_' => now()->timestamp]) }}" onclick="this.href='{{ route('content-gen.download-categories') }}?_=' + Date.now()" class="btn btn-primary btn-sm" title="Download all category names with their IDs as JSON">
                         <em class="icon ni ni-folder me-1"></em> Categories & IDs
                     </a>
-                    <a href="{{ route('content-gen.download-countries') }}" class="btn btn-primary btn-sm" title="Download all supported country IDs and names as JSON">
+                    <a href="{{ route('content-gen.download-countries', ['_' => now()->timestamp]) }}" onclick="this.href='{{ route('content-gen.download-countries') }}?_=' + Date.now()" class="btn btn-primary btn-sm" title="Download all supported country IDs and names as JSON">
                         <em class="icon ni ni-globe me-1"></em> Country IDs
                     </a>
-                    <a href="{{ route('content-gen.download-pros-cons') }}" class="btn btn-primary btn-sm" title="Download all Pros & Cons with their IDs in each category as JSON">
+                    <a href="{{ route('content-gen.download-pros-cons', ['_' => now()->timestamp]) }}" onclick="this.href='{{ route('content-gen.download-pros-cons') }}?_=' + Date.now()" class="btn btn-primary btn-sm" title="Download all Pros & Cons with their IDs in each category as JSON">
                         <em class="icon ni ni-check-circle me-1"></em> Pros & Cons & IDs
                     </a>
-                    <a href="{{ route('content-gen.download-features') }}" class="btn btn-primary btn-sm" title="Download all Features with their IDs in each category as JSON">
+                    <a href="{{ route('content-gen.download-features', ['_' => now()->timestamp]) }}" onclick="this.href='{{ route('content-gen.download-features') }}?_=' + Date.now()" class="btn btn-primary btn-sm" title="Download all Features with their IDs in each category as JSON">
                         <em class="icon ni ni-grid-add me-1"></em> Features & IDs
                     </a>
                     <button type="button" class="btn btn-secondary btn-sm" onclick="openExampleModal()">
@@ -933,13 +933,14 @@ async function startDirectBulkDownload(status = 'pending', customIds = null) {
 
     let url = "{{ route('content-gen.batch-jobs.bulk-payloads') }}";
     if (customIds && customIds.length) {
-        url += '?ids=' + encodeURIComponent(customIds.join(','));
+        url += '?ids=' + encodeURIComponent(customIds.join(',')) + '&_=' + Date.now();
     } else {
-        url += '?status=' + encodeURIComponent(status);
+        url += '?status=' + encodeURIComponent(status) + '&_=' + Date.now();
     }
 
     try {
         const response = await fetch(url, {
+            cache: 'no-store',
             headers: { 'X-Requested-With': 'XMLHttpRequest' }
         });
         const data = await response.json();
@@ -1047,7 +1048,7 @@ function downloadSelected(type) {
     }
 
     if (type === 'zip') {
-        window.location.href = "{{ route('content-gen.batch-jobs.download-bulk') }}?ids=" + selected.join(',');
+        window.location.href = "{{ route('content-gen.batch-jobs.download-bulk') }}?ids=" + encodeURIComponent(selected.join(',')) + "&_=" + Date.now();
     } else {
         startDirectBulkDownload('custom', selected);
     }
