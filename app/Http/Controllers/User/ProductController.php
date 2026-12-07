@@ -44,7 +44,7 @@ class ProductController extends Controller
             });
         });
 
-        if (!auth()->check() || !(optional(auth()->user())->role === 'admin' || optional(auth()->user())->role === 'superadmin' || !empty(optional(auth()->user())->is_admin))) {
+        if (!auth()->check() || optional(auth()->user())->user_type !== 'admin') {
             $businessQuery->where('status', 1);
         }
 
@@ -701,6 +701,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
             },
             'offerProducts.plans.planFeatures',
         ])
+        ->where('status', 1)
         ->whereIn('id', $comparedProductIds)
         ->get();
             // dd($businesses);
@@ -830,6 +831,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
             },
             'offerProducts.plans.planFeatures',
         ])
+        ->where('status', 1)
         ->whereHas('translations', function($query) use ($slugs) {
             $query->whereIn('slug', $slugs);
         })
@@ -900,6 +902,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
             $businesses = Business::with([
                 'translations' => fn($q) => $q->where('lang_id', $lang_id)
             ])
+            ->where('status', 1)
             ->whereIn('id', $productIds)
             ->get()
             ->sortBy(fn($m) => array_search($m->id, $productIds))
@@ -1391,7 +1394,8 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
         $recentIds = session()->get('recently_viewed_biz_' . $business->id, []);
         $recentlyViewedComparisons = collect();
         if (!empty($recentIds)) {
-            $recentlyViewedComparisons = Business::whereIn('id', $recentIds)
+            $recentlyViewedComparisons = Business::where('status', 1)
+                ->whereIn('id', $recentIds)
                 ->where('id', '!=', $business->id)
                 ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id), 'reviews' => fn($q) => $q->whereIn('status', ['published', 'active'])])
                 ->get();

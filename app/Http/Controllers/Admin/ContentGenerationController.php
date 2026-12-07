@@ -613,8 +613,8 @@ class ContentGenerationController extends Controller
                     $createdCount++;
                 }
 
-                // Ingest all other fields (category, descriptions, rating, usps, pros_cons, faqs, services)
-                $this->applyBusinessFields($business, $item);
+                // Ingest metadata/fields without activating draft status on JSON import
+                $this->applyBusinessFields($business, $item, false);
             }
 
             DB::commit();
@@ -928,7 +928,7 @@ class ContentGenerationController extends Controller
     /**
      * Helper to ingest and apply all structured fields for a business.
      */
-    public function applyBusinessFields(Business $business, array $item): int
+    public function applyBusinessFields(Business $business, array $item, bool $activate = false): int
     {
         $businessId = $business->id;
         $appliedCount = 0;
@@ -1243,7 +1243,7 @@ class ContentGenerationController extends Controller
             $appliedCount++;
         }
 
-        if ($appliedCount > 0) {
+        if ($activate && $appliedCount > 0) {
             $business->status = 1;
             $business->save();
             BusinessTranslation::where('business_id', $businessId)->update(['status' => 1]);
@@ -1252,43 +1252,113 @@ class ContentGenerationController extends Controller
         return $appliedCount;
     }
 
-    public function businesses(Request $request)
+    /**
+     * Subquery returning business IDs where every content field is completed.
+     */
+    private function completedBusinessSubquery()
     {
-        $fields     = self::CONTENT_FIELDS;
-        $fieldCount = count($fields);
+        $fields = self::CONTENT_FIELDS;
 
-        // Subquery for businesses where all content fields are completed in AiContentQueue
-        $completedSubquery = AiContentQueue::select('resource_id')
+        return AiContentQueue::select('resource_id')
             ->where('resource_type', 'business')
             ->whereIn('content_field', $fields)
             ->where('status', 'completed')
             ->groupBy('resource_id')
-            ->havingRaw('COUNT(DISTINCT content_field) >= ?', [$fieldCount]);
+            ->havingRaw('COUNT(DISTINCT content_field) >= ?', [count($fields)]);
+    }
 
-        $baseQuery = Business::query();
-
+    /**
+     * Apply the businesses content-generation listing filters to a query.
+     */
+    private function applyBusinessListFilters(Request $request, $query): void
+    {
         if ($request->filled('category_id')) {
-            $catId = (int)$request->category_id;
+            $catId = (int) $request->category_id;
             $subIds = Category::where('parent_id', $catId)->pluck('id')->toArray();
             $allCategoryIds = array_merge([$catId], $subIds);
 
-            $baseQuery->where(function($q) use ($allCategoryIds) {
+            $query->where(function ($q) use ($allCategoryIds) {
                 $q->whereIn('category_id', $allCategoryIds)
                   ->orWhereHas('subCategories', fn($sq) => $sq->whereIn('categories.id', $allCategoryIds));
             });
         }
         if ($request->filled('status')) {
-            $baseQuery->where('status', $request->status);
+            $query->where('status', $request->status);
         }
         if ($request->filled('search')) {
-            $baseQuery->whereHas('translations', function ($q) use ($request) {
+            $query->whereHas('translations', function ($q) use ($request) {
                 $q->where('lang_id', 1)->where('name', 'like', '%' . $request->search . '%');
             });
         }
+    }
+
+    /**
+     * Return IDs of filtered pending businesses whose overall status is not Processing.
+     */
+    private function getSubmittablePendingBusinessIds(Request $request): array
+    {
+        $fields = self::CONTENT_FIELDS;
+        $baseQuery = Business::query();
+        $this->applyBusinessListFilters($request, $baseQuery);
+
+        $candidateIds = $baseQuery
+            ->whereNotIn('id', $this->completedBusinessSubquery())
+            ->orderBy('id', 'desc')
+            ->pluck('id')
+            ->toArray();
+
+        if (empty($candidateIds)) {
+            return [];
+        }
+
+        $queueRows = AiContentQueue::select(['id', 'resource_id', 'content_field', 'status', 'updated_at'])
+            ->where('resource_type', 'business')
+            ->whereIn('resource_id', $candidateIds)
+            ->whereIn('content_field', $fields)
+            ->orderBy('updated_at')
+            ->orderBy('id')
+            ->get();
+
+        $latestStatusMap = [];
+        foreach ($queueRows as $row) {
+            $latestStatusMap[$row->resource_id][$row->content_field] = $row->status;
+        }
+
+        $submittableIds = [];
+        foreach ($candidateIds as $bizId) {
+            $bizStatuses = $latestStatusMap[$bizId] ?? [];
+            $hasFailed = false;
+            $hasProcessing = false;
+            foreach ($fields as $f) {
+                $status = $bizStatuses[$f] ?? null;
+                if ($status === 'failed') {
+                    $hasFailed = true;
+                } elseif ($status === 'processing' || $status === 'pending') {
+                    $hasProcessing = true;
+                }
+            }
+            if ($hasProcessing && !$hasFailed) {
+                continue;
+            }
+            $submittableIds[] = $bizId;
+        }
+
+        return $submittableIds;
+    }
+
+    public function businesses(Request $request)
+    {
+        $fields = self::CONTENT_FIELDS;
+
+        $completedSubquery = $this->completedBusinessSubquery();
+
+        $baseQuery = Business::query();
+        $this->applyBusinessListFilters($request, $baseQuery);
 
         $pendingCount   = (clone $baseQuery)->whereNotIn('id', $completedSubquery)->count();
         $completedCount = (clone $baseQuery)->whereIn('id', $completedSubquery)->count();
         $allCount       = (clone $baseQuery)->count();
+        $submittablePendingCount = count($this->getSubmittablePendingBusinessIds($request));
 
         $activeTab = $request->get('tab', 'pending');
         if (!in_array($activeTab, ['pending', 'completed', 'all'])) {
@@ -1349,7 +1419,7 @@ class ContentGenerationController extends Controller
 
         return view('Admin.content-generation.businesses', compact(
             'businesses', 'fieldStatusMap', 'categories', 'fields', 'configuredPrompts', 'lastPollAt', 'batchSize',
-            'activeTab', 'pendingCount', 'completedCount', 'allCount', 'perPage'
+            'activeTab', 'pendingCount', 'completedCount', 'allCount', 'perPage', 'submittablePendingCount'
         ));
     }
 
@@ -1837,18 +1907,31 @@ class ContentGenerationController extends Controller
     public function submitBatch(Request $request)
     {
         $validFields = array_merge(self::CONTENT_FIELDS, ['content', 'features', 'metatags']);
-        $request->validate([
-            'business_ids'   => 'required|array|min:1',
-            'business_ids.*' => 'integer|exists:businesses,id',
-            'fields'         => 'required|array|min:1',
-            'fields.*'       => 'string|in:' . implode(',', $validFields),
-            'provider'       => 'required|in:manual,openai,anthropic',
-            'batch_size'     => 'nullable|integer|min:1|max:50',
-        ]);
+        $submitAllPending = $request->boolean('submit_all_pending');
 
-        $provider    = $request->provider;
-        $businessIds = array_values(array_unique($request->business_ids));
-        $fields      = $request->fields;
+        $rules = [
+            'fields'     => 'required|array|min:1',
+            'fields.*'   => 'string|in:' . implode(',', $validFields),
+            'provider'   => 'required|in:manual,openai,anthropic',
+            'batch_size' => 'nullable|integer|min:1|max:50',
+        ];
+        if (!$submitAllPending) {
+            $rules['business_ids'] = 'required|array|min:1';
+            $rules['business_ids.*'] = 'integer|exists:businesses,id';
+        }
+        $request->validate($rules);
+
+        $provider = $request->provider;
+        $fields   = $request->fields;
+
+        if ($submitAllPending) {
+            $businessIds = $this->getSubmittablePendingBusinessIds($request);
+            if (empty($businessIds)) {
+                return back()->with('warning', 'No non-processing pending businesses found to submit.');
+            }
+        } else {
+            $businessIds = array_values(array_unique($request->business_ids));
+        }
 
         if ($request->filled('batch_size')) {
             WebSetting::updateOrCreate(['key' => 'ai_batch_size'], ['value' => (int)$request->batch_size]);
@@ -2017,10 +2100,12 @@ class ContentGenerationController extends Controller
                 if (!empty($consList)) $availableConsStr = "- " . implode("\n- ", $consList);
             }
 
-            // Category list for categories field
+            // Category list for categories field (exclude linked/alias subcategories)
             $allCategoriesList = Category::whereNull('parent_id')
+                ->whereNull('target_category_id')
                 ->where('status', 1)
-                ->with(['children' => fn($q) => $q->where('status', 1)])
+                ->with(['children' => fn($q) => $q->whereNull('target_category_id')->where('status', 1)->orderBy('id')])
+                ->orderBy('id')
                 ->get()
                 ->map(function($cat) {
                     $subs = $cat->children->map(fn($c) => "[ID: {$c->id}] {$c->name}")->implode(', ');
@@ -2511,7 +2596,7 @@ class ContentGenerationController extends Controller
     /**
      * GAP 1: Write the parsed JSON result into the correct Localio record columns.
      */
-    private function applyResultToRecord(AiContentQueue $item, array $data): void
+    private function applyResultToRecord(AiContentQueue $item, array $data, bool $activate = true): void
     {
         if ($item->resource_type === 'category_feature') {
             $featureId = $item->resource_id;
@@ -2780,8 +2865,11 @@ class ContentGenerationController extends Controller
                 $this->updateBusinessUrlFromBatch($bizRecord, $rawResultUrl);
             }
         }
-        Business::where('id', $businessId)->update(['status' => 1]);
-        BusinessTranslation::where('business_id', $businessId)->update(['status' => 1]);
+        $isNullRatingOnly = ($field === 'rating' && ($data['rating'] ?? ($data['value'] ?? null)) === null);
+        if ($activate && !$isNullRatingOnly) {
+            Business::where('id', $businessId)->update(['status' => 1]);
+            BusinessTranslation::where('business_id', $businessId)->update(['status' => 1]);
+        }
 
         // Sync English hashes to detect changes and flag outdated translations
         try {
@@ -3327,19 +3415,22 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         return (string)$job->id;
     }
 
-    public function downloadBatchJson(AiBatchJob $job)
+    /**
+     * Strict no-store/no-cache headers for dynamic admin batch & reference exports.
+     */
+    private function noCacheHeaders(array $extra = []): array
     {
-        $payload  = $this->buildCleanBatchPayload($job);
-        $content  = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        $filename = $this->getBatchJobFilenameCode($job) . '.json';
-
-        return response($content, 200, [
-            'Content-Type'        => 'application/json; charset=utf-8',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
-        ]);
+        return array_merge([
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+            'Pragma'        => 'no-cache',
+            'Expires'       => 'Sat, 01 Jan 2000 00:00:00 GMT',
+        ], $extra);
     }
 
-    public function downloadBulkBatchJson(Request $request)
+    /**
+     * Shared batch job query builder for ZIP and direct JSON bulk exports.
+     */
+    private function buildBatchJobsDownloadQuery(Request $request)
     {
         $query = AiBatchJob::query();
 
@@ -3350,14 +3441,53 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 $query->whereIn('id', $ids);
             }
         } elseif ($request->filled('status') && $request->status !== 'all') {
-            $query->where('status', $request->status);
-        } else {
-            if (!$request->filled('status')) {
-                $query->where('status', 'pending');
+            if ($request->status === 'pending') {
+                $query->whereIn('status', ['pending', 'processing']);
+            } else {
+                $query->where('status', $request->status);
             }
+        } elseif (!$request->filled('status')) {
+            $query->whereIn('status', ['pending', 'processing']);
         }
 
-        $jobs = $query->orderBy('id', 'desc')->get();
+        return $query;
+    }
+
+    /**
+     * Generate a collision-free filename for a batch job inside bulk exports.
+     */
+    private function formatUniqueBatchFilename(AiBatchJob $job, array &$usedFilenames): string
+    {
+        $baseName = $this->getBatchJobFilenameCode($job);
+        $filename = $baseName . '.json';
+
+        if (isset($usedFilenames[$filename])) {
+            $usedFilenames[$filename]++;
+            $filename = $baseName . '_' . $usedFilenames[$filename] . '.json';
+        } else {
+            $usedFilenames[$filename] = 1;
+        }
+
+        return $filename;
+    }
+
+    public function downloadBatchJson(AiBatchJob $job)
+    {
+        $payload  = $this->buildCleanBatchPayload($job);
+        $content  = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $filename = $this->getBatchJobFilenameCode($job) . '.json';
+
+        return response($content, 200, $this->noCacheHeaders([
+            'Content-Type'        => 'application/json; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+        ]));
+    }
+
+    public function downloadBulkBatchJson(Request $request)
+    {
+        $jobs = $this->buildBatchJobsDownloadQuery($request)
+            ->orderBy('id', 'desc')
+            ->get();
 
         if ($jobs->isEmpty()) {
             return back()->with('error', 'No batch jobs found matching your download criteria.');
@@ -3376,59 +3506,32 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         foreach ($jobs as $job) {
             $payload  = $this->buildCleanBatchPayload($job);
             $json     = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            $baseName = $this->getBatchJobFilenameCode($job);
-            $filename = $baseName . '.json';
-
-            if (isset($usedFilenames[$filename])) {
-                $usedFilenames[$filename]++;
-                $filename = $baseName . '_' . $usedFilenames[$filename] . '.json';
-            } else {
-                $usedFilenames[$filename] = 1;
-            }
+            $filename = $this->formatUniqueBatchFilename($job, $usedFilenames);
 
             $zip->addFromString($filename, $json);
         }
 
         $zip->close();
 
-        return response()->download($zipPath, $zipFileName, [
+        $response = response()->download($zipPath, $zipFileName, $this->noCacheHeaders([
             'Content-Type' => 'application/zip',
-        ])->deleteFileAfterSend(true);
+        ]))->deleteFileAfterSend(true);
+        $response->setPrivate();
+        $response->headers->set('Cache-Control', 'private, no-store, no-cache, must-revalidate, max-age=0');
+        return $response;
     }
 
     public function getBulkBatchPayloads(Request $request)
     {
-        $query = AiBatchJob::query();
-
-        if ($request->filled('ids')) {
-            $ids = is_array($request->ids) ? $request->ids : explode(',', (string)$request->ids);
-            $ids = array_filter(array_map('intval', $ids));
-            if (!empty($ids)) {
-                $query->whereIn('id', $ids);
-            }
-        } elseif ($request->filled('status') && $request->status !== 'all') {
-            $query->where('status', $request->status);
-        } else {
-            if (!$request->filled('status')) {
-                $query->where('status', 'pending');
-            }
-        }
-
-        $jobs = $query->orderBy('id', 'desc')->get();
+        $jobs = $this->buildBatchJobsDownloadQuery($request)
+            ->orderBy('id', 'desc')
+            ->get();
 
         $usedFilenames = [];
         $items = [];
         foreach ($jobs as $job) {
             $payload  = $this->buildCleanBatchPayload($job);
-            $baseName = $this->getBatchJobFilenameCode($job);
-            $filename = $baseName . '.json';
-
-            if (isset($usedFilenames[$filename])) {
-                $usedFilenames[$filename]++;
-                $filename = $baseName . '_' . $usedFilenames[$filename] . '.json';
-            } else {
-                $usedFilenames[$filename] = 1;
-            }
+            $filename = $this->formatUniqueBatchFilename($job, $usedFilenames);
 
             $items[] = [
                 'id'       => $job->id,
@@ -3442,15 +3545,18 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             'success' => true,
             'count'   => count($items),
             'items'   => $items,
-        ]);
+        ], 200, $this->noCacheHeaders());
     }
 
     public function downloadCategories()
     {
         $categories = Category::whereNull('parent_id')
+            ->whereNull('target_category_id')
             ->with([
                 'translation' => fn($q) => $q->where('lang_id', 1),
-                'children.translation' => fn($q) => $q->where('lang_id', 1),
+                'children' => fn($q) => $q->whereNull('target_category_id')
+                    ->orderBy('id')
+                    ->with(['translation' => fn($tq) => $tq->where('lang_id', 1)]),
             ])
             ->orderBy('id')
             ->get()
@@ -3476,10 +3582,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
         $json = json_encode($categories, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-        return response($json, 200, [
+        return response($json, 200, $this->noCacheHeaders([
             'Content-Type'        => 'application/json; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="localio_categories_and_ids.json"',
-        ]);
+        ]));
     }
 
     public function downloadCountries()
@@ -3495,10 +3601,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
         $json = json_encode($countries, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-        return response($json, 200, [
+        return response($json, 200, $this->noCacheHeaders([
             'Content-Type'        => 'application/json; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="localio_country_ids.json"',
-        ]);
+        ]));
     }
 
     public function downloadProsCons()
@@ -3538,10 +3644,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
         $json = json_encode($categories, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-        return response($json, 200, [
+        return response($json, 200, $this->noCacheHeaders([
             'Content-Type'        => 'application/json; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="localio_pros_and_cons_and_ids.json"',
-        ]);
+        ]));
     }
 
     public function downloadFeatures()
@@ -3576,10 +3682,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
         $json = json_encode($categories, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-        return response($json, 200, [
+        return response($json, 200, $this->noCacheHeaders([
             'Content-Type'        => 'application/json; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="localio_features_and_ids.json"',
-        ]);
+        ]));
     }
 
     // -------------------------------------------------------------------------
@@ -4155,7 +4261,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 $biz = Business::create([
                     'permanent_url'        => $bizUrl ?: null,
                     'affiliate_link'       => $affLinkInitial ?: null,
-                    'status'               => 1,
+                    'status'               => 0,
                     'created_by'           => auth()->id() ?? 1,
                     'is_affiliate'         => $isAffInitial,
                     'active_all_countries' => 1,
@@ -4167,7 +4273,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                     'lang_id'     => 1,
                     'name'        => $cleanName,
                     'slug'        => $slug,
-                    'status'      => 1,
+                    'status'      => 0,
                 ]);
 
                 $biz->languages()->syncWithoutDetaching([1]);
@@ -4177,6 +4283,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             if (!$biz) continue;
             $bizId = $biz->id;
             $appliedBusinessesCount++;
+            $bizAppliedFields = 0;
 
             // Automatically fix/update permanent_url on existing businesses when batch provides a valid URL
             if (!empty($bizUrl)) {
@@ -4333,8 +4440,12 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
                 // Apply directly to database record
                 try {
-                    $this->applyResultToRecord($queueItem, $normalizedData);
+                    $this->applyResultToRecord($queueItem, $normalizedData, false);
                     $appliedFieldsCount++;
+                    $isSubstantive = ($field !== 'rating' || ($normalizedData['rating'] ?? null) !== null);
+                    if ($isSubstantive) {
+                        $bizAppliedFields++;
+                    }
                     if ($field === 'categories') {
                         $biz->refresh();
                     }
@@ -4424,9 +4535,17 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 }
             }
 
-            // Activate business on frontend now that content has been added
-            $biz->update(['status' => 1]);
-            BusinessTranslation::where('business_id', $bizId)->update(['status' => 1]);
+            $hasUploadedBatchInfo = $bizAppliedFields > 0
+                || !empty($glanceUpdates)
+                || !empty($serviceGuideUpdates)
+                || !empty($affLink)
+                || (!empty($bData['websites']) && is_array($bData['websites']));
+
+            if ($hasUploadedBatchInfo) {
+                // Activate business on frontend now that content has been added
+                $biz->update(['status' => 1]);
+                BusinessTranslation::where('business_id', $bizId)->update(['status' => 1]);
+            }
         }
 
             DB::commit();

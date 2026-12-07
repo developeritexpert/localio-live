@@ -72,7 +72,7 @@ class ExclusiveBusinesses extends Component
     protected function buildFiltersFromOfferedProducts()
     {
         // Get businesses with products that have valid discounts (same logic as getProductsProperty)
-        $businesses = Business::whereHas('translations', function ($q) {
+        $businesses = Business::where('status', 1)->whereHas('translations', function ($q) {
             $q->where('lang_id', $this->lang_id);
         })->whereHas('languages', function ($query) {
             $query->where('language_id', $this->lang_id);
@@ -350,7 +350,7 @@ class ExclusiveBusinesses extends Component
     public function getProductsProperty()
     {
         // Start with businesses query
-        $query = Business::whereHas('translations', function ($q) {
+        $query = Business::where('status', 1)->whereHas('translations', function ($q) {
             $q->where('lang_id', $this->lang_id);
         })->whereHas('languages', function ($query) {
             $query->where('language_id', $this->lang_id);

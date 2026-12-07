@@ -63,6 +63,7 @@ if (!$isValidCategory) {
                     $q->where('lang_id', $lang_id);
                 }
             ])
+            ->where('status', 1)
             ->whereIn('id', $productIds)
             ->get()
             ->sortBy(function($model) use ($productIds) {
@@ -99,6 +100,7 @@ if (!$isValidCategory) {
                     $q->where('lang_id', $lang_id);
                 }
             ])
+            ->where('status', 1)
             ->whereIn('id', $this->comparedProductIds)
             ->get()
             ->sortBy(function($model) {

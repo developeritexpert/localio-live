@@ -50,10 +50,13 @@ class HeaderSearchBar extends Component
     public function redirectToProduct($productId)
     {
         $lang_id=getCurrentLanguageID();
-        $Business=Business::where('id',$productId)->with(['translations'=> function ($query) use ($lang_id){
+        $Business = Business::where('status', 1)->where('id', $productId)->with(['translations' => function ($query) use ($lang_id) {
             $query->where('lang_id', $lang_id);
-        } ])->first();
-    $busienss_slug=$Business->translations->first()->slug;
+        }])->first();
+        if (!$Business || $Business->translations->isEmpty()) {
+            return;
+        }
+        $busienss_slug = $Business->translations->first()->slug;
         return redirect()->route('user.product_detail', ['locale' => app()->getLocale(),'id' => $busienss_slug]);  // Redirect to product details page
     }
 
