@@ -1166,7 +1166,9 @@
                                     <code>category_cap</code>: e.g. <code>"Web hosting"</code><br>
                                     <code>category_tc</code>: e.g. <code>"Web Hosting"</code><br>
                                     <code>category_lc</code>: e.g. <code>"web hosting"</code><br>
-                                    <code>page_title</code>, <code>page_title_addition</code>, <code>comparison_slug</code>
+                                    <code>page_title</code>: Page Title (H1 Heading) (aliases: <code>h1_heading</code>, <code>h1</code>)<br>
+                                    <code>page_title_addition</code>: H1 addition (e.g. <code>"[country2] ([year])"</code>)<br>
+                                    <code>comparison_slug</code>
                                 </div>
                                 <div class="col-md-6">
                                     <strong class="d-block text-dark">Entities:</strong>
@@ -1178,8 +1180,7 @@
                                     <code>glance_option_3_label</code>, <code>glance_option_4_label</code><br>
                                     <code>description</code>: Overview / header paragraph (HTML)<br>
                                     <code>default_rating_criteria</code>: <code>{"pricing_value": "...", "features_functionality": "..."}</code><br>
-                                    <code>custom_rating_criteria</code>: <code>[{"name": "...", "description": "..."}]</code><br>
-                                    <code>text_sections</code>: <code>[{"h2_title": "...", "h2_text": "...", "sub_sections": [...]}]</code>
+                                    <code>custom_rating_criteria</code>: <code>[{"name": "...", "description": "..."}]</code>
                                 </div>
                             </div>
                         </div>
@@ -1641,7 +1642,7 @@
             "entity2_short_lc": "service",
             "entities2_short_cap": "Services",
             "entities2_short_lc": "services",
-            "page_title": "Web Hosting Comparison",
+            "page_title": "Web hosting comparison",
             "page_title_addition": "[country2] ([year])",
             "comparison_slug": "web-hosting-comparison",
             "glance_option_3_label": "Hosting options",
@@ -1664,18 +1665,6 @@
                 {
                     "name": "Customer Support",
                     "description": "24/7 technical support responsiveness and knowledge"
-                }
-            ],
-            "text_sections": [
-                {
-                    "h2_title": "How to Choose the Best Web Hosting",
-                    "h2_text": "<p>When selecting a web host, evaluate your expected traffic, required server resources, and database options.</p>",
-                    "sub_sections": [
-                        {
-                            "h3_title": "What is the difference between Shared and VPS hosting?",
-                            "h3_text": "<p>Shared hosting shares server resources among multiple tenants, whereas VPS provides isolated virtual resources.</p>"
-                        }
-                    ]
                 }
             ]
         };
@@ -1703,7 +1692,7 @@
             "entity2_short_lc": "service",
             "entities2_short_cap": "Services",
             "entities2_short_lc": "services",
-            "page_title": "Cloud Hosting Comparison",
+            "page_title": "Cloud hosting comparison",
             "page_title_addition": "[country2] ([year])",
             "comparison_slug": "cloud-hosting-comparison",
             "glance_option_3_label": "Cloud architecture",
@@ -1717,13 +1706,6 @@
                 {
                     "name": "Elastic Scalability",
                     "description": "Auto-scaling capabilities during high-traffic surges"
-                }
-            ],
-            "text_sections": [
-                {
-                    "h2_title": "Understanding Cloud Infrastructure",
-                    "h2_text": "<p>Cloud hosting leverages distributed virtual networks to guarantee high availability and fault tolerance.</p>",
-                    "sub_sections": []
                 }
             ]
         };
@@ -1837,8 +1819,13 @@
                 if (data.entities2_short_cap !== undefined) $('#entities2_short_cap').val(data.entities2_short_cap);
                 if (data.entities2_short_lc !== undefined) $('#entities2_short_lc').val(data.entities2_short_lc);
 
-                // 4. Page Title, Addition & Comparison Slug
-                if (data.page_title !== undefined) $('#page_title').val(data.page_title);
+                // 4. Page Title (H1 Heading), Addition & Comparison Slug
+                const pageTitleVal = data.page_title !== undefined
+                    ? data.page_title
+                    : (data.h1_heading !== undefined
+                        ? data.h1_heading
+                        : (data.page_title_h1 !== undefined ? data.page_title_h1 : data.h1));
+                if (pageTitleVal !== undefined) $('#page_title').val(pageTitleVal);
                 if (data.page_title_addition !== undefined) $('#page_title_addition').val(data.page_title_addition);
                 if (data.comparison_slug !== undefined) {
                     $('#comparison_slug').val(data.comparison_slug);
@@ -1941,67 +1928,6 @@
                     });
                 }
 
-                // 12. Dynamic Text Sections (H2 & H3)
-                const textSecs = data.text_sections || data.sections;
-                if (Array.isArray(textSecs) && textSecs.length > 0) {
-                    // Destroy existing CKEditors
-                    $('#categoryTextSectionsContainer').find('textarea.rich-editor').each(function() {
-                        if (this.ckeditorInstance) {
-                            this.ckeditorInstance.destroy();
-                        }
-                    });
-                    $('#categoryTextSectionsContainer').empty();
-                    catSectionCounter = 0;
-
-                    textSecs.forEach((sec, sIdx) => {
-                        let currentCount = sIdx + 1;
-                        let secHtml = `
-                        <div class="section-card border rounded p-3 mb-3 bg-white" data-section-index="${sIdx}">
-                            <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
-                                <h6 class="fw-bold mb-0 text-dark">Section ${currentCount}</h6>
-                                <button type="button" class="btn btn-sm btn-danger remove-section-btn">Delete Section</button>
-                            </div>
-                            <div class="row g-3">
-                                <div class="col-12">
-                                    <label class="form-label fw-bold">Headline (H2)</label>
-                                    <input type="text" class="form-control" name="text_sections[${sIdx}][h2_title]" value="${$('<div>').text(sec.h2_title || '').html()}" placeholder="e.g. About web hosting">
-                                </div>
-                                <div class="col-12">
-                                    <label class="form-label fw-bold">Headline Content (Rich Editor)</label>
-                                    <textarea class="form-control rich-editor" rows="4" name="text_sections[${sIdx}][h2_text]" placeholder="Enter main content for this H2 section...">${$('<div>').text(sec.h2_text || '').html()}</textarea>
-                                </div>
-                                <div class="col-12">
-                                    <div class="d-flex justify-content-between align-items-center mb-2">
-                                        <label class="form-label fw-bold text-secondary mb-0">Sub-sections (H3 Sub-headlines)</label>
-                                        <button type="button" class="btn btn-xs btn-outline-primary add-sub-section-btn" data-section-index="${sIdx}">+ Add Sub-headline (H3)</button>
-                                    </div>
-                                    <div class="sub-sections-container ps-3 border-start">`;
-
-                        const subList = sec.sub_sections || sec.subsections || [];
-                        if (Array.isArray(subList)) {
-                            subList.forEach((sub, subIdx) => {
-                                secHtml += `
-                                <div class="sub-section-item border rounded p-2 mb-2 bg-light" data-sub-index="${subIdx}">
-                                    <div class="d-flex justify-content-between align-items-center mb-2">
-                                        <span class="small fw-bold text-muted">Sub-headline (H3)</span>
-                                        <button type="button" class="btn btn-xs btn-outline-danger remove-sub-btn">Remove</button>
-                                    </div>
-                                    <input type="text" class="form-control form-control-sm mb-2" name="text_sections[${sIdx}][sub_sections][${subIdx}][h3_title]" value="${$('<div>').text(sub.h3_title || '').html()}" placeholder="e.g. What is web hosting?">
-                                    <textarea class="form-control rich-editor" rows="3" name="text_sections[${sIdx}][sub_sections][${subIdx}][h3_text]" placeholder="Enter sub-headline content...">${$('<div>').text(sub.h3_text || '').html()}</textarea>
-                                </div>`;
-                            });
-                        }
-
-                        secHtml += `</div>
-                                </div>
-                            </div>
-                        </div>`;
-                        $('#categoryTextSectionsContainer').append(secHtml);
-                        catSectionCounter = sIdx + 1;
-                    });
-                    initAllCKEditors();
-                }
-
                 successDiv.text('Category details successfully applied to the form!').show();
 
                 setTimeout(function() {
@@ -2054,35 +1980,6 @@
                 }
             });
 
-            // Dynamic text sections
-            const textSectionsList = [];
-            $('#categoryTextSectionsContainer .section-card').each(function() {
-                const sIdx = $(this).data('section-index');
-                const h2Title = $(this).find(`input[name="text_sections[${sIdx}][h2_title]"]`).val() || '';
-                const h2Text = $(this).find(`textarea[name="text_sections[${sIdx}][h2_text]"]`).val() || '';
-                const subSections = [];
-
-                $(this).find('.sub-section-item').each(function() {
-                    const subIdx = $(this).data('sub-index');
-                    const h3Title = $(this).find(`input[name="text_sections[${sIdx}][sub_sections][${subIdx}][h3_title]"]`).val() || '';
-                    const h3Text = $(this).find(`textarea[name="text_sections[${sIdx}][sub_sections][${subIdx}][h3_text]"]`).val() || '';
-                    if (h3Title || h3Text) {
-                        subSections.push({
-                            h3_title: h3Title,
-                            h3_text: h3Text
-                        });
-                    }
-                });
-
-                if (h2Title || h2Text || subSections.length > 0) {
-                    textSectionsList.push({
-                        h2_title: h2Title,
-                        h2_text: h2Text,
-                        sub_sections: subSections
-                    });
-                }
-            });
-
             const exportedData = {
                 category_type: isParent ? 'parent' : 'subcategory',
                 is_parent: isParent,
@@ -2118,8 +2015,7 @@
                 faq_overlay_position: $('#faq_overlay_position').val() || 'right',
                 comparison_overlay_position: $('#comparison_overlay_position').val() || 'right',
                 default_rating_criteria: defCriteriaMap,
-                custom_rating_criteria: customCriteria,
-                text_sections: textSectionsList
+                custom_rating_criteria: customCriteria
             };
 
             const jsonStr = JSON.stringify(exportedData, null, 2);
