@@ -6,11 +6,14 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\Feature;
 use App\Models\Category;
+use App\Services\FeatureImportService;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 
 class FeatureController extends Controller
 {
+    public function __construct(private FeatureImportService $featureImportService)
+    {
+    }
     public function index(Request $request)
     {
         $lang_id = getCurrentLanguageID();
@@ -54,8 +57,9 @@ class FeatureController extends Controller
 
         // Retrieve top-level categories only with eager loaded translations (single fast query)
         $categories = $this->getTopLevelCategories($lang_id);
+        $orphanCount = $this->featureImportService->countOrphanedFeatures(!empty($selectedCategoryId) ? (int) $selectedCategoryId : null);
 
-        return view('Admin.features.index', compact('features', 'categories', 'selectedCategoryId', 'search', 'perPage'));
+        return view('Admin.features.index', compact('features', 'categories', 'selectedCategoryId', 'search', 'perPage', 'orphanCount'));
     }
 
     public function create()
@@ -77,48 +81,54 @@ class FeatureController extends Controller
         $name = trim($request->feature_cap ?: ($request->category_cap ?: ($request->name ?: '')));
         $request->merge(['name' => $name]);
 
+        $categoryId = (int) $request->category_ids;
+
         $request->validate([
-            'category_ids' => 'required',
+            'category_ids' => 'required|exists:categories,id',
             'status'       => 'required|in:active,inactive',
-            'name'         => 'required|string|unique:feature_translations,name,NULL,id,lang_id,' . $lang_id,
+            'name'         => [
+                'required',
+                'string',
+                function ($attribute, $value, $fail) use ($categoryId, $lang_id) {
+                    if ($this->featureNameExistsInCategory($categoryId, $lang_id, $value)) {
+                        $fail('The name has already been taken in this category.');
+                    }
+                },
+            ],
             'feature_cap'     => 'nullable|string',
             'features_tc'     => 'nullable|string',
             'feature_tc'      => 'nullable|string',
             'feature_lc'      => 'nullable|string',
             'feature_with_lc' => 'nullable|string',
         ]);
+        $feature = null;
         DB::beginTransaction();
 
         try {
             // Create feature
             $feature = Feature::create([
-                'category_id' => $request->category_ids,
+                'category_id' => $categoryId,
                 'status'      => $request->status,
             ]);
 
-            $featureCap    = $name;
-            $featureTc     = trim($request->features_tc ?? ($request->feature_tc ?? ($request->category_tc ?? ''))) ?: mb_convert_case($name, MB_CASE_TITLE, 'UTF-8');
-            $featureLc     = trim($request->feature_lc ?? ($request->category_lc ?? '')) ?: mb_strtolower($name);
-            $featureWithLc = trim($request->feature_with_lc ?? '') ?: ('with ' . $featureLc);
+            $attrs = $this->featureImportService->buildTranslationAttributes(
+                $name,
+                $name,
+                $request->features_tc ?? ($request->feature_tc ?? ($request->category_tc ?? null)),
+                $request->feature_lc ?? ($request->category_lc ?? null),
+                $request->feature_with_lc ?? null
+            );
 
             // Create translations - populate both feature_* and category_* fields
-            $feature->translations()->create([
-                'lang_id'         => $lang_id,
-                'name'            => $name,
-                'feature_cap'     => $featureCap,
-                'feature_tc'      => $featureTc,
-                'features_tc'     => $featureTc,
-                'feature_lc'      => $featureLc,
-                'feature_with_lc' => $featureWithLc,
-                'category_cap'    => $featureCap,
-                'category_tc'     => $featureTc,
-                'category_lc'     => $featureLc,
-            ]);
+            $feature->translations()->create(array_merge(['lang_id' => $lang_id], $attrs));
             DB::commit();
 
             return redirect()->route('features')->with('success', 'Feature created successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
+            if ($feature?->id && !DB::table('feature_translations')->where('feature_id', $feature->id)->exists()) {
+                DB::table('features')->where('id', $feature->id)->delete();
+            }
             return redirect()->route('features.create')->with('error', 'Error creating feature: ' . $e->getMessage());
         }
     }
@@ -149,154 +159,66 @@ class FeatureController extends Controller
             return redirect()->back()->with('error', 'Please provide JSON data either by pasting it or by uploading a .json file.');
         }
 
-        // Clean UTF-8 BOM if present
-        $rawJson = preg_replace('/^\xEF\xBB\xBF/', '', trim($rawJson));
-
-        $items = json_decode($rawJson, true);
-        if (!is_array($items)) {
-            return redirect()->back()->with('error', 'Invalid JSON format provided. Please ensure the syntax is valid JSON.');
-        }
-
-        // Handle possible wrappers, e.g. {"features": [...]} or {"data": [...]}
-        if (isset($items['features']) && is_array($items['features'])) {
-            $items = $items['features'];
-        } elseif (isset($items['data']) && is_array($items['data'])) {
-            $items = $items['data'];
-        }
-
-        DB::beginTransaction();
         try {
-            $importedCount = 0;
-            foreach ($items as $rawItem) {
-                if (!is_array($rawItem)) {
-                    continue;
-                }
+            $items = $this->featureImportService->decodeJsonPayload($rawJson);
+            $stats = $this->featureImportService->importForCategory((int) $request->category_id, $items, $lang_id);
 
-                // Normalize keys: strip brackets [], quotes, whitespace and lowercase
-                $item = [];
-                foreach ($rawItem as $k => $v) {
-                    $cleanKey = strtolower(trim((string)$k, " \t\n\r\0\x0B[]'\""));
-                    $item[$cleanKey] = is_string($v) ? trim($v) : $v;
-                }
+            return redirect()->route('features', ['category_id' => $request->category_id])
+                ->with('success', "Successfully processed {$stats['processed']} features ({$stats['created']} created, {$stats['updated']} updated).");
+        } catch (\InvalidArgumentException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        } catch (\Exception $e) {
+            return redirect()->back()->with('error', 'Error uploading JSON: ' . $e->getMessage());
+        }
+    }
 
-                // Extract all variations ([feature_cap], [features_tc], [feature_lc])
-                $featureCap    = $item['feature_cap'] ?? ($item['category_cap'] ?? ($item['name'] ?? ($item['feature_name'] ?? '')));
-                $featureTc     = $item['features_tc'] ?? ($item['feature_tc'] ?? ($item['category_tc'] ?? ''));
-                $featureLc     = $item['feature_lc'] ?? ($item['category_lc'] ?? '');
-                $featureWithLc = $item['feature_with_lc'] ?? '';
-                $groupKey      = !empty($item['group_key']) ? trim((string)$item['group_key']) : (!empty($item['category']) ? trim((string)$item['category']) : null);
-                $keyPriority   = isset($item['key_priority']) ? intval($item['key_priority']) : (isset($item['priority']) ? intval($item['priority']) : 0);
-                $keyPriority   = max(0, min(10, $keyPriority));
+    public function zipUpload(Request $request)
+    {
+        $lang_id = getCurrentLanguageID();
 
-                // Fallbacks if any field is empty
-                if (empty($featureCap) && !empty($featureTc)) {
-                    $featureCap = $featureTc;
-                }
-                if (empty($featureCap) && !empty($featureLc)) {
-                    $featureCap = ucfirst($featureLc);
-                }
-                if (empty($featureCap)) {
-                    continue;
-                }
+        $request->validate([
+            'zip_file'      => 'required|file|mimes:zip|max:51200',
+            'clean_orphans' => 'nullable|boolean',
+        ]);
 
-                if (empty($featureTc)) {
-                    $featureTc = mb_convert_case($featureCap, MB_CASE_TITLE, 'UTF-8');
-                }
-                if (empty($featureLc)) {
-                    $featureLc = mb_strtolower($featureCap);
-                }
-                if (empty($featureWithLc)) {
-                    $featureWithLc = 'with ' . $featureLc;
-                }
+        @set_time_limit(300);
 
-                // Base name: explicit name if given, else featureCap
-                $name = !empty($item['name']) ? $item['name'] : $featureCap;
-                $description = $item['description'] ?? null;
+        try {
+            $summary = $this->featureImportService->importFromZip(
+                $request->file('zip_file')->getRealPath(),
+                $lang_id,
+                (bool) $request->boolean('clean_orphans')
+            );
 
-                // Check existing feature translation for language
-                $existingTranslation = DB::table('feature_translations')
-                    ->where('lang_id', $lang_id)
-                    ->where(function ($q) use ($name, $featureCap, $featureTc) {
-                        $q->where('name', $name)
-                          ->orWhere('feature_cap', $featureCap)
-                          ->orWhere('category_cap', $featureCap)
-                          ->orWhere('name', $featureCap)
-                          ->orWhere('features_tc', $featureTc)
-                          ->orWhere('feature_tc', $featureTc);
-                    })
-                    ->first();
-
-                if ($existingTranslation) {
-                    $feature = Feature::find($existingTranslation->feature_id);
-                    if ($feature) {
-                        $featUpdate = ['category_id' => $request->category_id];
-                        if ($groupKey !== null) {
-                            $featUpdate['group_key'] = $groupKey;
-                        }
-                        if (isset($item['key_priority']) || isset($item['priority'])) {
-                            $featUpdate['key_priority'] = $keyPriority;
-                        }
-                        $feature->update($featUpdate);
-
-                        $updateData = [
-                            'name'            => $name,
-                            'feature_cap'     => $featureCap,
-                            'feature_tc'      => $featureTc,
-                            'features_tc'     => $featureTc,
-                            'feature_lc'      => $featureLc,
-                            'feature_with_lc' => $featureWithLc,
-                            'category_cap'    => $featureCap,
-                            'category_tc'     => $featureTc,
-                            'category_lc'     => $featureLc,
-                            'updated_at'      => now(),
-                        ];
-                        if ($groupKey !== null) {
-                            $updateData['group_key'] = $groupKey;
-                        }
-                        if (isset($item['key_priority']) || isset($item['priority'])) {
-                            $updateData['key_priority'] = $keyPriority;
-                        }
-                        if (!empty($description)) {
-                            $updateData['description'] = $description;
-                        }
-                        DB::table('feature_translations')->where('id', $existingTranslation->id)->update($updateData);
-                    }
-                } else {
-                    $feature = Feature::create([
-                        'category_id'  => $request->category_id,
-                        'status'       => 'active',
-                        'group_key'    => $groupKey,
-                        'key_priority' => $keyPriority,
-                    ]);
-
-                    $insertData = [
-                        'lang_id'         => $lang_id,
-                        'name'            => $name,
-                        'feature_cap'     => $featureCap,
-                        'feature_tc'      => $featureTc,
-                        'features_tc'     => $featureTc,
-                        'feature_lc'      => $featureLc,
-                        'feature_with_lc' => $featureWithLc,
-                        'category_cap'    => $featureCap,
-                        'category_tc'     => $featureTc,
-                        'category_lc'     => $featureLc,
-                        'group_key'       => $groupKey,
-                        'key_priority'    => $keyPriority,
-                    ];
-                    if (!empty($description)) {
-                        $insertData['description'] = $description;
-                    }
-
-                    $feature->translations()->create($insertData);
-                }
-                $importedCount++;
+            $msg = "Processed {$summary['total_processed']} features across {$summary['categories_matched']} categories ({$summary['created']} created, {$summary['updated']} updated).";
+            if ($summary['orphans_cleaned'] > 0) {
+                $msg .= " Cleaned {$summary['orphans_cleaned']} orphaned feature(s).";
+            }
+            if (!empty($summary['skipped_files'])) {
+                $skippedList = implode(', ', array_column($summary['skipped_files'], 'file'));
+                $msg .= " Skipped unmatched files: {$skippedList}.";
             }
 
-            DB::commit();
-            return redirect()->route('features')->with('success', "Successfully processed {$importedCount} features via JSON.");
+            return redirect()->route('features')->with('success', $msg);
         } catch (\Exception $e) {
-            DB::rollBack();
-            return redirect()->back()->with('error', 'Error uploading JSON: ' . $e->getMessage());
+            return redirect()->back()->with('error', 'Error importing ZIP: ' . $e->getMessage());
+        }
+    }
+
+    public function cleanupOrphans(Request $request)
+    {
+        $categoryId = $request->input('category_id') ? (int) $request->input('category_id') : null;
+
+        try {
+            $deleted = $this->featureImportService->cleanupOrphanedFeatures($categoryId);
+            $routeParams = $categoryId ? ['category_id' => $categoryId] : [];
+            $msg = $deleted > 0
+                ? "Successfully removed {$deleted} orphaned feature(s) missing translations."
+                : 'No orphaned features found.';
+
+            return redirect()->route('features', $routeParams)->with('success', $msg);
+        } catch (\Exception $e) {
+            return redirect()->back()->with('error', 'Error cleaning orphaned features: ' . $e->getMessage());
         }
     }
 
@@ -328,15 +250,19 @@ class FeatureController extends Controller
         $name = trim($request->feature_cap ?: ($request->category_cap ?: ($request->name ?: '')));
         $request->merge(['name' => $name]);
 
+        $categoryId = (int) $request->category_ids;
+
         $request->validate([
-            'category_ids' => 'required',
+            'category_ids' => 'required|exists:categories,id',
             'status'       => 'required|in:active,inactive',
             'name'         => [
                 'required',
                 'string',
-                Rule::unique('feature_translations', 'name')
-                    ->where('lang_id', $lang_id)
-                    ->ignore($id, 'feature_id'),
+                function ($attribute, $value, $fail) use ($categoryId, $lang_id, $id) {
+                    if ($this->featureNameExistsInCategory($categoryId, $lang_id, $value, (int) $id)) {
+                        $fail('The name has already been taken in this category.');
+                    }
+                },
             ],
             'feature_cap'     => 'nullable|string',
             'features_tc'     => 'nullable|string',
@@ -352,29 +278,22 @@ class FeatureController extends Controller
 
             // Update feature fields
             $feature->update([
-                'category_id' => $request->category_ids,
+                'category_id' => $categoryId,
                 'status'      => $request->status,
             ]);
 
-            $featureCap    = $name;
-            $featureTc     = trim($request->features_tc ?? ($request->feature_tc ?? ($request->category_tc ?? ''))) ?: mb_convert_case($name, MB_CASE_TITLE, 'UTF-8');
-            $featureLc     = trim($request->feature_lc ?? ($request->category_lc ?? '')) ?: mb_strtolower($name);
-            $featureWithLc = trim($request->feature_with_lc ?? '') ?: ('with ' . $featureLc);
+            $attrs = $this->featureImportService->buildTranslationAttributes(
+                $name,
+                $name,
+                $request->features_tc ?? ($request->feature_tc ?? ($request->category_tc ?? null)),
+                $request->feature_lc ?? ($request->category_lc ?? null),
+                $request->feature_with_lc ?? null
+            );
 
             // Update or create translation for current language
             $feature->translations()->updateOrCreate(
                 ['lang_id' => $lang_id],
-                [
-                    'name'            => $name,
-                    'feature_cap'     => $featureCap,
-                    'feature_tc'      => $featureTc,
-                    'features_tc'     => $featureTc,
-                    'feature_lc'      => $featureLc,
-                    'feature_with_lc' => $featureWithLc,
-                    'category_cap'    => $featureCap,
-                    'category_tc'     => $featureTc,
-                    'category_lc'     => $featureLc,
-                ]
+                $attrs
             );
             DB::commit();
             return redirect()->route('features')->with('success', 'Feature updated successfully.');
@@ -456,6 +375,21 @@ class FeatureController extends Controller
             return redirect()->route('features', !empty($categoryId) ? ['category_id' => $categoryId] : [])
                 ->with('error', 'Error deleting features: ' . $e->getMessage());
         }
+    }
+
+    private function featureNameExistsInCategory(int $categoryId, int $langId, string $name, ?int $ignoreFeatureId = null): bool
+    {
+        $query = DB::table('feature_translations as ft')
+            ->join('features as f', 'f.id', '=', 'ft.feature_id')
+            ->where('f.category_id', $categoryId)
+            ->where('ft.lang_id', $langId)
+            ->where('ft.name', trim($name));
+
+        if ($ignoreFeatureId !== null) {
+            $query->where('f.id', '!=', $ignoreFeatureId);
+        }
+
+        return $query->exists();
     }
 
     /**

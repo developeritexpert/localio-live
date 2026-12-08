@@ -481,22 +481,15 @@ class BusinessListing extends Component
             return;
         }
 
-        $assignedIds = [];
         $lang_id = $this->lang_id ?? getCurrentLanguageID();
-
-        foreach ($items as $item) {
-            $name = trim($item['name'] ?? $item['feature_name'] ?? '');
-            if (empty($name)) continue;
-
-            $featureTranslate = DB::table('feature_translations')
-                ->where('lang_id', $lang_id)
-                ->where('name', $name)
-                ->first();
-
-            if ($featureTranslate) {
-                $assignedIds[] = $featureTranslate->feature_id;
-            }
+        $business = Business::with('category')->find($this->featureBusinessId);
+        $catIds = [];
+        if ($business?->category) {
+            $catIds[] = !empty($business->category->parent_id) ? $business->category->parent_id : $business->category->id;
         }
+
+        $names = array_filter(array_map(fn($item) => trim($item['name'] ?? $item['feature_name'] ?? ''), $items));
+        $assignedIds = Feature::resolveIdsByNames($names, $catIds, (int) $lang_id);
 
         if (!empty($assignedIds)) {
             $this->selectedBusinessFeatureIds = array_values(array_unique(array_merge($this->selectedBusinessFeatureIds, $assignedIds)));

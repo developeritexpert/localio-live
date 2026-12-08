@@ -3655,10 +3655,11 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         $categories = Category::with([
             'translation' => fn($q) => $q->where('lang_id', 1),
             'features' => fn($q) => $q->where('status', 'active')
-                ->with(['translations' => fn($t) => $t->where('lang_id', 1)])
+                ->whereHas('translations')
+                ->with(['translations'])
                 ->orderBy('id'),
         ])
-        ->whereHas('features', fn($q) => $q->where('status', 'active'))
+        ->whereHas('features', fn($q) => $q->where('status', 'active')->whereHas('translations'))
         ->orderBy('id')
         ->get()
         ->map(function ($cat) {

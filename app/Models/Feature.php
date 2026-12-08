@@ -169,4 +169,54 @@ class Feature extends Model
         }
         return false;
     }
+
+    /**
+     * Resolve feature IDs from feature names, prioritizing the given category IDs
+     * before falling back globally when multiple categories share a feature name.
+     */
+    public static function resolveIdsByNames(array $names, array $categoryIds = [], int $langId = 1, bool $allowGlobalFallback = true): array
+    {
+        $cleanNames = array_values(array_filter(array_map(fn($n) => trim((string) $n), $names), fn($n) => $n !== ''));
+        if (empty($cleanNames)) {
+            return [];
+        }
+
+        $categoryIds = array_values(array_unique(array_filter(array_map('intval', $categoryIds))));
+        $langIds = $langId === 1 ? [1] : [$langId, 1];
+        $resolved = [];
+
+        foreach ($cleanNames as $name) {
+            $featId = null;
+
+            foreach ($langIds as $tryLang) {
+                if (!empty($categoryIds)) {
+                    $featId = \Illuminate\Support\Facades\DB::table('feature_translations as ft')
+                        ->join('features as f', 'f.id', '=', 'ft.feature_id')
+                        ->whereIn('f.category_id', $categoryIds)
+                        ->where('ft.lang_id', $tryLang)
+                        ->where('ft.name', $name)
+                        ->value('f.id');
+                    if ($featId) {
+                        break;
+                    }
+                }
+
+                if ($allowGlobalFallback) {
+                    $featId = \Illuminate\Support\Facades\DB::table('feature_translations')
+                        ->where('lang_id', $tryLang)
+                        ->where('name', $name)
+                        ->value('feature_id');
+                    if ($featId) {
+                        break;
+                    }
+                }
+            }
+
+            if ($featId) {
+                $resolved[] = (int) $featId;
+            }
+        }
+
+        return array_values(array_unique($resolved));
+    }
 }

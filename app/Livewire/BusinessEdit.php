@@ -2703,19 +2703,8 @@ class BusinessEdit extends Component
 
             if (!empty($featureNames)) {
                 $lang_id = $this->lang_id ?? getCurrentLanguageID();
-                $matchedFeatureIds = \DB::table('feature_translations')
-                    ->where('lang_id', $lang_id)
-                    ->whereIn('name', $featureNames)
-                    ->pluck('feature_id')
-                    ->toArray();
-
-                if (empty($matchedFeatureIds)) {
-                    $matchedFeatureIds = \DB::table('feature_translations')
-                        ->where('lang_id', 1)
-                        ->whereIn('name', $featureNames)
-                        ->pluck('feature_id')
-                        ->toArray();
-                }
+                $catIds = $this->selected_category ? [(int) $this->selected_category] : [];
+                $matchedFeatureIds = Feature::resolveIdsByNames($featureNames, $catIds, (int) $lang_id);
 
                 if (!empty($matchedFeatureIds)) {
                     $this->selectedFeatures = array_values(array_unique(array_merge($this->selectedFeatures, $matchedFeatureIds)));
