@@ -74,6 +74,23 @@
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
         @endif
+        @if(!empty($orphanCount) && getCurrentLanguageID() === 1)
+            <div class="alert alert-warning alert-icon d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3" role="alert">
+                <div>
+                    <em class="icon ni ni-alert-circle"></em>
+                    <span><strong>{{ $orphanCount }}</strong> orphaned feature record(s) found without translations (shown as <code>Feature #ID</code> in exports).</span>
+                </div>
+                <form action="{{ route('features.cleanup_orphans') }}" method="POST" class="d-inline" onsubmit="return confirm('Remove all {{ $orphanCount }} orphaned feature(s) that have no translations?');">
+                    @csrf
+                    @if(!empty($selectedCategoryId))
+                        <input type="hidden" name="category_id" value="{{ $selectedCategoryId }}">
+                    @endif
+                    <button type="submit" class="btn btn-xs btn-warning">
+                        <em class="icon ni ni-trash"></em><span>Clean Orphaned Features</span>
+                    </button>
+                </form>
+            </div>
+        @endif
 
         {{-- Active Category Filter Badge --}}
         @if(!empty($selectedCategoryId))
@@ -202,41 +219,57 @@
         </div>
     </div>
 
-    <!-- Upload JSON Modal -->
+    <!-- Upload JSON / ZIP Modal -->
     <div class="modal fade" id="uploadJsonModal" tabindex="-1" aria-labelledby="uploadJsonModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
-                <form action="{{ route('features.json_upload') }}" method="POST" enctype="multipart/form-data">
-                    @csrf
-                    <div class="modal-header">
-                        <h5 class="modal-title" id="uploadJsonModalLabel">Upload Features via JSON</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <div class="modal-body">
-                        <div class="form-group mb-3">
-                            <label class="form-label" for="category_id">Applicable Category <span class="text-danger">*</span></label>
-                            <small class="text-muted d-block mb-1">Only main categories are listed below (subcategories excluded).</small>
-                            <select name="category_id" id="category_id" class="form-select" required>
-                                <option value="">Select Category</option>
-                                @foreach ($categories as $category)
-                                    <option value="{{ $category->id }}" {{ (isset($selectedCategoryId) && $selectedCategoryId == $category->id) ? 'selected' : '' }}>
-                                        {{ $category->translated_name ?? ($category->translations->name ?? 'Category #'.$category->id) }}
-                                    </option>
-                                @endforeach
-                            </select>
-                        </div>
-                        <div class="form-group mb-3">
-                            <label class="form-label" for="json_file">Upload .JSON File <small class="text-muted">(Optional: upload file or paste JSON below)</small></label>
-                            <input type="file" class="form-control" name="json_file" id="json_file" accept=".json,application/json,text/plain" onchange="handleJsonFileSelect(this)">
-                        </div>
-                        <div class="form-group mb-3">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                <label class="form-label mb-0" for="json_data">Features JSON</label>
-                                <button type="button" class="btn btn-xs btn-outline-secondary" onclick="copyExampleFormat()">
-                                    <em class="icon ni ni-copy"></em> Copy Example Format
-                                </button>
-                            </div>
-                            <textarea class="form-control font-monospace" name="json_data" id="json_data" rows="10" placeholder='[
+                <div class="modal-header">
+                    <h5 class="modal-title" id="uploadJsonModalLabel">Upload Features</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <ul class="nav nav-tabs mb-3" id="featureUploadTabs" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active" id="single-json-tab" data-bs-toggle="tab" data-bs-target="#single-json-pane" type="button" role="tab" aria-controls="single-json-pane" aria-selected="true">
+                                <em class="icon ni ni-file-code me-1"></em> Single Category JSON
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link" id="bulk-zip-tab" data-bs-toggle="tab" data-bs-target="#bulk-zip-pane" type="button" role="tab" aria-controls="bulk-zip-pane" aria-selected="false">
+                                <em class="icon ni ni-file-zip me-1"></em> Bulk ZIP Upload
+                            </button>
+                        </li>
+                    </ul>
+
+                    <div class="tab-content" id="featureUploadTabContent">
+                        {{-- Single Category JSON Tab --}}
+                        <div class="tab-pane fade show active" id="single-json-pane" role="tabpanel" aria-labelledby="single-json-tab">
+                            <form action="{{ route('features.json_upload') }}" method="POST" enctype="multipart/form-data">
+                                @csrf
+                                <div class="form-group mb-3">
+                                    <label class="form-label" for="category_id">Applicable Category <span class="text-danger">*</span></label>
+                                    <small class="text-muted d-block mb-1">Only main categories are listed below (subcategories excluded).</small>
+                                    <select name="category_id" id="category_id" class="form-select" required>
+                                        <option value="">Select Category</option>
+                                        @foreach ($categories as $category)
+                                            <option value="{{ $category->id }}" {{ (isset($selectedCategoryId) && $selectedCategoryId == $category->id) ? 'selected' : '' }}>
+                                                {{ $category->translated_name ?? ($category->translations->name ?? 'Category #'.$category->id) }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="form-group mb-3">
+                                    <label class="form-label" for="json_file">Upload .JSON File <small class="text-muted">(Optional: upload file or paste JSON below)</small></label>
+                                    <input type="file" class="form-control" name="json_file" id="json_file" accept=".json,application/json,text/plain" onchange="handleJsonFileSelect(this)">
+                                </div>
+                                <div class="form-group mb-3">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <label class="form-label mb-0" for="json_data">Features JSON</label>
+                                        <button type="button" class="btn btn-xs btn-outline-secondary" onclick="copyExampleFormat()">
+                                            <em class="icon ni ni-copy"></em> Copy Example Format
+                                        </button>
+                                    </div>
+                                    <textarea class="form-control font-monospace" name="json_data" id="json_data" rows="10" placeholder='[
   {
     "feature_cap": "Daily backups",
     "features_tc": "Daily Backups",
@@ -254,21 +287,51 @@
     "key_priority": 9
   }
 ]'></textarea>
-                            <div class="alert alert-fill alert-light alert-icon mt-2 py-2 px-3">
-                                <em class="icon ni ni-info"></em>
-                                <div class="small">
-                                    <strong>Supported Formats:</strong> JSON supports feature variations:
-                                    <code>feature_cap</code>, <code>features_tc</code>, <code>feature_lc</code>, <code>feature_with_lc</code>,
-                                    plus <code>group_key</code> (tab category) and <code>key_priority</code> (0-10, where 10 is highest for Key features).
+                                    <div class="alert alert-fill alert-light alert-icon mt-2 py-2 px-3">
+                                        <em class="icon ni ni-info"></em>
+                                        <div class="small">
+                                            <strong>Supported Formats:</strong> JSON supports feature variations:
+                                            <code>feature_cap</code>, <code>features_tc</code>, <code>feature_lc</code>, <code>feature_with_lc</code>,
+                                            plus <code>group_key</code> (tab category) and <code>key_priority</code> (0-10, where 10 is highest for Key features).
+                                        </div>
+                                    </div>
                                 </div>
-                            </div>
+                                <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                                    <button type="submit" class="btn btn-primary" style="background:#F9633B">Upload Features</button>
+                                </div>
+                            </form>
+                        </div>
+
+                        {{-- Bulk ZIP Upload Tab --}}
+                        <div class="tab-pane fade" id="bulk-zip-pane" role="tabpanel" aria-labelledby="bulk-zip-tab">
+                            <form action="{{ route('features.zip_upload') }}" method="POST" enctype="multipart/form-data">
+                                @csrf
+                                <div class="form-group mb-3">
+                                    <label class="form-label" for="zip_file">Upload .ZIP Archive <span class="text-danger">*</span></label>
+                                    <input type="file" class="form-control" name="zip_file" id="zip_file" accept=".zip,application/zip" required>
+                                    <small class="text-muted d-block mt-1">Each <code>.json</code> filename inside the ZIP is matched automatically to its top-level category name.</small>
+                                </div>
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" name="clean_orphans" value="1" id="clean_orphans_zip" checked>
+                                    <label class="form-check-label" for="clean_orphans_zip">
+                                        Clean orphaned features missing translations before importing
+                                    </label>
+                                </div>
+                                <div class="alert alert-fill alert-light alert-icon py-2 px-3">
+                                    <em class="icon ni ni-info"></em>
+                                    <div class="small">
+                                        Features are scoped per category—shared feature names across different categories (e.g. <em>Free trial</em>) will each get their own category-specific feature record without overwriting other categories.
+                                    </div>
+                                </div>
+                                <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                                    <button type="submit" class="btn btn-primary" style="background:#F9633B">Upload ZIP</button>
+                                </div>
+                            </form>
                         </div>
                     </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                        <button type="submit" class="btn btn-primary" style="background:#F9633B">Upload Features</button>
-                    </div>
-                </form>
+                </div>
             </div>
         </div>
     </div>

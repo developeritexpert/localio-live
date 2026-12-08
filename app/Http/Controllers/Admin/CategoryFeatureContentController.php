@@ -366,16 +366,32 @@ class CategoryFeatureContentController extends Controller
                     continue;
                 }
 
-                // 2. Resolve Feature
+                // 2. Resolve Feature (prioritize the resolved category when names overlap across categories)
                 $featureId = $item['feature_id'] ?? null;
                 if (!$featureId) {
                     $featSearch = $item['feature_name'] ?? $item['feature_slug'] ?? null;
                     if ($featSearch) {
-                        $matchedFeatTrans = DB::table('feature_translations')
-                            ->where('name', 'LIKE', str_replace('-', ' ', $featSearch))
-                            ->orWhere('name', 'LIKE', $featSearch)
-                            ->first();
-                        $featureId = $matchedFeatTrans?->feature_id;
+                        $featSearchSpace = str_replace('-', ' ', $featSearch);
+                        $matchedIds = Feature::resolveIdsByNames([$featSearchSpace, $featSearch], [(int) $categoryId], (int) ($item['lang_id'] ?? $defaultLangId), false);
+                        if (!empty($matchedIds)) {
+                            $featureId = $matchedIds[0];
+                        } else {
+                            $matchedFeatTrans = DB::table('feature_translations as ft')
+                                ->join('features as f', 'f.id', '=', 'ft.feature_id')
+                                ->where('f.category_id', $categoryId)
+                                ->where(function ($q) use ($featSearchSpace, $featSearch) {
+                                    $q->where('ft.name', 'LIKE', $featSearchSpace)
+                                      ->orWhere('ft.name', 'LIKE', $featSearch);
+                                })
+                                ->first();
+                            if (!$matchedFeatTrans) {
+                                $matchedFeatTrans = DB::table('feature_translations')
+                                    ->where('name', 'LIKE', $featSearchSpace)
+                                    ->orWhere('name', 'LIKE', $featSearch)
+                                    ->first();
+                            }
+                            $featureId = $matchedFeatTrans?->feature_id;
+                        }
                     }
                 }
 

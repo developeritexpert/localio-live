@@ -348,6 +348,8 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
     Route::get('/features/add', [FeatureController::class, 'create'])->name('features.create');
     Route::post('/features/store', [FeatureController::class, 'store'])->name('features.store');
     Route::post('/features/json-upload', [FeatureController::class, 'jsonUpload'])->name('features.json_upload');
+    Route::post('/features/zip-upload', [FeatureController::class, 'zipUpload'])->name('features.zip_upload');
+    Route::post('/features/cleanup-orphans', [FeatureController::class, 'cleanupOrphans'])->name('features.cleanup_orphans');
 
     Route::get('/features/edit/{id}', [FeatureController::class, 'edit'])->name('features.edit');
     Route::post('/features/update/{id}', [FeatureController::class, 'update'])->name('features.update');
