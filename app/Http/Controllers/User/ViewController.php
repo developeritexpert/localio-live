@@ -90,7 +90,7 @@ class ViewController extends Controller
                         });
                     })
                         ->where('is_affiliate', 1)
-                        ->where('status', 1)
+                        ->frontendVisible($lang_id)
                         ->where(function ($query) use ($country_id) {
                             $query->where('active_all_countries', 1)
                                 ->orWhereHas('countries', function ($q) use ($country_id) {
@@ -227,7 +227,7 @@ class ViewController extends Controller
         }
 
         $business = Business::where('id', $businessTranslation->business_id)
-            ->where('status', 1)
+            ->frontendVisible($lang_id)
             ->with([
                 'translations' => fn($q) => $q->where('lang_id', $lang_id),
                 'category.translations' => fn($q) => $q->where('lang_id', $lang_id),
@@ -484,7 +484,7 @@ class ViewController extends Controller
         }
 
         $business = Business::where('id', $businessTranslation->business_id)
-            ->where('status', 1)
+            ->frontendVisible($lang_id)
             ->with([
                 'translations' => fn($q) => $q->where('lang_id', $lang_id),
                 'reviews' => fn($q) => $q->whereIn('status', ['published', 'active']),
@@ -838,7 +838,7 @@ class ViewController extends Controller
         }
 
         $business = Business::where('id', $businessTranslation->business_id)
-            ->where('status', 1)
+            ->frontendVisible($lang_id)
             ->with([
                 'translations' => fn($q) => $q->where('lang_id', $lang_id),
                 'category.translations' => fn($q) => $q->where('lang_id', $lang_id),
@@ -915,7 +915,7 @@ class ViewController extends Controller
         }
 
         $business = Business::where('id', $businessTranslation->business_id)
-            ->where('status', 1)
+            ->frontendVisible($lang_id)
             ->with([
                 'translations',
             ])->firstOrFail();
@@ -928,7 +928,7 @@ class ViewController extends Controller
         $lang_id = getCurrentLanguageID();
 
         // 1. Trending Businesses: top 8 businesses by active reviews count and average rating
-        $trendingBusinesses = Business::where('status', 1)
+        $trendingBusinesses = Business::frontendVisible($lang_id)
             ->whereHas('languages', function ($query) use ($lang_id) {
                 $query->where('language_id', $lang_id);
             })
@@ -962,7 +962,7 @@ class ViewController extends Controller
             ->toArray();
 
         $recentlyReviewed = Business::whereIn('id', $recentBusinessIds)
-            ->where('status', 1)
+            ->frontendVisible($lang_id)
             ->whereHas('languages', function ($query) use ($lang_id) {
                 $query->where('language_id', $lang_id);
             })
@@ -989,7 +989,7 @@ class ViewController extends Controller
             ->values();
 
         // 3. Unreviewed Businesses: 8 businesses with 0 active reviews (chosen randomly)
-        $unreviewedBusinesses = Business::where('status', 1)
+        $unreviewedBusinesses = Business::frontendVisible($lang_id)
             ->whereHas('languages', function ($query) use ($lang_id) {
                 $query->where('language_id', $lang_id);
             })
@@ -1041,15 +1041,18 @@ class ViewController extends Controller
             return app(\App\Http\Controllers\User\CategoryController::class)->categoryDetail($locale, $slug);
         }
 
-        // 2. Check if slug matches an active Business / Product
-        $business = Business::where('status', 1)->whereHas('translations', function ($query) use ($slug, $lang_id) {
-            $query->where('slug', $slug)->where('lang_id', $lang_id);
-        })->first();
+        // 2. Check if slug matches an active Business / Product (admins may preview drafts)
+        $isAdmin = auth()->check() && optional(auth()->user())->user_type === 'admin';
+        $business = ($isAdmin ? Business::query() : Business::frontendVisible($lang_id))
+            ->whereHas('translations', function ($query) use ($slug, $lang_id) {
+                $query->where('slug', $slug)->where('lang_id', $lang_id);
+            })->first();
 
         if (!$business) {
-            $business = Business::where('status', 1)->whereHas('translations', function ($query) use ($slug) {
-                $query->where('slug', $slug);
-            })->first();
+            $business = ($isAdmin ? Business::query() : Business::frontendVisible($lang_id))
+                ->whereHas('translations', function ($query) use ($slug) {
+                    $query->where('slug', $slug);
+                })->first();
         }
 
         if ($business) {
@@ -1273,7 +1276,7 @@ class ViewController extends Controller
         }
 
         $business = Business::where('id', $businessTranslation->business_id)
-            ->where('status', 1)
+            ->frontendVisible($lang_id)
             ->with([
                 'category.translation',
                 'category.parent.translation',

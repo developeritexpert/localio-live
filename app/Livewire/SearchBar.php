@@ -38,8 +38,8 @@ class SearchBar extends Component
         if (!empty($this->query)) {
             $this->results = BusinessTranslation::where('lang_id', $lang_id)
                 ->where('name', 'like', '%' . $this->query . '%')
-                ->whereHas('business', function ($q) {
-                    $q->where('status', 1);
+                ->whereHas('business', function ($q) use ($lang_id) {
+                    $q->frontendVisible($lang_id);
                 })
                 ->limit(10)
                 ->get()
@@ -51,7 +51,7 @@ class SearchBar extends Component
     public function redirectToProduct($productId)
     {
             $lang_id=getCurrentLanguageID();
-        $Business=Business::where('id',$productId)->with(['translations'=> function ($query) use ($lang_id){
+        $Business=Business::frontendVisible($lang_id)->where('id',$productId)->with(['translations'=> function ($query) use ($lang_id){
             $query->where('lang_id', $lang_id);
         } ])->first();
     $busienss_slug=$Business->translations->first()->slug;

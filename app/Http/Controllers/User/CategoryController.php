@@ -75,7 +75,22 @@ class CategoryController extends Controller
             'categories', 'categoriesContents', 'categoryImages', 'backgroundImage', 'headerImage',
         ));
     }
+     public function categoryFeaturePage($lang_code, $slug, $feature_slug, $page = 1)
+     {
+         $request = request();
+         return $this->renderCategoryDetailView($lang_code, $slug, max(1, (int) $page), $feature_slug);
+     }
+
      public function categoryDetail($lang_code, $slug, $page = null){
+         $feature_slug = null;
+         if ($page && !is_numeric($page)) {
+             $feature_slug = $page;
+             $page = 1;
+         }
+         return $this->renderCategoryDetailView($lang_code, $slug, $page, $feature_slug);
+     }
+
+     private function renderCategoryDetailView($lang_code, $slug, $page = null, $feature_slug = null){
        $matchedLang = Language::where('lang_code', $lang_code)->first();
        $lang_id = $matchedLang ? $matchedLang->id : getCurrentLanguageID();
        $category = Category::whereHas('translations', function ($query) use ($slug, $lang_id) {
@@ -111,12 +126,6 @@ class CategoryController extends Controller
        $resolvedMeta = MetaTagService::resolveCategoryMeta($category, $lang_id);
        $metaTitle = $resolvedMeta['title'];
        $metaDescription = $resolvedMeta['description'];
-
-       $feature_slug = null;
-       if ($page && !is_numeric($page)) {
-           $feature_slug = $page;
-           $page = 1;
-       }
 
        return view('User.category.category_detail', compact('slug', 'page', 'feature_slug', 'metaTitle', 'metaDescription'));
      }
@@ -354,7 +363,7 @@ class CategoryController extends Controller
                   $subQ->whereIn('categories.id', $catIds);
               });
         })
-        ->where('status', 1)
+        ->frontendVisible($lang_id)
         ->whereHas('translations', function ($q) use ($lang_id) {
             $q->where('lang_id', $lang_id);
         })
@@ -438,8 +447,8 @@ class CategoryController extends Controller
                     },
                     'topRatedImageMedia'
                 ])
-                ->withCount(['businesses' => function ($q) {
-                    $q->where('status', 1);
+                ->withCount(['businesses' => function ($q) use ($lang_id) {
+                    $q->frontendVisible($lang_id);
                 }])
                 ->get();
             $exploreSubcategories = [
@@ -462,8 +471,8 @@ class CategoryController extends Controller
                     },
                     'topRatedImageMedia'
                 ])
-                ->withCount(['businesses' => function ($q) {
-                    $q->where('status', 1);
+                ->withCount(['businesses' => function ($q) use ($lang_id) {
+                    $q->frontendVisible($lang_id);
                 }])
                 ->get();
             $exploreSubcategories = [

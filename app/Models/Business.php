@@ -259,8 +259,8 @@ class Business extends Model
         if (!empty($this->affiliate_link)) {
             return 1;
         }
-        if ($this->relationLoaded('websites') && $this->websites->contains(fn($w) => !empty($w->is_affiliate))) {
-            return 1;
+        if ($this->relationLoaded('websites')) {
+            return $this->websites->contains(fn($w) => !empty($w->is_affiliate)) ? 1 : 0;
         }
         if ($this->exists && method_exists($this, 'websites') && $this->websites()->where('is_affiliate', 1)->exists()) {
             return 1;
@@ -604,5 +604,31 @@ class Business extends Model
         }
 
         return $emailDomain === $bizDomain || str_ends_with($emailDomain, '.' . $bizDomain);
+    }
+
+    /**
+     * Restrict frontend queries to active businesses that have populated JSON/content fields.
+     */
+    public function scopeFrontendVisible($query, ?int $langId = null)
+    {
+        $table = $this->getTable();
+        return $query->where($table . '.status', 1)
+            ->whereExists(function ($sub) use ($table, $langId) {
+                $sub->selectRaw('1')
+                    ->from('business_translations as bt_vis')
+                    ->whereColumn('bt_vis.business_id', $table . '.id');
+                if ($langId !== null) {
+                    $sub->whereIn('bt_vis.lang_id', array_values(array_unique([$langId, 1])));
+                }
+                $sub->where(function ($cq) {
+                    $cq->where(function ($sq) {
+                        $sq->whereNotNull('bt_vis.short_description')
+                           ->where('bt_vis.short_description', '!=', '');
+                    })->orWhere(function ($dq) {
+                        $dq->whereNotNull('bt_vis.description')
+                           ->where('bt_vis.description', '!=', '');
+                    });
+                });
+            });
     }
 }

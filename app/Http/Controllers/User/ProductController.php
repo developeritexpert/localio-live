@@ -45,7 +45,7 @@ class ProductController extends Controller
         });
 
         if (!auth()->check() || optional(auth()->user())->user_type !== 'admin') {
-            $businessQuery->where('status', 1);
+            $businessQuery->frontendVisible($lang_id);
         }
 
         $business = $businessQuery->with([
@@ -276,7 +276,7 @@ class ProductController extends Controller
                 })
                 ->where('id', '!=', $business->id)
                 ->where('is_affiliate', 1)
-                ->where('status', 1)
+                ->frontendVisible($lang_id)
                 ->where(function ($query) {
                     $query->where('active_all_countries', 1)
                           ->orWhereHas('countries', function ($q) {
@@ -309,7 +309,7 @@ class ProductController extends Controller
                       });
                 })
                 ->where('id', '!=', $business->id)
-                ->where('status', 1)
+                ->frontendVisible($lang_id)
                 ->where(function ($query) {
                     $query->where('active_all_countries', 1)
                           ->orWhereHas('countries', function ($q) {
@@ -701,7 +701,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
             },
             'offerProducts.plans.planFeatures',
         ])
-        ->where('status', 1)
+        ->frontendVisible($lang_id)
         ->whereIn('id', $comparedProductIds)
         ->get();
             // dd($businesses);
@@ -729,7 +729,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
                           $subQ->whereIn('categories.id', $catIds);
                       });
                 })
-                ->where('status', 1)
+                ->frontendVisible($lang_id)
                 ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)])
                 ->get()
                 ->map(function($b) use ($lang_id) {
@@ -831,7 +831,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
             },
             'offerProducts.plans.planFeatures',
         ])
-        ->where('status', 1)
+        ->frontendVisible($lang_id)
         ->whereHas('translations', function($query) use ($slugs) {
             $query->whereIn('slug', $slugs);
         })
@@ -875,7 +875,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
                           $subQ->whereIn('categories.id', $catIds);
                       });
                 })
-                ->where('status', 1)
+                ->frontendVisible($lang_id)
                 ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)])
                 ->get()
                 ->map(function($b) use ($lang_id) {
@@ -902,7 +902,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
             $businesses = Business::with([
                 'translations' => fn($q) => $q->where('lang_id', $lang_id)
             ])
-            ->where('status', 1)
+            ->frontendVisible($lang_id)
             ->whereIn('id', $productIds)
             ->get()
             ->sortBy(fn($m) => array_search($m->id, $productIds))
@@ -1201,7 +1201,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
     {
         $lang_id = getCurrentLanguageID();
 
-        $business = Business::where('status', 1)
+        $business = Business::frontendVisible($lang_id)
             ->whereHas('translations', function ($q) use ($business_slug, $lang_id) {
                 $q->where('slug', $business_slug)->where('lang_id', $lang_id);
             })->with([
@@ -1214,7 +1214,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
             ])->first();
 
         if (!$business) {
-            $business = Business::where('status', 1)
+            $business = Business::frontendVisible($lang_id)
                 ->whereHas('translations', function ($q) use ($business_slug) {
                     $q->where('slug', $business_slug);
                 })->with([
@@ -1300,7 +1300,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
 
         // Base peer query
         $basePeerQuery = Business::where('id', '!=', $business->id)
-            ->where('status', 1)
+            ->frontendVisible($lang_id)
             ->where(function ($query) {
                 $query->where('active_all_countries', 1)
                       ->orWhereHas('countries', function ($q) {
@@ -1374,7 +1374,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
             ->appends(request()->query());
 
         # All searchable businesses for live comparison search box
-        $allSearchableBusinesses = Business::where('status', 1)
+        $allSearchableBusinesses = Business::frontendVisible($lang_id)
             ->where('id', '!=', $business->id)
             ->with(['translations'])
             ->get()
@@ -1394,7 +1394,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
         $recentIds = session()->get('recently_viewed_biz_' . $business->id, []);
         $recentlyViewedComparisons = collect();
         if (!empty($recentIds)) {
-            $recentlyViewedComparisons = Business::where('status', 1)
+            $recentlyViewedComparisons = Business::frontendVisible($lang_id)
                 ->whereIn('id', $recentIds)
                 ->where('id', '!=', $business->id)
                 ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id), 'reviews' => fn($q) => $q->whereIn('status', ['published', 'active'])])
