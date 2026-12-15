@@ -39,8 +39,8 @@ class SearchBar extends Component
             // Get products
             $products = BusinessTranslation::where('lang_id', $lang_id)
                 ->where('name', 'like', '%' . $this->query . '%')
-                ->whereHas('business', function ($q) {
-                    $q->where('status', 1);
+                ->whereHas('business', function ($q) use ($lang_id) {
+                    $q->frontendVisible($lang_id);
                 })
                 ->limit(5)
                 ->get()

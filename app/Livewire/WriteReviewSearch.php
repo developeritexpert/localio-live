@@ -23,7 +23,7 @@ class WriteReviewSearch extends Component
             return;
         }
 
-        $this->results = Business::where('status', 1)
+        $this->results = Business::frontendVisible($this->lang_id)
             ->whereHas('languages', function ($q) {
                 $q->where('language_id', $this->lang_id);
             })

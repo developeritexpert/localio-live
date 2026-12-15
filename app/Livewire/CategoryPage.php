@@ -6,21 +6,25 @@ use App\Models\Business;
 use App\Models\Category;
 use App\Models\Filter;
 use App\Models\FilterType;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Component;
+use Livewire\WithoutUrlPagination;
 use Livewire\WithPagination;
 
 class CategoryPage extends Component
 {
-    use WithPagination;
+    use WithPagination, WithoutUrlPagination;
 
     // Basic properties
     public $category;
     public $slug;
+    public $locale = '';
     public $lang_id = 1;
     public $searchTerm = '';
     public $country_id=1;
+    protected $memoizedProducts = null;
     
     // Parent Category properties
     public $isParentCategory = false;
@@ -67,13 +71,15 @@ class CategoryPage extends Component
     public $locked_feature_name = '';
     public $locked_feature_obj = null;
     public $selectedFeatures = [];
-    public $availableFeatures = [];
+    protected $memoizedAvailableFeatures = null;
 
     public function mount($slug, $initialPage = 1, $feature_slug = null)
     {
         $this->slug = $slug;
         $this->feature_slug = $feature_slug;
         $this->page = (int) $initialPage;
+        $seg1 = strtolower(trim((string) request()->segment(1)));
+        $this->locale = !empty($seg1) ? $seg1 : (getCurrentLocale() ?: app()->getLocale() ?: 'en-us');
         $this->lang_id = getCurrentLanguageID();
         $this->country_id= getCurrentCountry();
         // Get category data
@@ -249,9 +255,12 @@ class CategoryPage extends Component
         }
     }
 
-    public function updated()
+    public function updated($name = null)
     {
-        $this->calculateRatingCounts();
+        $this->memoizedProducts = null;
+        if (!in_array((string) $name, ['page', 'sortBy', 'showSortDropdown', 'paginators', 'paginators.page'], true)) {
+            $this->calculateRatingCounts();
+        }
     }
 
     public function updatedSelectedSubCategories()
@@ -309,7 +318,7 @@ class CategoryPage extends Component
                 });
         }
 
-        $businesses = $businesses->where('status', 1)
+        $businesses = $businesses->frontendVisible($this->lang_id)
             ->withAvg(['reviews' => function ($query) {
                 $query->whereIn('status', ['published', 'active']);
             }], 'rating')
@@ -371,7 +380,7 @@ class CategoryPage extends Component
             });
         }
 
-        return $query->where('status', 1)
+        return $query->frontendVisible($this->lang_id)
             ->where('is_affiliate', 1)
             ->where(function ($q) {
                 $q->where(function ($lq) {
@@ -398,6 +407,10 @@ class CategoryPage extends Component
 
     public function getProductsProperty()
     {
+        if ($this->memoizedProducts !== null) {
+            return $this->memoizedProducts;
+        }
+
         // Start with businesses in this category or its subcategories if parent category
         // Include parent category businesses in all child/subcategory pages
         if ($this->isParentCategory) {
@@ -486,11 +499,13 @@ class CategoryPage extends Component
             });
         }
 
-        $query->where('status', 1)
+        $query->frontendVisible($this->lang_id)
             ->with([
                 'translations' => function ($q) {
                     $q->where('lang_id', $this->lang_id)->orWhere('lang_id', 1);
-                },'limitedFeatures.translations'=>fn($q) => $q->where('lang_id', $this->lang_id),
+                },
+                'websites:id,business_id,is_affiliate',
+                'limitedFeatures.translations' => fn($q) => $q->where('lang_id', $this->lang_id),
                 'proCons',
                 'products' => function ($pq) {
                     $pq->with(['prices' => fn($p) => $p->orderBy('price')])
@@ -754,7 +769,7 @@ class CategoryPage extends Component
         }
         $paginated = $filtered->forPage($currentPage, $perPage)->values();
 
-        return new \Illuminate\Pagination\LengthAwarePaginator(
+        return $this->memoizedProducts = new \Illuminate\Pagination\LengthAwarePaginator(
             $paginated,
             $totalCount,
             $perPage,
@@ -977,11 +992,13 @@ class CategoryPage extends Component
 
         if ($this->locked_feature_id) {
             $fSlug = $this->locked_feature_obj?->translations?->first()?->slug ?? $this->feature_slug;
-            return redirect()->to(url('/' . (getCurrentLocale() ?? app()->getLocale()) . '/' . $this->slug . '/' . $fSlug));
+            $loc = !empty($this->locale) ? $this->locale : (getCurrentLocale() ?? app()->getLocale());
+            return redirect()->to(url('/' . $loc . '/' . $this->slug . '/' . $fSlug));
         }
 
+        $loc = !empty($this->locale) ? $this->locale : (getCurrentLocale() ?? app()->getLocale());
         return redirect()->route('category.detail', [
-            'locale' => getCurrentLocale(), // or app()->getLocale()
+            'locale' => $loc,
             'slug' => $this->slug,
         ]);
     }
@@ -995,6 +1012,7 @@ class CategoryPage extends Component
     {
         if ($this->page > 1) {
             $this->page--;
+            $this->memoizedProducts = null;
             $this->setPage($this->page);
             $this->dispatchPaginationUrl();
             $this->dispatch('scroll-to-middle');
@@ -1007,6 +1025,7 @@ class CategoryPage extends Component
         $totalPages = ceil($this->productsCount / $perPage);
         if ($this->page < $totalPages) {
             $this->page++;
+            $this->memoizedProducts = null;
             $this->setPage($this->page);
             $this->dispatchPaginationUrl();
             $this->dispatch('scroll-to-middle');
@@ -1015,7 +1034,8 @@ class CategoryPage extends Component
 
     public function gotoPage($page)
     {
-        $this->page = (int) $page;
+        $this->page = max(1, (int) $page);
+        $this->memoizedProducts = null;
         $this->setPage($this->page);
         $this->dispatchPaginationUrl();
         $this->dispatch('scroll-to-middle');
@@ -1028,7 +1048,7 @@ class CategoryPage extends Component
 
     public function getCleanUrl($page)
     {
-        $locale = app()->getLocale();
+        $locale = !empty($this->locale) ? $this->locale : (getCurrentLocale() ?: app()->getLocale());
 
         if (!empty($this->feature_slug)) {
             if ($page > 1) {
@@ -1173,7 +1193,7 @@ public function getFeatureDescriptionProperty()
                       $subQ->whereIn('categories.id', $catIds);
                   });
             })
-            ->where('status', 1)
+            ->frontendVisible($lang_id)
             ->whereHas('translations', function ($q) use ($lang_id) {
                 $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
             })
@@ -1198,6 +1218,7 @@ public function getFeatureDescriptionProperty()
             $vsKey = static_text('vs_keyword') ?: 'vs';
             if (empty($vsKey) || $vsKey === 'vs_keyword') $vsKey = 'vs';
             $vsKeySlug = Str::slug($vsKey);
+            $compLocale = !empty($this->locale) ? $this->locale : (getCurrentLocale() ?: app()->getLocale());
 
             for ($i = 0; $i < $count; $i++) {
                 for ($j = $i + 1; $j < $count; $j++) {
@@ -1218,7 +1239,7 @@ public function getFeatureDescriptionProperty()
                             'business_2_rating' => $b2->display_rating,
                             'business_2_show_rating' => $b2->should_show_rating,
                             'url' => route('product-comparison.seo', [
-                                'locale' => app()->getLocale(),
+                                'locale' => $compLocale,
                                 'comparison_slug' => $compSlug,
                                 'comparison_businesses' => Str::slug($b1Name) . '-' . $vsKeySlug . '-' . Str::slug($b2Name)
                             ])
@@ -1274,7 +1295,7 @@ public function getFeatureDescriptionProperty()
                           $subQ->whereIn('categories.id', $allCatIds);
                       });
                 })
-                ->where('status', 1)
+                ->frontendVisible($lang_id)
                 ->where(function ($query) use ($lang_id) {
                     $query->whereHas('languages', function ($lq) use ($lang_id) {
                         $lq->where('language_id', $lang_id);
@@ -1325,7 +1346,7 @@ public function getFeatureDescriptionProperty()
                       $subQ->whereIn('categories.id', $catIds);
                   });
             })
-            ->where('status', 1)
+            ->frontendVisible($lang_id)
             ->whereHas('translations', function ($q) use ($lang_id) {
                 $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
             })
@@ -1391,17 +1412,30 @@ public function getFeatureDescriptionProperty()
             $parentCatIds,
             array_map('intval', $subCatIds)
         ))));
+        sort($catIds);
 
-        $this->availableFeatures = \App\Models\Feature::whereIn('category_id', $catIds)
-            ->orWhereHas('businesses', function($bq) use ($catIds) {
-                $bq->whereIn('category_id', $catIds);
-            })
-            ->with(['translations' => function ($query) {
-                $query->where('lang_id', $this->lang_id);
-            }])
-            ->get()
-            ->unique('id')
-            ->values();
+        $cacheKey = 'cat_avail_feats_v1_' . md5(implode(',', $catIds)) . '_' . $this->lang_id;
+        $this->memoizedAvailableFeatures = Cache::remember($cacheKey, 120, function () use ($catIds) {
+            $featuresCollection = \App\Models\Feature::whereIn('category_id', $catIds)
+                ->orWhereHas('businesses', function($bq) use ($catIds) {
+                    $bq->whereIn('category_id', $catIds);
+                })
+                ->with(['translations' => function ($query) {
+                    $query->whereIn('lang_id', array_values(array_unique([$this->lang_id, 1])));
+                }])
+                ->get()
+                ->unique('id')
+                ->values();
+
+            return $featuresCollection->map(function ($feat) {
+                $featTrans = $feat->translations->firstWhere('lang_id', $this->lang_id) ?? $feat->translations->first();
+                $featName = trim((string) ($featTrans->name ?? $feat->name ?? 'Feature'));
+                return [
+                    'id'   => (int) $feat->id,
+                    'name' => $featName !== '' ? $featName : 'Feature',
+                ];
+            })->sortBy(fn($f) => mb_strtolower($f['name']))->values()->toArray();
+        });
 
         if (!empty($this->feature_slug)) {
             $matched = \App\Models\Feature::findBySlug($this->feature_slug, $this->category->id, $this->lang_id);
@@ -1470,46 +1504,49 @@ public function getFeatureDescriptionProperty()
     public function getAllSearchableBusinessesProperty()
     {
         $lang_id = $this->lang_id;
-        $catIds = [$this->category->id];
-        if ($this->category->parent_id === null) {
-            $childIds = \App\Models\Category::where('parent_id', $this->category->id)->pluck('id')->toArray();
-            $catIds = array_merge($catIds, $childIds);
-        }
+        $cacheKey = "cat_searchable_v1_{$this->category->id}_{$lang_id}";
+        return Cache::remember($cacheKey, 120, function () use ($lang_id) {
+            $catIds = [$this->category->id];
+            if ($this->category->parent_id === null) {
+                $childIds = \App\Models\Category::where('parent_id', $this->category->id)->pluck('id')->toArray();
+                $catIds = array_merge($catIds, $childIds);
+            }
 
-        $businesses = \App\Models\Business::where(function ($q) use ($catIds) {
-                $q->whereIn('category_id', $catIds)
-                  ->orWhereHas('subCategories', function ($subQ) use ($catIds) {
-                      $subQ->whereIn('categories.id', $catIds);
-                  });
-            })
-            ->where('status', 1)
-            ->with(['translations' => function ($q) use ($lang_id) {
-                $q->where('lang_id', $lang_id);
-            }])
-            ->get();
-
-        if ($businesses->count() < 2) {
-            $businesses = \App\Models\Business::where('status', 1)
+            $businesses = \App\Models\Business::where(function ($q) use ($catIds) {
+                    $q->whereIn('category_id', $catIds)
+                      ->orWhereHas('subCategories', function ($subQ) use ($catIds) {
+                          $subQ->whereIn('categories.id', $catIds);
+                      });
+                })
+                ->frontendVisible($lang_id)
                 ->with(['translations' => function ($q) use ($lang_id) {
                     $q->where('lang_id', $lang_id);
                 }])
                 ->get();
-        }
 
-        return $businesses->map(function ($b) use ($lang_id) {
-            $trans = $b->translations->firstWhere('lang_id', $lang_id) ?? $b->translations->first();
-            $name = trim($trans->name ?? $b->name ?? $b->slug);
-            $rawIcon = $b->getRawOriginal('icon_id') ?? $b->icon_id ?? null;
-            return [
-                'id' => $b->id,
-                'name' => $name,
-                'slug' => $trans->slug ?? $b->slug,
-                'icon' => !empty($rawIcon) ? asset($rawIcon) : '',
-            ];
-        })
-        ->filter(fn($b) => !empty($b['name']))
-        ->values()
-        ->toArray();
+            if ($businesses->count() < 2) {
+                $businesses = \App\Models\Business::frontendVisible($lang_id)
+                    ->with(['translations' => function ($q) use ($lang_id) {
+                        $q->where('lang_id', $lang_id);
+                    }])
+                    ->get();
+            }
+
+            return $businesses->map(function ($b) use ($lang_id) {
+                $trans = $b->translations->firstWhere('lang_id', $lang_id) ?? $b->translations->first();
+                $name = trim($trans->name ?? $b->name ?? $b->slug);
+                $rawIcon = $b->getRawOriginal('icon_id') ?? $b->icon_id ?? null;
+                return [
+                    'id' => $b->id,
+                    'name' => $name,
+                    'slug' => $trans->slug ?? $b->slug,
+                    'icon' => !empty($rawIcon) ? asset($rawIcon) : '',
+                ];
+            })
+            ->filter(fn($b) => !empty($b['name']))
+            ->values()
+            ->toArray();
+        });
     }
 
         public function hasActiveFilters()
@@ -1536,7 +1573,7 @@ public function getFeatureDescriptionProperty()
             $q->whereIn('status', ['published', 'active']);
         }], 'rating')
         ->where('category_id', $this->category->id)
-        ->where('status', 1)
+        ->frontendVisible($this->lang_id)
         ->where('is_affiliate', 1)
         ->where(function ($query) {
             $query->where('active_all_countries', 1)
@@ -1561,7 +1598,7 @@ public function getFeatureDescriptionProperty()
             'products' => $this->products,
             'sortBy' => $this->sortBy,
             'showSortDropdown' => $this->showSortDropdown,
-            'lang_id' => getCurrentLanguageID(),
+            'lang_id' => $this->lang_id ?: getCurrentLanguageID(),
             'featureContent' => $this->featureContent,
             'lockedFeatureId' => $this->locked_feature_id,
             'lockedFeatureName' => $this->locked_feature_name,
@@ -1577,6 +1614,16 @@ public function getFeatureDescriptionProperty()
             'isParentCategory' => $this->isParentCategory,
             'subCategories' => $this->subCategories,
             'filters' => $this->filters,
+            'availableFeatures' => $this->availableFeatures,
+            'isLivewireUpdate' => request()->hasHeader('X-Livewire'),
         ]);
+    }
+
+    public function getAvailableFeaturesProperty()
+    {
+        if ($this->memoizedAvailableFeatures === null) {
+            $this->loadAvailableFeatures();
+        }
+        return $this->memoizedAvailableFeatures ?? [];
     }
 }

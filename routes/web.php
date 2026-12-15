@@ -793,6 +793,10 @@ Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically'
     Route::get('/user/{id}/{slug?}', [UserController::class, 'profile'])->name('user.profile');
     Route::get('/reviewer/{id}', [UserController::class, 'legacyProfileRedirect'])->name('user.profile.legacy');
 
+    Route::get('/{slug}/{feature_slug}/{page}', [CategoryController::class, 'categoryFeaturePage'])
+        ->where('page', '[0-9]+')
+        ->name('category.feature.page');
+
     // 3-Segment Subcategory Feature Detail Route
     Route::get('/{category_slug}/{subcategory_slug}/{feature_slug}', [CategoryController::class, 'subCategoryFeatureDetail'])->name('category.subcategory.feature');
     

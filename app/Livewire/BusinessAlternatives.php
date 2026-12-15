@@ -299,7 +299,7 @@ class BusinessAlternatives extends Component
                 $query->where('lang_id', $this->lang_id);
             })
             ->where('id', '!=', $this->businessId)
-            ->where('status', 1)
+            ->frontendVisible($this->lang_id)
             ->where(function ($query) {
                 $query->whereIn('category_id', $this->subCategoryIds)
                     ->orWhereHas('subCategories', function ($subQ) {
@@ -375,7 +375,7 @@ class BusinessAlternatives extends Component
         ])
         ->where('is_affiliate', 1)
         ->where('id', '!=', $this->businessId)
-        ->where('status', 1)
+        ->frontendVisible($this->lang_id)
         ->where(function ($q) use ($allTargetCategoryIds) {
             $q->whereIn('category_id', $allTargetCategoryIds)
               ->orWhereHas('subCategories', function ($subQ) use ($allTargetCategoryIds) {
@@ -398,7 +398,7 @@ class BusinessAlternatives extends Component
             ->where('is_affiliate', 1)
             ->where('id', '!=', $this->businessId)
             ->whereNotIn('id', $topBusinesses->pluck('id'))
-            ->where('status', 1)
+            ->frontendVisible($this->lang_id)
             ->get()
             ->sortByDesc(fn($b) => $b->display_rating ?? 0.0)
             ->take(10 - $topBusinesses->count());
@@ -416,7 +416,7 @@ class BusinessAlternatives extends Component
             $q->where('lang_id', $this->lang_id);
         })
             ->where('id', '!=', $this->businessId)
-            ->where('status', 1)
+            ->frontendVisible($this->lang_id)
             ->where(function ($query) use ($tableBizIds) {
                 $query->whereIn('category_id', $this->subCategoryIds)
                     ->orWhereHas('subCategories', function ($subQ) {

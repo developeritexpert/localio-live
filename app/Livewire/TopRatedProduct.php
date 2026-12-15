@@ -349,7 +349,7 @@ class TopRatedProduct extends Component
 
     public function getTopAffiliatedBusinessIdProperty()
     {
-        return Business::where('status', 1)
+        return Business::frontendVisible($this->lang_id)
             ->where('is_affiliate', 1)
             ->whereHas('languages', function ($query) {
                 $query->where('language_id', $this->lang_id);
@@ -375,7 +375,7 @@ class TopRatedProduct extends Component
         }
 
         // Start with active businesses query
-        $query = Business::where('status', 1)
+        $query = Business::frontendVisible($this->lang_id)
             ->whereHas('translations', function ($q) {
                 $q->where('lang_id', $this->lang_id);
             })->whereHas('languages', function ($query) {
@@ -956,7 +956,7 @@ class TopRatedProduct extends Component
                       $subQ->whereIn('categories.id', $allCatIds);
                   });
             })
-            ->where('status', 1)
+            ->frontendVisible($lang_id)
             ->whereHas('languages', function ($q) use ($lang_id) {
                 $q->where('language_id', $lang_id);
             })

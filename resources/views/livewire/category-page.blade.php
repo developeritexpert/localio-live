@@ -518,41 +518,58 @@
                                         </div>
 
                                         <!-- Features Filter Section -->
-                                        @if(isset($availableFeatures) && count($availableFeatures) > 0)
-                                        <div class="filter-section mt-3 mb-3">
+                                        @if(!empty($isLivewireUpdate))
+                                        <div class="filter-section mt-3 mb-3" wire:ignore id="featuresFilterSection"></div>
+                                        @elseif(isset($availableFeatures) && count($availableFeatures) > 0)
+                                        @php
+                                            $selectedStr = array_map('strval', $selectedFeatures ?? []);
+                                            $allFeatureItems = collect($availableFeatures)->map(function($feat) use ($lang_id) {
+                                                if (is_array($feat)) {
+                                                    return ['id' => (string)($feat['id'] ?? ''), 'name' => (string)($feat['name'] ?? 'Feature')];
+                                                }
+                                                $currentLangId = $lang_id ?? getCurrentLanguageID();
+                                                $featTrans = $feat->relationLoaded('translations')
+                                                    ? ($feat->translations->where('lang_id', $currentLangId)->first() ?? $feat->translations->first())
+                                                    : null;
+                                                return [
+                                                    'id' => (string)$feat->id,
+                                                    'name' => $featTrans->name ?? $feat->name ?? 'Feature',
+                                                ];
+                                            })->values();
+
+                                            $initialFeatures = $allFeatureItems->filter(fn($f) => in_array($f['id'], $selectedStr, true))
+                                                ->concat($allFeatureItems->reject(fn($f) => in_array($f['id'], $selectedStr, true))->take(60))
+                                                ->values();
+                                            $renderedFeatureIds = $initialFeatures->pluck('id')->all();
+                                            $remainingFeaturesJson = $allFeatureItems->reject(fn($f) => in_array($f['id'], $renderedFeatureIds, true))->values()->all();
+                                        @endphp
+                                        <div class="filter-section mt-3 mb-3" wire:ignore id="featuresFilterSection">
                                             <p class="fw-semibold text-dark mb-3" style="font-size: 16px;">
                                                 Features
                                             </p>
-                                            @php
-                                                $sortedFeatures = collect($availableFeatures)->sortBy(function($feat) use ($lang_id) {
-                                                    $currentLangId = $lang_id ?? getCurrentLanguageID();
-                                                    $featTrans = $feat->translations->where('lang_id', $currentLangId)->first() ?? $feat->translations->first();
-                                                    return strtolower($featTrans->name ?? $feat->name ?? 'Feature');
-                                                })->values();
-                                            @endphp
-                                            <div class="d-flex flex-column gap-2 custom-scrollbar" style="max-height: 180px; overflow-y: auto;">
-                                                @foreach($sortedFeatures as $feat)
+                                            <div id="featuresScrollContainer" class="d-flex flex-column gap-2 custom-scrollbar" style="max-height: 180px; overflow-y: auto;">
+                                                @foreach($initialFeatures as $feat)
                                                     @php
-                                                        $currentLangId = $lang_id ?? getCurrentLanguageID();
-                                                        $featTrans = $feat->translations->where('lang_id', $currentLangId)->first() ?? $feat->translations->first();
-                                                        $featName = $featTrans->name ?? $feat->name ?? 'Feature';
-                                                        $featId = (string)$feat->id;
-                                                        $isChecked = in_array($featId, array_map('strval', $selectedFeatures ?? []));
+                                                        $featName = $feat['name'];
+                                                        $featId = $feat['id'];
+                                                        $isChecked = in_array($featId, $selectedStr, true);
                                                     @endphp
-                                                    <div class="form-check" style="margin-bottom: 6px;" wire:key="feat-wrap-{{ $featId }}">
+                                                    <div class="form-check" style="margin-bottom: 6px;">
                                                         <input type="checkbox" class="form-check-input feature-filter-checkbox"
-                                                               wire:click="toggleFeature('{{ $featId }}')"
                                                                {{ $isChecked ? 'checked' : '' }}
                                                                value="{{ $featId }}"
                                                                id="feature-check-{{ $featId }}"
                                                                style="margin-right: 8px; cursor: pointer;">
                                                         <label class="form-check-label" for="feature-check-{{ $featId }}"
-                                                               style="font-size: 13px; color: #5b6b7a; cursor: pointer; {{ $isChecked ? 'font-weight: 600; color: #002347;' : '' }}">
+                                                               style="font-size: 13px; color: {{ $isChecked ? '#002347' : '#5b6b7a' }}; {{ $isChecked ? 'font-weight: 600;' : '' }} cursor: pointer;">
                                                             {{ $featName }}
                                                         </label>
                                                     </div>
                                                 @endforeach
                                             </div>
+                                            @if(!empty($remainingFeaturesJson))
+                                                <script type="application/json" id="catRemainingFeaturesData">@json($remainingFeaturesJson)</script>
+                                            @endif
                                         </div>
                                         @endif
                                         
@@ -580,15 +597,15 @@
                                     <div class="active-feature-chips d-flex align-items-center flex-wrap gap-2 mb-3">
                                         <span class="text-muted small fw-semibold" style="font-size: 13px;">{{ static_text('selected_features_label') ?: 'Selected features:' }}</span>
                                         @foreach($availableFeatures ?? [] as $fItem)
-                                            @if(in_array((string)$fItem->id, array_map('strval', $selectedFeatures ?? [])))
-                                                @php
-                                                    $fTrans = $fItem->translations->firstWhere('lang_id', $lang_id) ?? $fItem->translations->first();
-                                                    $fName = $fTrans->name ?? $fItem->name ?? 'Feature';
-                                                @endphp
+                                            @php
+                                                $fId = data_get($fItem, 'id');
+                                                $fName = data_get($fItem, 'name', 'Feature');
+                                            @endphp
+                                            @if(in_array((string)$fId, array_map('strval', $selectedFeatures ?? [])))
                                                 <button type="button"
-                                                        wire:key="active-feature-chip-{{ $fItem->id }}"
+                                                        wire:key="active-feature-chip-{{ $fId }}"
                                                         class="active-feat-chip"
-                                                        wire:click="toggleFeature({{ $fItem->id }})"
+                                                        wire:click="toggleFeature({{ $fId }})"
                                                         title="Click to remove {{ $fName }}">
                                                     <span>{{ $fName }}</span>
                                                     <i class="fas fa-times text-muted" style="font-size: 11px;"></i>
@@ -988,17 +1005,17 @@
                                 if ($endPage - $startPage + 1 < $maxVisible) { $startPage=max(1, $endPage - $maxVisible
                                     + 1); } $showLeftDots=$startPage> 2;
                                     $showRightDots = $endPage < $lastPage - 1; @endphp @if ($lastPage> 1)
-                                        <div class="btn-pages">
+                                        <div class="btn-pages" wire:loading.class="opacity-50">
                                             {{-- Previous Button (only if there's a previous page) --}}
                                             @if ($currentPage > 1)
-                                            <button wire:click="previousPage" class="pagination-btn pagination-arrow">
+                                            <button type="button" wire:click="previousPage" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage" class="pagination-btn pagination-arrow">
                                                 <i class="fa-solid fa-chevron-left"></i>
                                             </button>
                                             @endif
 
                                             {{-- First Page --}}
                                             @if ($startPage > 1)
-                                            <button wire:click="gotoPage(1)"
+                                            <button type="button" wire:click="gotoPage(1)" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage"
                                                 class="pagination-btn {{ $currentPage == 1 ? 'active' : '' }}">1</button>
 
                                             @if ($showLeftDots)
@@ -1008,7 +1025,7 @@
 
                                             {{-- Page Numbers --}}
                                             @for ($page = $startPage; $page <= $endPage; $page++) <button
-                                                wire:click="gotoPage({{ $page }})"
+                                                type="button" wire:click="gotoPage({{ $page }})" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage"
                                                 class="pagination-btn {{ $currentPage == $page ? 'active' : '' }}">
                                                 {{ $page }}</button>
                                                 @endfor
@@ -1018,16 +1035,17 @@
                                                     class="pagination-dots">...</span>
                                                     @endif
 
-                                                    <button wire:click="gotoPage({{ $lastPage }})"
+                                                    <button type="button" wire:click="gotoPage({{ $lastPage }})" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage"
                                                         class="pagination-btn {{ $currentPage == $lastPage ? 'active' : '' }}">{{ $lastPage }}</button>
                                                     @endif
 
                                                     {{-- Next Button (only if there's a next page) --}}
-                                                    @if ($currentPage < $lastPage) <button wire:click="nextPage"
+                                                    @if ($currentPage < $lastPage) <button type="button" wire:click="nextPage" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage"
                                                         class="pagination-btn pagination-arrow next">
                                                         <i class="fa-solid fa-chevron-right"></i>
                                                         </button>
                                                         @endif
+                                            <span wire:loading wire:target="previousPage,nextPage,gotoPage" class="ms-2 small text-muted align-self-center">Loading...</span>
                                         </div>
                                         @endif
 
@@ -1039,15 +1057,15 @@
                                     <div class="active-feature-chips d-flex align-items-center flex-wrap gap-2 mb-3">
                                         <span class="text-muted small fw-semibold" style="font-size: 13px;">{{ static_text('selected_features_label') ?: 'Selected features:' }}</span>
                                         @foreach($availableFeatures ?? [] as $fItem)
-                                            @if(in_array((string)$fItem->id, array_map('strval', $selectedFeatures ?? [])))
-                                                @php
-                                                    $fTrans = $fItem->translations->firstWhere('lang_id', $lang_id) ?? $fItem->translations->first();
-                                                    $fName = $fTrans->name ?? $fItem->name ?? 'Feature';
-                                                @endphp
+                                            @php
+                                                $fId = data_get($fItem, 'id');
+                                                $fName = data_get($fItem, 'name', 'Feature');
+                                            @endphp
+                                            @if(in_array((string)$fId, array_map('strval', $selectedFeatures ?? [])))
                                                 <button type="button"
-                                                        wire:key="active-feature-chip-no-results-{{ $fItem->id }}"
+                                                        wire:key="active-feature-chip-no-results-{{ $fId }}"
                                                         class="active-feat-chip"
-                                                        wire:click="toggleFeature({{ $fItem->id }})"
+                                                        wire:click="toggleFeature({{ $fId }})"
                                                         title="Click to remove {{ $fName }}">
                                                     <span>{{ $fName }}</span>
                                                     <i class="fas fa-times text-muted" style="font-size: 11px;"></i>
@@ -2400,6 +2418,12 @@ window.addEventListener('scroll-to-top', function() {
         behavior: 'smooth'
     });
 });
+window.addEventListener('update-pagination-url', function(event) {
+    var nextUrl = (event && event.detail && (event.detail.url || (Array.isArray(event.detail) && event.detail[0] && event.detail[0].url))) || null;
+    if (nextUrl) {
+        window.history.pushState(null, '', nextUrl);
+    }
+});
 </script>
 
 
@@ -2425,13 +2449,113 @@ function switchCategoryPreview(bizId, imgSrc, thumbElement) {
 
 <script>
 (function() {
+    var currentSelectedFeatures = @json(array_values(array_map('strval', $selectedFeatures ?? [])));
+    var remainingFeaturesQueue = null;
+    var renderedCursor = 0;
+
+    function applyCheckboxStyle(cb, checked) {
+        cb.checked = Boolean(checked);
+        var label = cb.nextElementSibling;
+        if (label) {
+            label.style.fontWeight = checked ? '600' : '';
+            label.style.color = checked ? '#002347' : '#5b6b7a';
+        }
+    }
+
     function syncFeatureCheckboxes(selectedIds) {
-        var strSelected = Array.isArray(selectedIds) ? selectedIds.map(String) : null;
+        if (Array.isArray(selectedIds)) {
+            currentSelectedFeatures = selectedIds.map(String);
+        }
+        var activeSet = Array.isArray(selectedIds) ? currentSelectedFeatures : null;
         document.querySelectorAll('.feature-filter-checkbox').forEach(function(cb) {
-            if (strSelected !== null) {
-                cb.checked = strSelected.includes(String(cb.value));
+            var checked = activeSet !== null ? activeSet.includes(String(cb.value)) : cb.checked;
+            applyCheckboxStyle(cb, checked);
+        });
+    }
+
+    function getFeaturesQueue() {
+        if (remainingFeaturesQueue !== null) return remainingFeaturesQueue;
+        var el = document.getElementById('catRemainingFeaturesData');
+        if (!el) {
+            remainingFeaturesQueue = [];
+            return remainingFeaturesQueue;
+        }
+        try {
+            remainingFeaturesQueue = JSON.parse(el.textContent || '[]') || [];
+        } catch (e) {
+            remainingFeaturesQueue = [];
+        }
+        return remainingFeaturesQueue;
+    }
+
+    function appendNextFeatureBatch(batchSize) {
+        var container = document.getElementById('featuresScrollContainer');
+        if (!container) return;
+        var queue = getFeaturesQueue();
+        if (renderedCursor >= queue.length) return;
+
+        var end = Math.min(queue.length, renderedCursor + (batchSize || 100));
+        var frag = document.createDocumentFragment();
+        for (var i = renderedCursor; i < end; i++) {
+            var feat = queue[i];
+            var featId = String(feat.id || '');
+            var isChecked = currentSelectedFeatures.includes(featId);
+
+            var wrap = document.createElement('div');
+            wrap.className = 'form-check';
+            wrap.style.marginBottom = '6px';
+
+            var cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.className = 'form-check-input feature-filter-checkbox';
+            cb.value = featId;
+            cb.id = 'feature-check-' + featId;
+            cb.style.marginRight = '8px';
+            cb.style.cursor = 'pointer';
+            cb.checked = isChecked;
+
+            var lbl = document.createElement('label');
+            lbl.className = 'form-check-label';
+            lbl.setAttribute('for', cb.id);
+            lbl.style.fontSize = '13px';
+            lbl.style.color = isChecked ? '#002347' : '#5b6b7a';
+            if (isChecked) lbl.style.fontWeight = '600';
+            lbl.style.cursor = 'pointer';
+            lbl.textContent = String(feat.name || 'Feature');
+
+            wrap.appendChild(cb);
+            wrap.appendChild(lbl);
+            frag.appendChild(wrap);
+        }
+        container.appendChild(frag);
+        renderedCursor = end;
+    }
+
+    function bindFeaturesContainer() {
+        var container = document.getElementById('featuresScrollContainer');
+        if (!container || container.dataset.localioBound === '1') return;
+        container.dataset.localioBound = '1';
+
+        container.addEventListener('change', function(e) {
+            var cb = e.target;
+            if (!cb || !cb.classList || !cb.classList.contains('feature-filter-checkbox')) return;
+            var featId = String(cb.value);
+            applyCheckboxStyle(cb, cb.checked);
+            if (cb.checked) {
+                if (!currentSelectedFeatures.includes(featId)) currentSelectedFeatures.push(featId);
             } else {
-                cb.checked = cb.hasAttribute('checked');
+                currentSelectedFeatures = currentSelectedFeatures.filter(function(id) { return id !== featId; });
+            }
+            var rootEl = container.closest('[wire\\:id], [data-wire-id]');
+            if (rootEl && window.Livewire && typeof window.Livewire.find === 'function') {
+                var comp = window.Livewire.find(rootEl.getAttribute('wire:id') || rootEl.getAttribute('data-wire-id'));
+                if (comp) comp.call('toggleFeature', featId);
+            }
+        });
+
+        container.addEventListener('scroll', function() {
+            if (container.scrollTop + container.clientHeight >= container.scrollHeight - 60) {
+                appendNextFeatureBatch(100);
             }
         });
     }
@@ -2453,25 +2577,12 @@ function switchCategoryPreview(bizId, imgSrc, thumbElement) {
 
     // 2. Register with Livewire directly
     function initSync() {
+        bindFeaturesContainer();
         if (window.Livewire) {
             if (window.Livewire.on) {
                 window.Livewire.on('features-updated', function(data) {
                     var selected = data && data.selected ? data.selected : (Array.isArray(data) ? data : []);
                     syncFeatureCheckboxes(selected);
-                });
-            }
-            if (window.Livewire.hook) {
-                window.Livewire.hook('morph.updated', function() {
-                    syncFeatureCheckboxes();
-                });
-                window.Livewire.hook('commit', function(context) {
-                    if (context && context.succeed) {
-                        context.succeed(function() {
-                            queueMicrotask(function() {
-                                syncFeatureCheckboxes();
-                            });
-                        });
-                    }
                 });
             }
         }
@@ -2485,6 +2596,7 @@ function switchCategoryPreview(bizId, imgSrc, thumbElement) {
         document.addEventListener('livewire:initialized', initSync);
     }
     document.addEventListener('DOMContentLoaded', function() {
+        bindFeaturesContainer();
         syncFeatureCheckboxes();
     });
 })();
