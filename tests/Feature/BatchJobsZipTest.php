@@ -29,7 +29,7 @@ class BatchJobsZipTest extends TestCase
         }
     }
 
-    public function test_pending_download_excludes_processing_and_marks_downloaded_manual_jobs_as_processing(): void
+    public function test_pending_download_excludes_processing_and_uses_two_phase_export_confirmation(): void
     {
         $uid = strtoupper(substr(uniqid(), -6));
         $biz = Business::create([
@@ -45,13 +45,20 @@ class BatchJobsZipTest extends TestCase
             'status'      => 0,
         ]);
 
-        // Clear/note existing counts
-        $pendingBefore = AiBatchJob::where('status', 'pending')->count();
+        $pendingBefore = AiBatchJob::where('provider', 'manual')->where('status', 'pending')->whereNull('exported_at')->count();
         $processingBefore = AiBatchJob::where('status', 'processing')->count();
 
         $pendingJob = AiBatchJob::create([
             'provider'     => 'manual',
             'batch_id'     => 'BATCH-MANUAL-PEND' . $uid,
+            'prompt_type'  => 'short_description',
+            'status'       => 'pending',
+            'submitted_at' => now(),
+            'total_items'  => 1,
+        ]);
+        $pendingUnsavedJob = AiBatchJob::create([
+            'provider'     => 'manual',
+            'batch_id'     => 'BATCH-MANUAL-UNSAV' . $uid,
             'prompt_type'  => 'short_description',
             'status'       => 'pending',
             'submitted_at' => now(),
@@ -65,43 +72,75 @@ class BatchJobsZipTest extends TestCase
             'submitted_at' => now(),
             'total_items'  => 1,
         ]);
-        AiContentQueue::create([
-            'batch_job_id'      => $pendingJob->id,
-            'resource_type'     => 'business',
-            'resource_id'       => $biz->id,
-            'content_field'     => 'short_description',
-            'openai_request_id' => "biz_{$biz->id}_short_description",
-            'status'            => 'pending',
-        ]);
-        AiContentQueue::create([
-            'batch_job_id'      => $processingJob->id,
-            'resource_type'     => 'business',
-            'resource_id'       => $biz->id,
-            'content_field'     => 'short_description',
-            'openai_request_id' => "biz_{$biz->id}_short_description",
-            'status'            => 'pending',
-        ]);
 
-        // Index page reports separated pending vs processing counts
+        foreach ([$pendingJob, $pendingUnsavedJob, $processingJob] as $j) {
+            AiContentQueue::create([
+                'batch_job_id'      => $j->id,
+                'resource_type'     => 'business',
+                'resource_id'       => $biz->id,
+                'content_field'     => 'short_description',
+                'openai_request_id' => "biz_{$biz->id}_short_description",
+                'status'            => 'pending',
+            ]);
+        }
+
+        // Index page reports separated pending (unexported) vs processing counts
         $indexRes = $this->get(route('content-gen.batch-jobs', ['tab' => 'pending']));
         $indexRes->assertStatus(200);
-        $indexRes->assertViewHas('onlyPendingCount', $pendingBefore + 1);
+        $indexRes->assertViewHas('onlyPendingCount', $pendingBefore + 2);
         $indexRes->assertViewHas('processingCount', $processingBefore + 1);
 
-        // Bulk payloads for pending excludes processingJob and transitions pendingJob -> processing
+        // Requesting bulk payloads for pending excludes processingJob AND keeps pending jobs pending until confirmed
         $payloadRes = $this->get(route('content-gen.batch-jobs.bulk-payloads', ['status' => 'pending']));
         $payloadRes->assertStatus(200);
         $batchIds = collect($payloadRes->json('items'))->pluck('batch_id')->all();
         $this->assertContains($pendingJob->batch_id, $batchIds);
+        $this->assertContains($pendingUnsavedJob->batch_id, $batchIds);
         $this->assertNotContains($processingJob->batch_id, $batchIds);
+        $exportToken = $payloadRes->json('export_token');
+        $this->assertNotEmpty($exportToken);
+
+        // Before confirmation, status remains pending & exported_at remains null (safe if browser crashes/cancels)
+        $pendingJob->refresh();
+        $pendingUnsavedJob->refresh();
+        $this->assertSame('pending', $pendingJob->status);
+        $this->assertNull($pendingJob->exported_at);
+        $this->assertSame($exportToken, $pendingJob->last_export_token);
+
+        // Partial confirmation marks ONLY the confirmed job as exported + processing; unsaved stays pending
+        $confRes = $this->postJson(route('content-gen.batch-jobs.confirm-export'), [
+            'export_token' => $exportToken,
+            'job_ids'      => [$pendingJob->id],
+        ]);
+        $confRes->assertOk()->assertJsonPath('confirmed_count', 1);
 
         $pendingJob->refresh();
+        $pendingUnsavedJob->refresh();
         $this->assertSame('processing', $pendingJob->status);
+        $this->assertNotNull($pendingJob->exported_at);
+        $this->assertSame(1, (int) $pendingJob->export_count);
+        $this->assertSame('pending', $pendingUnsavedJob->status);
+        $this->assertNull($pendingUnsavedJob->exported_at);
 
-        // Download All (status=all) includes both pendingJob and processingJob
+        // Dismissing clears unconfirmed token on unsaved job without hiding it from Download All Pending
+        $this->postJson(route('content-gen.batch-jobs.dismiss-export'), [
+            'export_token' => $exportToken,
+        ])->assertOk();
+        $pendingUnsavedJob->refresh();
+        $this->assertNull($pendingUnsavedJob->last_export_token);
+
+        // Next Download All Pending excludes pendingJob (already exported) and processingJob, includes pendingUnsavedJob
+        $nextPendingRes = $this->get(route('content-gen.batch-jobs.bulk-payloads', ['status' => 'pending']));
+        $nextIds = collect($nextPendingRes->json('items'))->pluck('batch_id')->all();
+        $this->assertNotContains($pendingJob->batch_id, $nextIds);
+        $this->assertNotContains($processingJob->batch_id, $nextIds);
+        $this->assertContains($pendingUnsavedJob->batch_id, $nextIds);
+
+        // Download All Jobs (status=all) includes ALL of them regardless of export state
         $allRes = $this->get(route('content-gen.batch-jobs.bulk-payloads', ['status' => 'all']));
         $allIds = collect($allRes->json('items'))->pluck('batch_id')->all();
         $this->assertContains($pendingJob->batch_id, $allIds);
+        $this->assertContains($pendingUnsavedJob->batch_id, $allIds);
         $this->assertContains($processingJob->batch_id, $allIds);
     }
 
@@ -298,5 +337,61 @@ class BatchJobsZipTest extends TestCase
         ], JSON_PRETTY_PRINT));
         $this->assertTrue($r2['success']);
         $this->assertTrue($r2['already_applied'] ?? false);
+    }
+
+    public function test_staged_json_upload_background_processing_and_retry_failed_only(): void
+    {
+        $uid = strtoupper(substr(uniqid(), -6));
+        $biz = Business::create(['status' => 0, 'created_by' => auth()->id() ?? 1, 'active_all_countries' => 1]);
+        BusinessTranslation::create([
+            'business_id' => $biz->id, 'lang_id' => 1, 'name' => 'StgUnit ' . $uid,
+            'slug' => 'stgunit-' . strtolower($uid), 'status' => 0,
+        ]);
+        $job = AiBatchJob::create([
+            'provider' => 'manual', 'batch_id' => 'BATCH-MANUAL-STG' . $uid,
+            'prompt_type' => 'short_description', 'status' => 'pending', 'total_items' => 1,
+        ]);
+
+        $tmpOk = tempnam(sys_get_temp_dir(), 'su_ok_') . '.json';
+        $tmpBad = tempnam(sys_get_temp_dir(), 'su_bad_') . '.json';
+        file_put_contents($tmpOk, json_encode([
+            'batch_id' => $job->batch_id,
+            'businesses' => [['business_id' => $biz->id, 'short_description' => 'Staged unit OK ' . $uid]],
+        ]));
+        file_put_contents($tmpBad, '{invalid');
+
+        $svc = app(BatchZipImportService::class);
+        $importId = $svc->generateJsonImportId();
+
+        try {
+            $resStage = $this->postJson(route('content-gen.batch-jobs.stage-json'), [
+                'import_id' => $importId,
+                'result_files' => [
+                    new UploadedFile($tmpOk, 'ok.json', 'application/json', null, true),
+                    new UploadedFile($tmpBad, 'bad.json', 'application/json', null, true),
+                ],
+            ]);
+            $resStage->assertOk()->assertJsonPath('staged_count', 2);
+
+            // Business data must NOT be modified yet during HTTP staging
+            $job->refresh();
+            $this->assertSame('pending', $job->status);
+
+            $dir = $svc->getImportDir($importId);
+            $st = $svc->getStatus($importId);
+            $st['status'] = 'queued';
+            file_put_contents($dir . '/status.json', json_encode($st));
+
+            $done = $svc->processImport($importId);
+            $this->assertSame('completed', $done['status']);
+            $this->assertSame(1, $done['applied_files']);
+            $this->assertSame(1, $done['failed_files']);
+
+            $job->refresh();
+            $this->assertSame('completed', $job->status);
+        } finally {
+            @unlink($tmpOk);
+            @unlink($tmpBad);
+        }
     }
 }

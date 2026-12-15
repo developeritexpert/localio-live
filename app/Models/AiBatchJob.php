@@ -16,6 +16,10 @@ class AiBatchJob extends Model
         'status',
         'submitted_at',
         'completed_at',
+        'exported_at',
+        'export_requested_at',
+        'last_export_token',
+        'export_count',
         'input_payload',
         'raw_response',
         'error_message',
@@ -25,8 +29,11 @@ class AiBatchJob extends Model
     ];
 
     protected $casts = [
-        'submitted_at' => 'datetime',
-        'completed_at' => 'datetime',
+        'submitted_at'        => 'datetime',
+        'completed_at'        => 'datetime',
+        'exported_at'         => 'datetime',
+        'export_requested_at' => 'datetime',
+        'export_count'        => 'integer',
     ];
 
     public function queueItems()

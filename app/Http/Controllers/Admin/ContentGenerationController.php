@@ -2266,7 +2266,13 @@ class ContentGenerationController extends Controller
             $tab = 'pending';
         }
 
-        $onlyPendingCount = AiBatchJob::where('status', 'pending')->count();
+        $hasExportCols = $this->hasExportTrackingColumns();
+
+        $onlyPendingQuery = AiBatchJob::where('status', 'pending');
+        if ($hasExportCols) {
+            $onlyPendingQuery->whereNull('exported_at');
+        }
+        $onlyPendingCount = $onlyPendingQuery->count();
         $processingCount  = AiBatchJob::where('status', 'processing')->count();
         $pendingCount     = $onlyPendingCount + $processingCount;
         $completedCount   = AiBatchJob::where('status', 'completed')->count();
@@ -2276,6 +2282,9 @@ class ContentGenerationController extends Controller
 
         if ($tab === 'pending') {
             $query->where('status', 'pending');
+            if ($hasExportCols) {
+                $query->whereNull('exported_at');
+            }
         } elseif ($tab === 'processing') {
             $query->where('status', 'processing');
         } elseif ($tab === 'completed') {
@@ -2289,6 +2298,29 @@ class ContentGenerationController extends Controller
         $featureBatchResultExample = self::getFeatureBatchResultExampleJson();
         $activeZipImport           = app(\App\Services\BatchZipImportService::class)->getLatestImportStatus(auth()->id());
 
+        $pendingExportRecovery = null;
+        if ($hasExportCols) {
+            $latestUnconfirmedToken = AiBatchJob::where('status', 'pending')
+                ->whereNull('exported_at')
+                ->whereNotNull('last_export_token')
+                ->orderByDesc('export_requested_at')
+                ->value('last_export_token');
+            if ($latestUnconfirmedToken) {
+                $unconfirmedCount = AiBatchJob::where('last_export_token', $latestUnconfirmedToken)
+                    ->where('status', 'pending')
+                    ->whereNull('exported_at')
+                    ->count();
+                if ($unconfirmedCount > 0) {
+                    $requestedAt = AiBatchJob::where('last_export_token', $latestUnconfirmedToken)->max('export_requested_at');
+                    $pendingExportRecovery = [
+                        'token'        => $latestUnconfirmedToken,
+                        'count'        => $unconfirmedCount,
+                        'requested_at' => $requestedAt,
+                    ];
+                }
+            }
+        }
+
         return view('Admin.content-generation.batch-jobs', compact(
             'jobs',
             'lastPollAt',
@@ -2301,7 +2333,8 @@ class ContentGenerationController extends Controller
             'completedCount',
             'totalCount',
             'tab',
-            'activeZipImport'
+            'activeZipImport',
+            'pendingExportRecovery'
         ));
     }
 
@@ -3571,6 +3604,16 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         ], $extra);
     }
 
+    private ?bool $exportColsCached = null;
+
+    private function hasExportTrackingColumns(): bool
+    {
+        if ($this->exportColsCached === null) {
+            $this->exportColsCached = \Illuminate\Support\Facades\Schema::hasColumn('ai_batch_jobs', 'exported_at');
+        }
+        return $this->exportColsCached;
+    }
+
     /**
      * Shared batch job query builder for ZIP and direct JSON bulk exports.
      */
@@ -3586,42 +3629,151 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             }
         } elseif ($request->filled('status') && $request->status !== 'all') {
             if ($request->status === 'pending') {
-                // Strictly new/undownloaded pending jobs (exclude processing jobs)
+                // Strictly unexported pending jobs (exclude processing & previously exported jobs)
                 $query->where('status', 'pending');
+                if ($this->hasExportTrackingColumns()) {
+                    $query->whereNull('exported_at');
+                }
             } else {
                 $query->where('status', $request->status);
             }
         } elseif (!$request->filled('status')) {
             $query->where('status', 'pending');
+            if ($this->hasExportTrackingColumns()) {
+                $query->whereNull('exported_at');
+            }
         }
 
         return $query;
     }
 
     /**
-     * Transition downloaded manual pending batch jobs to 'processing' so subsequent
-     * "Download All Pending" calls only export newly created pending jobs.
+     * Two-phase step 1: record export attempt token WITHOUT setting exported_at or mutating status,
+     * so aborted or failed downloads never silently remove jobs from Pending.
      */
-    private function markManualPendingJobsAsProcessing($jobs): void
+    private function markPendingExportAttempt($jobs): ?string
     {
-        $idsToUpdate = $jobs->filter(function ($job) {
-            return $job->provider === 'manual' && $job->status === 'pending';
+        if (!$this->hasExportTrackingColumns()) {
+            return null;
+        }
+
+        $ids = $jobs->filter(function ($job) {
+            return $job->status === 'pending' && empty($job->exported_at);
         })->pluck('id')->values()->all();
 
-        if (empty($idsToUpdate)) {
-            return;
+        if (empty($ids)) {
+            return null;
+        }
+
+        $token = 'exp_' . now()->format('YmdHis') . '_' . Str::random(10);
+        $now = now();
+        foreach (array_chunk($ids, 500) as $chunk) {
+            AiBatchJob::whereIn('id', $chunk)
+                ->where('status', 'pending')
+                ->whereNull('exported_at')
+                ->update([
+                    'export_requested_at' => $now,
+                    'last_export_token'   => $token,
+                ]);
+        }
+        return $token;
+    }
+
+    /**
+     * Two-phase step 2: invoked after the browser confirms receipt of downloaded export,
+     * marking jobs exported and moving manual pending jobs to 'processing' atomically.
+     */
+    public function confirmBatchExport(Request $request)
+    {
+        $request->validate([
+            'export_token' => 'nullable|string|max:64',
+            'job_ids'      => 'nullable|array|max:10000',
+            'job_ids.*'    => 'integer',
+        ]);
+
+        if (!$this->hasExportTrackingColumns()) {
+            return response()->json(['success' => true, 'confirmed_count' => 0]);
+        }
+
+        $token = $request->input('export_token');
+        $jobIds = array_values(array_unique(array_filter(array_map('intval', (array) $request->input('job_ids', [])))));
+
+        if (empty($token) && empty($jobIds)) {
+            return response()->json(['success' => false, 'message' => 'Missing export_token or job_ids.'], 422);
         }
 
         $now = now();
-        foreach (array_chunk($idsToUpdate, 500) as $chunk) {
-            AiBatchJob::whereIn('id', $chunk)
-                ->where('provider', 'manual')
-                ->where('status', 'pending')
+        $confirmedCount = 0;
+
+        DB::transaction(function () use ($token, $jobIds, $now, &$confirmedCount) {
+            $query = AiBatchJob::query();
+            if (!empty($jobIds)) {
+                $query->whereIn('id', $jobIds);
+                if (!empty($token)) {
+                    $query->where(function ($q) use ($token) {
+                        $q->where('last_export_token', $token)->orWhereNull('exported_at');
+                    });
+                }
+            } else {
+                $query->where('last_export_token', $token);
+            }
+
+            $targetJobs = $query->lockForUpdate()->get(['id', 'provider', 'status', 'exported_at']);
+            $allTargetIds = $targetJobs->pluck('id')->all();
+            $manualPendingIds = $targetJobs
+                ->filter(fn($j) => $j->provider === 'manual' && $j->status === 'pending')
+                ->pluck('id')
+                ->all();
+
+            foreach (array_chunk($allTargetIds, 500) as $chunk) {
+                AiBatchJob::whereIn('id', $chunk)->update([
+                    'exported_at'         => DB::raw('COALESCE(exported_at, ' . DB::getPdo()->quote($now->toDateTimeString()) . ')'),
+                    'export_count'        => DB::raw('export_count + 1'),
+                    'last_export_token'   => null,
+                    'export_requested_at' => null,
+                    'updated_at'          => $now,
+                ]);
+            }
+
+            foreach (array_chunk($manualPendingIds, 500) as $chunk) {
+                AiBatchJob::whereIn('id', $chunk)
+                    ->where('provider', 'manual')
+                    ->where('status', 'pending')
+                    ->update([
+                        'status'     => 'processing',
+                        'updated_at' => $now,
+                    ]);
+            }
+
+            $confirmedCount = count($allTargetIds);
+        });
+
+        return response()->json([
+            'success'         => true,
+            'confirmed_count' => $confirmedCount,
+            'message'         => "Confirmed export of {$confirmedCount} batch job(s).",
+        ], 200, $this->noCacheHeaders());
+    }
+
+    /**
+     * Dismiss an unconfirmed export attempt banner (e.g., if user aborted save) without hiding jobs.
+     */
+    public function dismissPendingExportRecovery(Request $request)
+    {
+        $request->validate([
+            'export_token' => 'required|string|max:64',
+        ]);
+
+        if ($this->hasExportTrackingColumns()) {
+            AiBatchJob::where('last_export_token', $request->input('export_token'))
+                ->whereNull('exported_at')
                 ->update([
-                    'status'     => 'processing',
-                    'updated_at' => $now,
+                    'last_export_token'   => null,
+                    'export_requested_at' => null,
                 ]);
         }
+
+        return response()->json(['success' => true]);
     }
 
     /**
@@ -3648,23 +3800,42 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         $content  = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $filename = $this->getBatchJobFilenameCode($job) . '.json';
 
-        $this->markManualPendingJobsAsProcessing(collect([$job]));
+        $exportToken = ($job->status === 'pending' && empty($job->exported_at))
+            ? $this->markPendingExportAttempt(collect([$job]))
+            : null;
 
-        return response($content, 200, $this->noCacheHeaders([
+        $headers = [
             'Content-Type'        => 'application/json; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
-        ]));
+        ];
+        if ($exportToken) {
+            $headers['X-Export-Token'] = $exportToken;
+            $headers['Access-Control-Expose-Headers'] = 'X-Export-Token';
+        }
+
+        return response($content, 200, $this->noCacheHeaders($headers));
     }
 
     public function downloadBulkBatchJson(Request $request)
     {
         @set_time_limit(300);
 
+        $selectCols = ['id', 'provider', 'batch_id', 'prompt_type', 'status', 'input_payload'];
+        if ($this->hasExportTrackingColumns()) {
+            $selectCols[] = 'exported_at';
+        }
+
         $jobs = $this->buildBatchJobsDownloadQuery($request)
             ->orderBy('id', 'desc')
-            ->get();
+            ->get($selectCols);
 
         if ($jobs->isEmpty()) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'No batch jobs found matching your download criteria.',
+                ], 404);
+            }
             return back()->with('error', 'No batch jobs found matching your download criteria.');
         }
 
@@ -3689,13 +3860,19 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
         $zip->close();
 
+        $exportToken = null;
         if ($request->status !== 'all') {
-            $this->markManualPendingJobsAsProcessing($jobs);
+            $exportToken = $this->markPendingExportAttempt($jobs);
         }
 
-        $response = response()->download($zipPath, $zipFileName, $this->noCacheHeaders([
-            'Content-Type' => 'application/zip',
-        ]))->deleteFileAfterSend(true);
+        $extraHeaders = ['Content-Type' => 'application/zip'];
+        if ($exportToken) {
+            $extraHeaders['X-Export-Token'] = $exportToken;
+            $extraHeaders['X-Export-Count'] = (string) $jobs->where('status', 'pending')->count();
+            $extraHeaders['Access-Control-Expose-Headers'] = 'X-Export-Token, X-Export-Count';
+        }
+
+        $response = response()->download($zipPath, $zipFileName, $this->noCacheHeaders($extraHeaders))->deleteFileAfterSend(true);
         $response->setPrivate();
         $response->headers->set('Cache-Control', 'private, no-store, no-cache, must-revalidate, max-age=0');
         return $response;
@@ -3705,9 +3882,14 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
     {
         @set_time_limit(300);
 
+        $selectCols = ['id', 'provider', 'batch_id', 'prompt_type', 'status', 'input_payload'];
+        if ($this->hasExportTrackingColumns()) {
+            $selectCols[] = 'exported_at';
+        }
+
         $jobs = $this->buildBatchJobsDownloadQuery($request)
             ->orderBy('id', 'desc')
-            ->get();
+            ->get($selectCols);
 
         $payloads = $this->buildCleanBatchPayloadsForJobs($jobs);
         $usedFilenames = [];
@@ -3724,14 +3906,17 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             ];
         }
 
+        $exportToken = null;
         if ($request->status !== 'all' && !empty($items)) {
-            $this->markManualPendingJobsAsProcessing($jobs);
+            $exportToken = $this->markPendingExportAttempt($jobs);
         }
 
         return response()->json([
-            'success' => true,
-            'count'   => count($items),
-            'items'   => $items,
+            'success'          => true,
+            'count'            => count($items),
+            'export_token'     => $exportToken,
+            'confirm_required' => $exportToken !== null,
+            'items'            => $items,
         ], 200, $this->noCacheHeaders());
     }
 
@@ -3953,6 +4138,108 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             ], 200, $this->noCacheHeaders());
         } catch (\InvalidArgumentException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+    }
+
+    public function stageBatchJsonFiles(\Illuminate\Http\Request $request, \App\Services\BatchZipImportService $zipService)
+    {
+        $request->validate([
+            'import_id'      => 'nullable|string|max:100',
+            'result_files'   => 'required|array|min:1|max:20',
+            'result_files.*' => 'file|max:10240',
+        ]);
+
+        try {
+            $importId = $request->filled('import_id')
+                ? $zipService->sanitizeImportId($request->input('import_id'))
+                : $zipService->generateJsonImportId();
+
+            $files = $request->file('result_files');
+            $res = $zipService->stageJsonBatch($importId, is_array($files) ? $files : [$files], auth()->id());
+
+            return response()->json([
+                'success'           => $res['success'],
+                'import_id'         => $res['import_id'],
+                'staged_count'      => $res['staged_count'],
+                'staged_duplicates' => $res['staged_duplicates'],
+                'total_staged'      => $res['total_staged'],
+                'rejected'          => $res['rejected'],
+                'status'            => $res['status'],
+                'message'           => !empty($res['rejected'])
+                    ? ($res['rejected'][0]['name'] . ': ' . $res['rejected'][0]['error'])
+                    : "Staged {$res['staged_count']} JSON file(s).",
+            ], $res['success'] ? 200 : 422);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            Log::error('Failed to stage JSON batch chunk: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'Failed to stage JSON files cleanly.'], 500);
+        }
+    }
+
+    public function startStagedJsonImport(\Illuminate\Http\Request $request, \App\Services\BatchZipImportService $zipService)
+    {
+        $request->validate([
+            'import_id' => 'required|string|max:100',
+            'job_id'    => 'nullable|integer|exists:ai_batch_jobs,id',
+        ]);
+
+        try {
+            $status = $zipService->startStagedJsonImport(
+                $request->input('import_id'),
+                auth()->id(),
+                $request->filled('job_id') ? (int) $request->input('job_id') : null
+            );
+
+            return response()->json([
+                'success'     => true,
+                'background'  => true,
+                'import_id'   => $status['import_id'],
+                'total_files' => $status['total_files'],
+                'status'      => $status,
+                'message'     => $status['message'],
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            Log::error('Failed to start staged JSON background import: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'Failed to start background JSON import.'], 500);
+        }
+    }
+
+    public function retryFailedBatchImport(string $importId, \App\Services\BatchZipImportService $zipService)
+    {
+        try {
+            $status = $zipService->retryFailedJsonImport($importId, auth()->id());
+
+            return response()->json([
+                'success' => true,
+                'status'  => $status,
+                'message' => $status['message'],
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            Log::error('Failed to retry failed batch import: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 409);
+        }
+    }
+
+    public function cancelBatchImport(string $importId, \App\Services\BatchZipImportService $zipService)
+    {
+        try {
+            $status = $zipService->cancelImport($importId);
+
+            return response()->json([
+                'success' => true,
+                'status'  => $status,
+                'message' => $status['message'],
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 404);
+        } catch (\Throwable $e) {
+            Log::error('Failed to cancel batch import: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'Unable to cancel import.'], 500);
         }
     }
 
@@ -5076,9 +5363,18 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         } catch (\Throwable $e) {
             DB::rollBack();
             Log::error("Failed to process batch result: " . $e->getMessage() . "\n" . $e->getTraceAsString());
+            $msgLower = strtolower($e->getMessage());
+            $isTransient = false;
+            foreach (['deadlock', 'lock wait timeout', 'server has gone away', 'lost connection', 'try restarting transaction', 'sqlstate[40001]', 'sqlstate[hy000]'] as $needle) {
+                if (str_contains($msgLower, $needle)) {
+                    $isTransient = true;
+                    break;
+                }
+            }
             return [
-                'success' => false,
-                'error'   => 'Error applying batch data: ' . $e->getMessage(),
+                'success'   => false,
+                'transient' => $isTransient,
+                'error'     => 'Error applying batch data: ' . $e->getMessage(),
             ];
         }
 
