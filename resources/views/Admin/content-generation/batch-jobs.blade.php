@@ -380,7 +380,7 @@
                     <em class="icon ni ni-cross"></em>
                 </a>
             </div>
-            <form id="uploadResultForm" action="{{ route('content-gen.batch-jobs.upload-global-result') }}" method="POST" enctype="multipart/form-data">
+            <form id="uploadResultForm" action="{{ route('content-gen.batch-jobs.upload-global-result') }}" method="POST" enctype="multipart/form-data" novalidate>
                 @csrf
                 <div class="modal-body p-4">
                     <div class="alert alert-info py-2 px-3 mb-3 small d-flex align-items-center">
@@ -423,7 +423,7 @@
                                 </div>
                                 <div class="col-sm-6">
                                     <label for="uploadRequestDelayMs" class="form-label small text-muted mb-0">Delay between requests (ms)</label>
-                                    <input type="number" id="uploadRequestDelayMs" class="form-control form-control-sm" value="500" min="250" max="10000" step="100">
+                                    <input type="number" id="uploadRequestDelayMs" class="form-control form-control-sm" value="500" min="200" max="10000" step="50">
                                 </div>
                             </div>
                         </div>
@@ -1077,7 +1077,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
     function readUiPacingConfig() {
         const filesPerRequest = filesPerReqSelect ? Math.max(1, Math.min(2, parseInt(filesPerReqSelect.value, 10) || 2)) : 2;
-        const requestDelayMs = reqDelayInput ? Math.max(250, Math.min(10000, parseInt(reqDelayInput.value, 10) || 500)) : 500;
+        const requestDelayMs = reqDelayInput ? Math.max(200, Math.min(10000, parseInt(reqDelayInput.value, 10) || 500)) : 500;
         return { filesPerRequest, requestDelayMs };
     }
 
