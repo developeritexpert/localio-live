@@ -17,6 +17,7 @@ class Kernel extends ConsoleKernel
         \App\Console\Commands\DispatchReviewTranslationBatch::class,
         \App\Console\Commands\PollReviewTranslationBatch::class,
         \App\Console\Commands\GenerateSitemapCommand::class,
+        \App\Console\Commands\ProcessBatchResultZip::class,
     ];
 
     /**
@@ -61,6 +62,12 @@ class Kernel extends ConsoleKernel
             ->everyThirtyMinutes()
             ->withoutOverlapping()
             ->appendOutputTo(storage_path('logs/translation_batch_poll.log'));
+
+        // -- Background Batch Result ZIP Imports ------------------------------
+        $schedule->command('batch-results:process')
+            ->everyMinute()
+            ->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/batch_zip_import.log'));
 
         // -- Daily XML Sitemap Sync -----------------------------------------
         $schedule->command('sitemap:generate')

@@ -98,10 +98,31 @@ class BusinessTranslationService
     public static function syncBusinessEnglishSource($business): void
     {
         $bizId = is_numeric($business) ? (int)$business : $business->id;
-        $enTrans = BusinessTranslation::where('business_id', $bizId)->where('lang_id', 1)->first();
+        $enTrans = BusinessTranslation::where('business_id', $bizId)
+            ->where('lang_id', 1)
+            ->first([
+                'id',
+                'business_id',
+                'lang_id',
+                'name',
+                'short_description',
+                'description',
+                'long_preview_description',
+                'reviews_description',
+                'meta_title',
+                'meta_description',
+            ]);
         if (!$enTrans) {
             return;
         }
+
+        // Preload existing English section rows in 1 query instead of 6 per-field SELECTs
+        $existingEnRows = EntitySectionTranslation::where('entity_type', 'business')
+            ->where('entity_id', $bizId)
+            ->where('lang_id', 1)
+            ->whereIn('field_key', array_keys(self::TRANSLATABLE_FIELDS))
+            ->get()
+            ->keyBy('field_key');
 
         foreach (self::TRANSLATABLE_FIELDS as $fieldKey => $fieldLabel) {
             $currentEnText = (string)($enTrans->{$fieldKey} ?? '');
@@ -111,8 +132,7 @@ class BusinessTranslationService
 
             $newHash = self::computeFieldHash($currentEnText);
 
-            // Fetch or create English reference row (lang_id = 1)
-            $enRow = EntitySectionTranslation::firstOrNew([
+            $enRow = $existingEnRows->get($fieldKey) ?? new EntitySectionTranslation([
                 'entity_type' => 'business',
                 'entity_id'   => $bizId,
                 'field_key'   => $fieldKey,
@@ -127,7 +147,9 @@ class BusinessTranslationService
             $enRow->source_hash         = $newHash;
             $enRow->translated_subtext  = $currentEnText;
             $enRow->status              = EntitySectionTranslation::STATUS_COMPLETED;
-            $enRow->save();
+            if (!$enRow->exists || $enRow->isDirty()) {
+                $enRow->save();
+            }
 
             // If English text changed, flag all target translations for this field as OUTDATED
             if ($hashChanged) {

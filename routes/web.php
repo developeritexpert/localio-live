@@ -280,6 +280,9 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
     Route::get('/admin-dashboard/content-generation/download-pros-cons', [ContentGenerationController::class, 'downloadProsCons'])->name('content-gen.download-pros-cons');
     Route::get('/admin-dashboard/content-generation/download-features', [ContentGenerationController::class, 'downloadFeatures'])->name('content-gen.download-features');
     Route::post('/admin-dashboard/content-generation/batch-jobs/upload-result', [ContentGenerationController::class, 'uploadBatchResult'])->name('content-gen.batch-jobs.upload-global-result');
+    Route::post('/admin-dashboard/content-generation/batch-jobs/upload-zip-chunk', [ContentGenerationController::class, 'uploadBatchZipChunk'])->name('content-gen.batch-jobs.upload-zip-chunk');
+    Route::post('/admin-dashboard/content-generation/batch-jobs/start-zip-import', [ContentGenerationController::class, 'startBatchZipImport'])->name('content-gen.batch-jobs.start-zip-import');
+    Route::get('/admin-dashboard/content-generation/batch-jobs/zip-import/{importId}/status', [ContentGenerationController::class, 'getBatchZipImportStatus'])->name('content-gen.batch-jobs.zip-import-status');
     Route::post('/admin-dashboard/content-generation/batch-jobs/{job}/upload-result', [ContentGenerationController::class, 'uploadBatchResult'])->name('content-gen.batch-jobs.upload-result');
     Route::delete('/admin-dashboard/content-generation/batch-jobs/{job}', [ContentGenerationController::class, 'deleteBatchJob'])->name('content-gen.batch-jobs.delete');
     Route::match(['DELETE', 'POST'], '/admin-dashboard/content-generation/businesses/bulk-delete', [ContentGenerationController::class, 'deleteBulkBusinesses'])->name('content-gen.delete-bulk-businesses');
