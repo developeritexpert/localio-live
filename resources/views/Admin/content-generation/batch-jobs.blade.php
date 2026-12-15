@@ -23,10 +23,10 @@
                             <em class="icon ni ni-download-cloud me-1"></em> Download Batch Jobs
                         </button>
                         <div class="dropdown-menu dropdown-menu-end shadow">
-                            <a class="dropdown-item d-flex align-items-center justify-content-between" href="{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'pending', '_' => now()->timestamp]) }}" onclick="this.href='{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'pending']) }}&_=' + Date.now()" title="Download all pending batch jobs inside a single ZIP archive">
+                            <a class="dropdown-item d-flex align-items-center justify-content-between" href="{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'pending', '_' => now()->timestamp]) }}" onclick="this.href='{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'pending']) }}&_=' + Date.now()" title="Download only new pending batch jobs (excludes already-downloaded processing jobs) inside a ZIP archive">
                                 <span><em class="icon ni ni-file-zip text-warning me-2 fs-5"></em> Download All Pending (ZIP)</span>
-                                @if(isset($pendingCount) && $pendingCount > 0)
-                                    <span class="badge bg-warning ms-3">{{ $pendingCount }}</span>
+                                @if(isset($onlyPendingCount) && $onlyPendingCount > 0)
+                                    <span class="badge bg-warning ms-3">{{ $onlyPendingCount }}</span>
                                 @endif
                             </a>
                             <a class="dropdown-item d-flex align-items-center justify-content-between" href="{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'all', '_' => now()->timestamp]) }}" onclick="this.href='{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'all']) }}&_=' + Date.now()" title="Download all batch jobs inside a single ZIP archive">
@@ -36,14 +36,17 @@
                                 @endif
                             </a>
                             <div class="dropdown-divider"></div>
-                            <a class="dropdown-item d-flex align-items-center justify-content-between" href="javascript:void(0)" onclick="startDirectBulkDownload('pending')" title="Download individual .json files directly to your Downloads folder">
+                            <a class="dropdown-item d-flex align-items-center justify-content-between" href="javascript:void(0)" onclick="startDirectBulkDownload('pending')" title="Download only new pending .json files directly to your Downloads folder">
                                 <span><em class="icon ni ni-files text-info me-2 fs-5"></em> Bulk Download Pending (.json files)</span>
-                                @if(isset($pendingCount) && $pendingCount > 0)
-                                    <span class="badge bg-info ms-3">{{ $pendingCount }}</span>
+                                @if(isset($onlyPendingCount) && $onlyPendingCount > 0)
+                                    <span class="badge bg-info ms-3">{{ $onlyPendingCount }}</span>
                                 @endif
                             </a>
                             <a class="dropdown-item d-flex align-items-center justify-content-between" href="javascript:void(0)" onclick="startDirectBulkDownload('all')" title="Download all .json files directly to your Downloads folder">
                                 <span><em class="icon ni ni-files text-secondary me-2 fs-5"></em> Bulk Download All (.json files)</span>
+                                @if(isset($totalCount) && $totalCount > 0)
+                                    <span class="badge bg-secondary ms-3">{{ $totalCount }}</span>
+                                @endif
                             </a>
                         </div>
                     </div>
@@ -86,6 +89,37 @@
             <div class="alert alert-danger alert-dismissible fade show mb-3" role="alert">
                 <em class="icon ni ni-cross-circle me-1"></em> {{ session('error') }}
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        @endif
+
+        @if(!empty($activeZipImport) && (in_array($activeZipImport['status'] ?? '', ['queued', 'processing']) || (!empty($activeZipImport['completed_at']) && \Carbon\Carbon::parse($activeZipImport['completed_at'])->gt(now()->subMinutes(10)))))
+            @php
+                $zipIsRunning = in_array($activeZipImport['status'] ?? '', ['queued', 'processing']);
+                $zipAlertClass = $zipIsRunning ? 'alert-info' : (($activeZipImport['status'] ?? '') === 'failed' ? 'alert-danger' : 'alert-success');
+                $zipPct = !empty($activeZipImport['total_files'])
+                    ? min(100, (int) round((($activeZipImport['processed_files'] ?? 0) / $activeZipImport['total_files']) * 100))
+                    : 0;
+            @endphp
+            <div id="bgZipImportBanner" class="alert {{ $zipAlertClass }} mb-3" role="alert" data-import-id="{{ $activeZipImport['import_id'] }}" data-running="{{ $zipIsRunning ? '1' : '0' }}">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div class="small">
+                        @if($zipIsRunning)
+                            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                        @else
+                            <em class="icon ni ni-check-circle me-1"></em>
+                        @endif
+                        <strong>Background ZIP Import ({{ $activeZipImport['filename'] ?? 'archive.zip' }}):</strong>
+                        <span id="bgZipBannerMsg">{{ $activeZipImport['message'] ?? '' }}</span>
+                    </div>
+                    <span class="badge bg-white text-dark border" id="bgZipBannerStats">
+                        {{ $activeZipImport['processed_files'] ?? 0 }} / {{ $activeZipImport['total_files'] ?? 0 }} ({{ $zipPct }}%)
+                    </span>
+                </div>
+                @if($zipIsRunning)
+                    <div class="progress mt-2" style="height: 8px; border-radius: 4px;">
+                        <div id="bgZipBannerBar" class="progress-bar progress-bar-striped progress-bar-animated bg-primary" style="width: {{ $zipPct }}%;"></div>
+                    </div>
+                @endif
             </div>
         @endif
 
@@ -133,14 +167,21 @@
             </div>
         </div>
 
-        {{-- Navigation Tabs: Pending / Completed / All --}}
+        {{-- Navigation Tabs: Pending / Processing / Completed / All --}}
         <div class="d-flex align-items-center justify-content-between mb-3">
             <ul class="nav nav-tabs nav-tabs-mb-icon nav-tabs-card">
                 <li class="nav-item">
                     <a class="nav-link {{ ($tab ?? 'pending') === 'pending' ? 'active' : '' }}" href="{{ route('content-gen.batch-jobs', ['tab' => 'pending']) }}">
                         <em class="icon ni ni-clock me-1"></em>
-                        <span>Pending &amp; In Progress</span>
-                        <span class="badge rounded-pill bg-warning text-dark ms-1">{{ $pendingCount ?? 0 }}</span>
+                        <span>Pending</span>
+                        <span class="badge rounded-pill bg-warning text-dark ms-1">{{ $onlyPendingCount ?? 0 }}</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {{ ($tab ?? '') === 'processing' ? 'active' : '' }}" href="{{ route('content-gen.batch-jobs', ['tab' => 'processing']) }}">
+                        <em class="icon ni ni-loader me-1"></em>
+                        <span>Processing</span>
+                        <span class="badge rounded-pill bg-info ms-1">{{ $processingCount ?? 0 }}</span>
                     </a>
                 </li>
                 <li class="nav-item">
@@ -352,13 +393,13 @@
                     <div class="mb-3">
                         <div class="d-flex justify-content-between align-items-center mb-1">
                             <label class="form-label fw-bold small mb-0">
-                                <em class="icon ni ni-files me-1 text-primary"></em> Upload JSON File(s)
+                                <em class="icon ni ni-files me-1 text-primary"></em> Upload JSON File(s) or .ZIP Archive
                             </label>
                             <span class="badge bg-outline-info" style="font-size: 11px;">
-                                Multi-file supported (up to 50+ files at once)
+                                Supports hundreds of .json files or .zip archive
                             </span>
                         </div>
-                        <input type="file" name="result_files[]" id="resultFilesInput" class="form-control form-control-sm" accept=".json,application/json" multiple>
+                        <input type="file" name="result_files[]" id="resultFilesInput" class="form-control form-control-sm" accept=".json,.zip,application/json,application/zip" multiple>
                         
                         <div id="fileSelectionInfo" class="mt-2 p-2 bg-light rounded border d-none">
                             <div class="d-flex justify-content-between align-items-center mb-1">
@@ -371,6 +412,19 @@
                                 </div>
                             </div>
                             <div id="fileNamesList" class="custom-scrollbar text-muted" style="max-height: 85px; overflow-y: auto; font-size: 11px; line-height: 1.4;">
+                            </div>
+                            <div id="uploadPacingControls" class="row g-2 align-items-center mt-2 pt-2 border-top d-none">
+                                <div class="col-sm-6">
+                                    <label for="uploadFilesPerRequest" class="form-label small text-muted mb-0">Files per request (conservative)</label>
+                                    <select id="uploadFilesPerRequest" class="form-select form-select-sm">
+                                        <option value="1">1 file / request</option>
+                                        <option value="2" selected>2 files / request (Recommended)</option>
+                                    </select>
+                                </div>
+                                <div class="col-sm-6">
+                                    <label for="uploadRequestDelayMs" class="form-label small text-muted mb-0">Delay between requests (ms)</label>
+                                    <input type="number" id="uploadRequestDelayMs" class="form-control form-control-sm" value="500" min="250" max="10000" step="100">
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -385,10 +439,17 @@
                         <div class="progress mb-2" style="height: 14px; border-radius: 6px;">
                             <div id="uploadProgressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success" role="progressbar" style="width: 0%;"></div>
                         </div>
-                        <div class="small text-muted d-flex justify-content-between" id="uploadProgressDetail">
+                        <div class="small text-muted d-flex justify-content-between mb-2" id="uploadProgressDetail">
                             <span id="uploadProgressText">Processing...</span>
                             <span id="uploadProgressStats"></span>
                         </div>
+                        <div id="uploadCountersRow" class="d-flex flex-wrap gap-2 small">
+                            <span class="badge bg-white text-dark border">Total: <span id="uploadCountTotal">0</span></span>
+                            <span class="badge bg-success text-white">Succeeded: <span id="uploadCountSuccess">0</span></span>
+                            <span class="badge bg-danger text-white">Failed: <span id="uploadCountFailed">0</span></span>
+                            <span class="badge bg-secondary text-white">Remaining: <span id="uploadCountRemaining">0</span></span>
+                        </div>
+                        <div id="uploadFailedSummary" class="mt-2 p-2 bg-white border border-danger rounded small text-danger d-none" style="max-height: 90px; overflow-y: auto; font-size: 11px;"></div>
                     </div>
 
                     <div class="d-flex justify-content-between align-items-center mb-1">
@@ -405,7 +466,13 @@
                     </div>
                 </div>
                 <div class="modal-footer border-top bg-light">
-                    <button type="button" class="btn btn-sm btn-light" data-dismiss="modal" data-bs-dismiss="modal" onclick="closeUploadModal()">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-light" id="btnCloseUploadModal" data-dismiss="modal" data-bs-dismiss="modal" onclick="closeUploadModal()">Close</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger d-none" id="btnCancelActiveUpload">
+                        <em class="icon ni ni-stop-circle me-1"></em> Stop Upload
+                    </button>
+                    <button type="button" class="btn btn-sm btn-warning d-none" id="btnRetryFailedFiles">
+                        <em class="icon ni ni-reload me-1"></em> Retry Failed Files (<span id="retryFailedCountLabel">0</span>)
+                    </button>
                     <button type="submit" id="btnSubmitUpload" class="btn btn-sm btn-success">
                         <em class="icon ni ni-check me-1"></em> Process & Apply Result
                     </button>
@@ -513,6 +580,12 @@ const sampleFeatureResultJson = `{!! addslashes($featureBatchResultExample ?? ''
 let currentModalIsFeature = false;
 
 function resetUploadModalState(label = 'Auto-detect from files') {
+    if (window.LocalioBatchUploader && window.LocalioBatchUploader.state && window.LocalioBatchUploader.state.isUploading) {
+        window.LocalioBatchUploader.cancelActiveUpload();
+    }
+    if (window.LocalioBatchUploader && window.LocalioBatchUploader.resetState) {
+        window.LocalioBatchUploader.resetState();
+    }
     const labelEl = document.getElementById('uploadModalBatchId');
     if (labelEl) labelEl.textContent = label;
     const textInput = document.getElementById('resultTextInput');
@@ -521,16 +594,39 @@ function resetUploadModalState(label = 'Auto-detect from files') {
     if (fileInput) fileInput.value = '';
     const fileInfo = document.getElementById('fileSelectionInfo');
     if (fileInfo) fileInfo.classList.add('d-none');
+    const pacingControls = document.getElementById('uploadPacingControls');
+    if (pacingControls) pacingControls.classList.add('d-none');
     const fileNamesList = document.getElementById('fileNamesList');
     if (fileNamesList) fileNamesList.innerHTML = '';
     const progressContainer = document.getElementById('uploadProgressContainer');
     if (progressContainer) progressContainer.classList.add('d-none');
     const progressBar = document.getElementById('uploadProgressBar');
-    if (progressBar) progressBar.style.width = '0%';
+    if (progressBar) {
+        progressBar.style.width = '0%';
+        progressBar.className = 'progress-bar progress-bar-striped progress-bar-animated bg-success';
+    }
     const progressPercent = document.getElementById('uploadProgressPercent');
     if (progressPercent) progressPercent.textContent = '0%';
+    const progressText = document.getElementById('uploadProgressText');
+    if (progressText) progressText.textContent = 'Processing...';
     const progressStats = document.getElementById('uploadProgressStats');
     if (progressStats) progressStats.textContent = '';
+    const failedSummary = document.getElementById('uploadFailedSummary');
+    if (failedSummary) {
+        failedSummary.classList.add('d-none');
+        failedSummary.innerHTML = '';
+    }
+    ['uploadCountTotal', 'uploadCountSuccess', 'uploadCountFailed', 'uploadCountRemaining'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = '0';
+    });
+    const btnCancel = document.getElementById('btnCancelActiveUpload');
+    if (btnCancel) {
+        btnCancel.classList.add('d-none');
+        btnCancel.disabled = false;
+    }
+    const btnRetry = document.getElementById('btnRetryFailedFiles');
+    if (btnRetry) btnRetry.classList.add('d-none');
     const btnSubmit = document.getElementById('btnSubmitUpload');
     if (btnSubmit) {
         btnSubmit.disabled = false;
@@ -581,31 +677,538 @@ function openUploadModal(jobId, batchId, isFeature = false) {
     }
 }
 
+// Configurable upload pacing, backoff & retry module (exposed on window.LocalioBatchUploader)
+const LocalioBatchUploader = (function() {
+    const DEFAULT_CONFIG = {
+        filesPerRequest: 2,
+        requestDelayMs: 500,
+        maxRetries: 3,
+        baseBackoffMs: 1500,
+        maxBackoffMs: 30000,
+        maxRetryAfterMs: 120000,
+        jitterMs: 250,
+        zipChunkSizeBytes: 1024 * 1024,
+        pollIntervalMs: 3000,
+        retryableStatuses: [429, 502, 503, 504],
+    };
+
+    const state = {
+        isUploading: false,
+        cancelRequested: false,
+        failedEntries: [],
+        lastCompletedKey: null,
+        sessionToken: 0,
+    };
+
+    function resetState() {
+        state.isUploading = false;
+        state.cancelRequested = false;
+        state.failedEntries = [];
+        state.lastCompletedKey = null;
+        state.sessionToken++;
+    }
+
+    function cancelActiveUpload() {
+        if (state.isUploading) {
+            state.cancelRequested = true;
+        }
+    }
+
+    function sleepMs(ms, sleepFn) {
+        if (ms <= 0) return Promise.resolve();
+        if (typeof sleepFn === 'function') return sleepFn(ms);
+        return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    function parseRetryAfterMs(headerVal, nowMs) {
+        if (headerVal === null || headerVal === undefined) return null;
+        const trimmed = String(headerVal).trim();
+        if (!trimmed) return null;
+        if (/^\d+(\.\d+)?$/.test(trimmed)) {
+            return Math.max(0, Math.ceil(parseFloat(trimmed) * 1000));
+        }
+        const parsedDate = Date.parse(trimmed);
+        if (!Number.isNaN(parsedDate)) {
+            const refNow = typeof nowMs === 'number' ? nowMs : Date.now();
+            return Math.max(0, parsedDate - refNow);
+        }
+        return null;
+    }
+
+    function isRetryableHttpStatus(status, cfg) {
+        const list = (cfg && cfg.retryableStatuses) || DEFAULT_CONFIG.retryableStatuses;
+        return status === 0 || list.includes(Number(status));
+    }
+
+    function computeBackoffMs(retryAttemptIndex, retryAfterHeader, cfg, nowMs) {
+        const merged = Object.assign({}, DEFAULT_CONFIG, cfg || {});
+        const expDelay = Math.min(
+            merged.maxBackoffMs,
+            merged.baseBackoffMs * Math.pow(2, Math.max(0, retryAttemptIndex))
+        );
+        const jitter = merged.jitterMs > 0 ? Math.round(Math.random() * merged.jitterMs) : 0;
+        const calculated = expDelay + jitter;
+        const retryAfterMs = parseRetryAfterMs(retryAfterHeader, nowMs);
+        if (retryAfterMs !== null) {
+            return Math.min(merged.maxRetryAfterMs, Math.max(calculated, retryAfterMs));
+        }
+        return calculated;
+    }
+
+    function buildSelectionSignature(files, actionUrl) {
+        return String(actionUrl || '') + '::' + files.map(f => `${f.name}:${f.size}:${f.lastModified || 0}`).join('|');
+    }
+
+    function matchChunkFileOutcome(chunkFiles, httpOk, httpStatus, payloadJson) {
+        const errorsList = payloadJson && Array.isArray(payloadJson.errors) ? payloadJson.errors : [];
+        const failedMap = new Map();
+
+        errorsList.forEach(errMsg => {
+            const msgStr = String(errMsg || 'Processing error');
+            const matchedFile = chunkFiles.find(f => msgStr.startsWith(f.name + ':') || msgStr.startsWith(f.name + ' '));
+            if (matchedFile && !failedMap.has(matchedFile.name)) {
+                failedMap.set(matchedFile.name, msgStr);
+            }
+        });
+
+        const fallbackError = errorsList[0]
+            || (payloadJson && payloadJson.message ? String(payloadJson.message) : `HTTP error ${httpStatus}`);
+
+        const succeeded = [];
+        const failed = [];
+
+        if (!httpOk || !payloadJson || !payloadJson.success) {
+            chunkFiles.forEach(file => {
+                failed.push({
+                    file,
+                    error: failedMap.get(file.name) || fallbackError,
+                });
+            });
+            return { succeeded, failed };
+        }
+
+        chunkFiles.forEach(file => {
+            if (failedMap.has(file.name)) {
+                failed.push({ file, error: failedMap.get(file.name) });
+            } else {
+                succeeded.push(file);
+            }
+        });
+
+        return { succeeded, failed };
+    }
+
+    async function fetchWithRetry(url, options, runtimeCfg) {
+        const cfg = Object.assign({}, DEFAULT_CONFIG, runtimeCfg || {});
+        const fetchImpl = cfg.fetchFn || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+        if (!fetchImpl) throw new Error('Fetch implementation unavailable.');
+
+        let attempt = 0;
+        while (true) {
+            if (typeof cfg.shouldCancel === 'function' && cfg.shouldCancel()) {
+                return { cancelled: true };
+            }
+
+            let response;
+            let parsedJson = null;
+            let networkErr = null;
+
+            try {
+                response = await fetchImpl(url, options);
+                if (typeof response.json === 'function') {
+                    parsedJson = await response.json().catch(() => null);
+                }
+            } catch (err) {
+                networkErr = err;
+            }
+
+            const status = response ? Number(response.status) : 0;
+            const retryable = Boolean(networkErr) || isRetryableHttpStatus(status, cfg);
+
+            if (!retryable) {
+                return {
+                    cancelled: false,
+                    ok: Boolean(response && response.ok),
+                    status,
+                    json: parsedJson,
+                    attempts: attempt + 1,
+                };
+            }
+
+            if (attempt >= cfg.maxRetries) {
+                const retryMsg = networkErr
+                    ? networkErr.message
+                    : (parsedJson && parsedJson.message) || `Server returned HTTP ${status} after ${attempt + 1} attempt(s)`;
+                return {
+                    cancelled: false,
+                    ok: false,
+                    status,
+                    json: parsedJson,
+                    errorMessage: retryMsg,
+                    attempts: attempt + 1,
+                    exhaustedRetries: true,
+                };
+            }
+
+            const retryHeader = response && response.headers && typeof response.headers.get === 'function'
+                ? response.headers.get('Retry-After')
+                : null;
+            const waitMs = computeBackoffMs(attempt, retryHeader, cfg);
+
+            if (typeof cfg.onRetryWait === 'function') {
+                cfg.onRetryWait({ attempt: attempt + 1, maxRetries: cfg.maxRetries, status, waitMs });
+            }
+
+            await sleepMs(waitMs, cfg.sleepFn);
+            if (typeof cfg.shouldCancel === 'function' && cfg.shouldCancel()) {
+                return { cancelled: true };
+            }
+            attempt++;
+        }
+    }
+
+    async function runSequentialJsonUpload({
+        files,
+        actionUrl,
+        csrfToken,
+        config,
+        fetchFn,
+        sleepFn,
+        onProgress,
+        onRetryWait,
+        sessionState,
+    }) {
+        const localState = sessionState || state;
+        if (localState.isUploading) {
+            return { blockedDuplicate: true, reason: 'An upload is already in progress.' };
+        }
+
+        const cfg = Object.assign({}, DEFAULT_CONFIG, config || {});
+        const filesPerReq = Math.max(1, Math.min(5, parseInt(cfg.filesPerRequest, 10) || DEFAULT_CONFIG.filesPerRequest));
+        const delayMs = Math.max(0, parseInt(cfg.requestDelayMs, 10) || 0);
+        const total = files.length;
+
+        localState.isUploading = true;
+        localState.cancelRequested = false;
+        localState.failedEntries = [];
+        const myToken = ++localState.sessionToken;
+
+        let succeeded = 0;
+        let failed = 0;
+        let duplicateSkipped = 0;
+        let appliedItems = 0;
+        let appliedFields = 0;
+        let completedBatches = 0;
+        const totalBatches = Math.ceil(total / filesPerReq);
+
+        try {
+            for (let i = 0; i < total; i += filesPerReq) {
+                if (localState.cancelRequested || localState.sessionToken !== myToken) {
+                    break;
+                }
+
+                const slice = files.slice(i, i + filesPerReq);
+                const formData = new FormData();
+                if (csrfToken) formData.append('_token', csrfToken);
+                slice.forEach(f => formData.append('result_files[]', f));
+
+                const batchNum = Math.floor(i / filesPerReq) + 1;
+                if (typeof onProgress === 'function') {
+                    onProgress({
+                        phase: 'sending',
+                        batchNum,
+                        totalBatches,
+                        sliceSize: slice.length,
+                        total,
+                        succeeded,
+                        failed,
+                        remaining: Math.max(0, total - succeeded - failed),
+                    });
+                }
+
+                const reqRes = await fetchWithRetry(
+                    actionUrl,
+                    {
+                        method: 'POST',
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                        body: formData,
+                    },
+                    Object.assign({}, cfg, {
+                        fetchFn,
+                        sleepFn,
+                        shouldCancel: () => localState.cancelRequested || localState.sessionToken !== myToken,
+                        onRetryWait: (info) => {
+                            if (typeof onRetryWait === 'function') {
+                                onRetryWait(Object.assign({ batchNum, totalBatches }, info));
+                            }
+                        },
+                    })
+                );
+
+                if (reqRes.cancelled) {
+                    break;
+                }
+
+                completedBatches++;
+                const outcome = matchChunkFileOutcome(slice, reqRes.ok, reqRes.status, reqRes.json);
+                succeeded += outcome.succeeded.length;
+                failed += outcome.failed.length;
+                if (outcome.failed.length > 0) {
+                    localState.failedEntries.push(...outcome.failed);
+                }
+
+                if (reqRes.json && reqRes.ok && reqRes.json.success) {
+                    duplicateSkipped += Number(reqRes.json.skipped_duplicates || 0);
+                    appliedItems += Number(reqRes.json.total_applied_items || 0);
+                    appliedFields += Number(reqRes.json.total_applied_fields || 0);
+                }
+
+                if (typeof onProgress === 'function') {
+                    onProgress({
+                        phase: 'chunk_done',
+                        batchNum,
+                        totalBatches,
+                        total,
+                        succeeded,
+                        failed,
+                        remaining: Math.max(0, total - succeeded - failed),
+                        failedEntries: localState.failedEntries.slice(),
+                    });
+                }
+
+                const hasMore = (i + filesPerReq) < total;
+                if (hasMore && !localState.cancelRequested && localState.sessionToken === myToken && delayMs > 0) {
+                    await sleepMs(delayMs, sleepFn);
+                }
+            }
+
+            const cancelled = Boolean(localState.cancelRequested);
+            const remaining = Math.max(0, total - succeeded - failed);
+            if (!cancelled && failed === 0 && succeeded === total) {
+                localState.lastCompletedKey = buildSelectionSignature(files, actionUrl);
+            }
+
+            return {
+                blockedDuplicate: false,
+                cancelled,
+                total,
+                succeeded,
+                failed,
+                remaining,
+                duplicateSkipped,
+                appliedItems,
+                appliedFields,
+                completedBatches,
+                totalBatches,
+                failedEntries: localState.failedEntries.slice(),
+            };
+        } finally {
+            if (localState.sessionToken === myToken) {
+                localState.isUploading = false;
+            }
+        }
+    }
+
+    return {
+        DEFAULT_CONFIG,
+        state,
+        resetState,
+        cancelActiveUpload,
+        parseRetryAfterMs,
+        isRetryableHttpStatus,
+        computeBackoffMs,
+        buildSelectionSignature,
+        matchChunkFileOutcome,
+        fetchWithRetry,
+        runSequentialJsonUpload,
+    };
+})();
+
+if (typeof window !== 'undefined') {
+    window.LocalioBatchUploader = LocalioBatchUploader;
+}
+
 // Multi-file upload handlers and batch processor
 document.addEventListener("DOMContentLoaded", function() {
     const fileInput = document.getElementById("resultFilesInput");
     const fileInfo = document.getElementById("fileSelectionInfo");
+    const pacingControls = document.getElementById("uploadPacingControls");
+    const filesPerReqSelect = document.getElementById("uploadFilesPerRequest");
+    const reqDelayInput = document.getElementById("uploadRequestDelayMs");
     const fileCountBadge = document.getElementById("fileCountBadge");
     const fileSizeBadge = document.getElementById("fileSizeBadge");
     const fileNamesList = document.getElementById("fileNamesList");
     const btnClearFiles = document.getElementById("btnClearFiles");
     const form = document.getElementById("uploadResultForm");
     const textInput = document.getElementById("resultTextInput");
+    const btnSubmit = document.getElementById("btnSubmitUpload");
+    const btnCancelUpload = document.getElementById("btnCancelActiveUpload");
+    const btnRetryFailed = document.getElementById("btnRetryFailedFiles");
+    const retryFailedCountLabel = document.getElementById("retryFailedCountLabel");
+
+    function updateProgressCounters(total, succeeded, failed, remaining, failedEntries) {
+        const elTotal = document.getElementById("uploadCountTotal");
+        const elSuccess = document.getElementById("uploadCountSuccess");
+        const elFailed = document.getElementById("uploadCountFailed");
+        const elRemain = document.getElementById("uploadCountRemaining");
+        const failedSummary = document.getElementById("uploadFailedSummary");
+        if (elTotal) elTotal.textContent = String(total);
+        if (elSuccess) elSuccess.textContent = String(succeeded);
+        if (elFailed) elFailed.textContent = String(failed);
+        if (elRemain) elRemain.textContent = String(remaining);
+        if (failedSummary) {
+            if (failedEntries && failedEntries.length > 0) {
+                const lines = failedEntries.slice(0, 15).map(entry => {
+                    const name = entry.file ? entry.file.name : 'file';
+                    const err = String(entry.error || 'Failed').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    return `<div>&bull; <strong>${name}</strong>: ${err}</div>`;
+                });
+                if (failedEntries.length > 15) {
+                    lines.push(`<div>...and ${failedEntries.length - 15} more failed file(s).</div>`);
+                }
+                failedSummary.innerHTML = lines.join('');
+                failedSummary.classList.remove("d-none");
+            } else {
+                failedSummary.classList.add("d-none");
+                failedSummary.innerHTML = '';
+            }
+        }
+    }
+
+    function readUiPacingConfig() {
+        const filesPerRequest = filesPerReqSelect ? Math.max(1, Math.min(2, parseInt(filesPerReqSelect.value, 10) || 2)) : 2;
+        const requestDelayMs = reqDelayInput ? Math.max(250, Math.min(10000, parseInt(reqDelayInput.value, 10) || 500)) : 500;
+        return { filesPerRequest, requestDelayMs };
+    }
+
+    async function executeJsonFileQueue(filesToUpload, isRetryMode = false) {
+        if (!filesToUpload || filesToUpload.length === 0) return;
+        const actionUrl = form.action;
+        const token = form.querySelector("input[name='_token']").value;
+
+        if (!isRetryMode) {
+            const sig = LocalioBatchUploader.buildSelectionSignature(filesToUpload, actionUrl);
+            if (LocalioBatchUploader.state.lastCompletedKey === sig) {
+                if (!confirm("These exact files were already uploaded cleanly in this session. Upload them again?")) {
+                    return;
+                }
+            }
+        }
+
+        const progressContainer = document.getElementById("uploadProgressContainer");
+        const progressBar = document.getElementById("uploadProgressBar");
+        const progressPercent = document.getElementById("uploadProgressPercent");
+        const progressStatus = document.getElementById("uploadProgressStatus");
+        const progressText = document.getElementById("uploadProgressText");
+        const progressStats = document.getElementById("uploadProgressStats");
+
+        progressContainer.classList.remove("d-none");
+        progressBar.className = "progress-bar progress-bar-striped progress-bar-animated bg-success";
+        btnSubmit.disabled = true;
+        btnSubmit.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Uploading...`;
+        if (btnRetryFailed) btnRetryFailed.classList.add("d-none");
+        if (btnCancelUpload) {
+            btnCancelUpload.classList.remove("d-none");
+            btnCancelUpload.disabled = false;
+        }
+
+        const pacing = readUiPacingConfig();
+        updateProgressCounters(filesToUpload.length, 0, 0, filesToUpload.length, []);
+
+        const summary = await LocalioBatchUploader.runSequentialJsonUpload({
+            files: filesToUpload,
+            actionUrl,
+            csrfToken: token,
+            config: pacing,
+            onProgress: (info) => {
+                const handled = info.succeeded + info.failed;
+                const pct = info.total > 0 ? Math.min(100, Math.round((handled / info.total) * 100)) : 0;
+                progressBar.style.width = pct + "%";
+                progressPercent.textContent = pct + "%";
+                progressStats.textContent = `Request ${info.batchNum} / ${info.totalBatches}`;
+                if (info.phase === 'sending') {
+                    progressStatus.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status"></span> Sending request ${info.batchNum} of ${info.totalBatches} (${info.sliceSize} file(s))...`;
+                    progressText.textContent = `Sequential upload (${pacing.filesPerRequest} file(s)/req, ${pacing.requestDelayMs}ms delay)...`;
+                } else {
+                    updateProgressCounters(info.total, info.succeeded, info.failed, info.remaining, info.failedEntries);
+                }
+            },
+            onRetryWait: (retryInfo) => {
+                const sec = (retryInfo.waitMs / 1000).toFixed(1);
+                progressStatus.innerHTML = `<span class="spinner-border spinner-border-sm me-1 text-warning" role="status"></span> HTTP ${retryInfo.status || 'network'} received — retrying request ${retryInfo.batchNum} in ${sec}s (${retryInfo.attempt}/${retryInfo.maxRetries})...`;
+            },
+        });
+
+        if (summary.blockedDuplicate) {
+            return;
+        }
+
+        if (btnCancelUpload) {
+            btnCancelUpload.classList.add("d-none");
+            btnCancelUpload.disabled = false;
+        }
+        updateProgressCounters(summary.total, summary.succeeded, summary.failed, summary.remaining, summary.failedEntries);
+
+        const donePct = summary.total > 0 ? Math.min(100, Math.round(((summary.succeeded + summary.failed) / summary.total) * 100)) : 100;
+        progressBar.style.width = donePct + "%";
+        progressPercent.textContent = donePct + "%";
+
+        if (summary.cancelled) {
+            progressBar.className = "progress-bar bg-warning";
+            progressStatus.innerHTML = `<em class="icon ni ni-alert-circle-fill text-warning me-1"></em> Upload stopped by user between requests.`;
+            progressText.textContent = `${summary.succeeded} succeeded, ${summary.failed} failed, ${summary.remaining} remaining.`;
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = `<em class="icon ni ni-check me-1"></em> Process & Apply Result`;
+        } else if (summary.failed === 0) {
+            progressBar.className = "progress-bar bg-success";
+            progressStatus.innerHTML = `<em class="icon ni ni-check-circle-fill text-success me-1"></em> All ${summary.total} batch file(s) processed successfully!`;
+            progressText.textContent = `Applied ${summary.succeeded} file(s) (${summary.appliedItems} records, ${summary.appliedFields} fields)` + (summary.duplicateSkipped > 0 ? `, ${summary.duplicateSkipped} duplicate(s) skipped.` : '.') + ' Reloading...';
+            setTimeout(() => window.location.reload(), 1500);
+        } else {
+            progressBar.className = "progress-bar bg-warning";
+            progressStatus.innerHTML = `<em class="icon ni ni-alert-fill text-warning me-1"></em> Completed with ${summary.failed} failed file(s).`;
+            progressText.textContent = `${summary.succeeded} succeeded cleanly. Click "Retry Failed Files" below to retry only failed items.`;
+            btnSubmit.disabled = false;
+            btnSubmit.innerHTML = `<em class="icon ni ni-check me-1"></em> Process & Apply Result`;
+        }
+
+        if (btnRetryFailed && retryFailedCountLabel) {
+            if (summary.failedEntries.length > 0) {
+                retryFailedCountLabel.textContent = String(summary.failedEntries.length);
+                btnRetryFailed.classList.remove("d-none");
+            } else {
+                btnRetryFailed.classList.add("d-none");
+            }
+        }
+    }
 
     if (fileInput) {
         fileInput.addEventListener("change", function() {
+            LocalioBatchUploader.state.lastCompletedKey = null;
+            LocalioBatchUploader.state.failedEntries = [];
+            if (btnRetryFailed) btnRetryFailed.classList.add("d-none");
             const files = Array.from(this.files);
             if (files.length > 0) {
                 fileCountBadge.textContent = files.length;
-                let totalBytes = files.reduce((acc, f) => acc + f.size, 0);
+                const totalBytes = files.reduce((acc, f) => acc + f.size, 0);
                 fileSizeBadge.textContent = totalBytes > 1048576 
                     ? (totalBytes / 1048576).toFixed(2) + " MB" 
                     : (totalBytes / 1024).toFixed(1) + " KB";
 
-                fileNamesList.innerHTML = files.map((f, i) => `<div>${i + 1}. <span class="text-dark fw-semibold">${f.name}</span> (${(f.size / 1024).toFixed(1)} KB)</div>`).join("");
+                const previewLimit = 100;
+                const shown = files.slice(0, previewLimit).map((f, i) => `<div>${i + 1}. <span class="text-dark fw-semibold">${f.name}</span> (${(f.size / 1024).toFixed(1)} KB)</div>`);
+                if (files.length > previewLimit) {
+                    shown.push(`<div class="text-muted fst-italic">...and ${files.length - previewLimit} more file(s) selected.</div>`);
+                }
+                fileNamesList.innerHTML = shown.join("");
                 fileInfo.classList.remove("d-none");
+                if (pacingControls) {
+                    const hasZip = files.some(f => f.name.toLowerCase().endsWith('.zip'));
+                    pacingControls.classList.toggle("d-none", hasZip);
+                }
             } else {
                 fileInfo.classList.add("d-none");
+                if (pacingControls) pacingControls.classList.add("d-none");
                 fileNamesList.innerHTML = "";
             }
         });
@@ -615,12 +1218,41 @@ document.addEventListener("DOMContentLoaded", function() {
         btnClearFiles.addEventListener("click", function() {
             fileInput.value = "";
             fileInfo.classList.add("d-none");
+            if (pacingControls) pacingControls.classList.add("d-none");
             fileNamesList.innerHTML = "";
+            LocalioBatchUploader.state.lastCompletedKey = null;
+            LocalioBatchUploader.state.failedEntries = [];
+            if (btnRetryFailed) btnRetryFailed.classList.add("d-none");
+        });
+    }
+
+    if (btnCancelUpload) {
+        btnCancelUpload.addEventListener("click", function() {
+            LocalioBatchUploader.cancelActiveUpload();
+            btnCancelUpload.disabled = true;
+            const progressStatus = document.getElementById("uploadProgressStatus");
+            if (progressStatus) {
+                progressStatus.innerHTML = `<span class="spinner-border spinner-border-sm me-1 text-warning" role="status"></span> Stopping after current request finishes...`;
+            }
+        });
+    }
+
+    if (btnRetryFailed) {
+        btnRetryFailed.addEventListener("click", async function() {
+            if (LocalioBatchUploader.state.isUploading) return;
+            const failedFiles = LocalioBatchUploader.state.failedEntries.map(e => e.file).filter(Boolean);
+            if (failedFiles.length === 0) return;
+            await executeJsonFileQueue(failedFiles, true);
         });
     }
 
     if (form) {
         form.addEventListener("submit", async function(e) {
+            if (LocalioBatchUploader.state.isUploading) {
+                e.preventDefault();
+                return;
+            }
+
             const files = fileInput && fileInput.files ? Array.from(fileInput.files) : [];
             const textVal = textInput ? textInput.value.trim() : "";
 
@@ -630,8 +1262,9 @@ document.addEventListener("DOMContentLoaded", function() {
                 return;
             }
 
-            // If files are selected, handle via chunked progress uploader (5 files per batch)
-            if (files.length > 0) {
+            // Handle .zip upload via 1 MB chunked upload with retry/backoff + background Artisan processing
+            const zipFile = files.find(f => f.name.toLowerCase().endsWith('.zip'));
+            if (zipFile) {
                 e.preventDefault();
 
                 const progressContainer = document.getElementById("uploadProgressContainer");
@@ -640,80 +1273,232 @@ document.addEventListener("DOMContentLoaded", function() {
                 const progressStatus = document.getElementById("uploadProgressStatus");
                 const progressText = document.getElementById("uploadProgressText");
                 const progressStats = document.getElementById("uploadProgressStats");
-                const btnSubmit = document.getElementById("btnSubmitUpload");
+                const token = form.querySelector("input[name='_token']").value;
 
                 progressContainer.classList.remove("d-none");
+                progressBar.className = "progress-bar progress-bar-striped progress-bar-animated bg-success";
                 btnSubmit.disabled = true;
-                btnSubmit.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Processing...`;
+                btnSubmit.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Uploading ZIP...`;
+                if (btnRetryFailed) btnRetryFailed.classList.add("d-none");
+                if (btnCancelUpload) {
+                    btnCancelUpload.classList.remove("d-none");
+                    btnCancelUpload.disabled = false;
+                }
 
-                const chunkSize = 5;
-                const totalFiles = files.length;
-                let processedFiles = 0;
-                let totalItems = 0;
-                let totalFields = 0;
-                let allErrors = [];
-                const token = form.querySelector("input[name='_token']").value;
-                const actionUrl = form.action;
+                LocalioBatchUploader.state.isUploading = true;
+                LocalioBatchUploader.state.cancelRequested = false;
+                const pacing = readUiPacingConfig();
+                updateProgressCounters(1, 0, 0, 1, []);
 
-                for (let i = 0; i < totalFiles; i += chunkSize) {
-                    const chunk = files.slice(i, i + chunkSize);
-                    const formData = new FormData();
-                    formData.append("_token", token);
-                    chunk.forEach(f => formData.append("result_files[]", f));
+                try {
+                    const chunkSizeBytes = LocalioBatchUploader.DEFAULT_CONFIG.zipChunkSizeBytes;
+                    const totalChunks = Math.max(1, Math.ceil(zipFile.size / chunkSizeBytes));
+                    let importId = "";
 
-                    progressStatus.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status"></span> Uploading & processing files ${i + 1} to ${Math.min(i + chunkSize, totalFiles)} of ${totalFiles}...`;
-                    progressText.textContent = `Batch ${Math.floor(i / chunkSize) + 1} of ${Math.ceil(totalFiles / chunkSize)}`;
+                    for (let c = 0; c < totalChunks; c++) {
+                        if (LocalioBatchUploader.state.cancelRequested) {
+                            throw new Error('ZIP upload cancelled by user.');
+                        }
+                        const start = c * chunkSizeBytes;
+                        const end = Math.min(zipFile.size, start + chunkSizeBytes);
+                        const blob = zipFile.slice(start, end);
 
-                    try {
-                        const response = await fetch(actionUrl, {
+                        const fd = new FormData();
+                        fd.append("_token", token);
+                        if (importId) fd.append("import_id", importId);
+                        fd.append("chunk_index", c);
+                        fd.append("chunk", blob, zipFile.name + ".part" + c);
+
+                        progressStatus.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status"></span> Uploading ZIP chunk ${c + 1} of ${totalChunks}...`;
+                        progressText.textContent = `Transferring ${zipFile.name}...`;
+
+                        const chunkRes = await LocalioBatchUploader.fetchWithRetry(
+                            "{{ route('content-gen.batch-jobs.upload-zip-chunk') }}",
+                            {
+                                method: "POST",
+                                headers: { "Accept": "application/json", "X-Requested-With": "XMLHttpRequest" },
+                                body: fd
+                            },
+                            {
+                                shouldCancel: () => LocalioBatchUploader.state.cancelRequested,
+                                onRetryWait: (info) => {
+                                    progressStatus.innerHTML = `<span class="spinner-border spinner-border-sm me-1 text-warning"></span> HTTP ${info.status || 'network'} on chunk ${c + 1}, retrying in ${(info.waitMs / 1000).toFixed(1)}s...`;
+                                },
+                            }
+                        );
+                        if (chunkRes.cancelled) {
+                            throw new Error('ZIP upload cancelled by user.');
+                        }
+                        const chunkJson = chunkRes.json;
+                        if (!chunkRes.ok || !chunkJson || !chunkJson.success) {
+                            throw new Error((chunkJson && chunkJson.message) || chunkRes.errorMessage || `Failed uploading chunk ${c + 1}`);
+                        }
+                        importId = chunkJson.import_id;
+
+                        const upPct = Math.round(((c + 1) / totalChunks) * 30);
+                        progressBar.style.width = upPct + "%";
+                        progressPercent.textContent = upPct + "%";
+                        progressStats.textContent = `Chunk ${c + 1} / ${totalChunks}`;
+
+                        if (c + 1 < totalChunks && !LocalioBatchUploader.state.cancelRequested) {
+                            await new Promise(r => setTimeout(r, Math.min(pacing.requestDelayMs, 500)));
+                        }
+                    }
+
+                    progressStatus.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status"></span> Starting background processor...`;
+                    const startRes = await LocalioBatchUploader.fetchWithRetry(
+                        "{{ route('content-gen.batch-jobs.start-zip-import') }}",
+                        {
                             method: "POST",
                             headers: {
                                 "Accept": "application/json",
+                                "Content-Type": "application/json",
+                                "X-CSRF-TOKEN": token,
                                 "X-Requested-With": "XMLHttpRequest"
                             },
-                            body: formData
-                        });
-
-                        const result = await response.json();
-                        if (result.success || response.ok) {
-                            processedFiles += (result.processed_files || chunk.length);
-                            totalItems += (result.total_applied_items || 0);
-                            totalFields += (result.total_applied_fields || 0);
-                            if (result.errors && result.errors.length) {
-                                allErrors.push(...result.errors);
-                            }
-                        } else {
-                            allErrors.push(`Chunk ${Math.floor(i / chunkSize) + 1} error: ` + (result.message || "Failed to process files."));
-                        }
-                    } catch (err) {
-                        allErrors.push(`Network error on files ${i + 1}-${Math.min(i + chunkSize, totalFiles)}: ` + err.message);
+                            body: JSON.stringify({
+                                import_id: importId,
+                                filename: zipFile.name,
+                                total_chunks: totalChunks
+                            })
+                        },
+                        { shouldCancel: () => LocalioBatchUploader.state.cancelRequested }
+                    );
+                    const startJson = startRes.json;
+                    if (startRes.cancelled) {
+                        throw new Error('ZIP upload cancelled by user.');
+                    }
+                    if (!startRes.ok || !startJson || !startJson.success) {
+                        throw new Error((startJson && startJson.message) || startRes.errorMessage || "Failed to start background ZIP processing.");
                     }
 
-                    const pct = Math.min(100, Math.round((Math.min(i + chunkSize, totalFiles) / totalFiles) * 100));
-                    progressBar.style.width = pct + "%";
-                    progressPercent.textContent = pct + "%";
-                    progressStats.textContent = `${Math.min(i + chunkSize, totalFiles)} / ${totalFiles} files`;
-                }
+                    if (btnCancelUpload) btnCancelUpload.classList.add("d-none");
+                    btnSubmit.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Processing in Background...`;
+                    updateProgressCounters(startJson.total_files || 0, 0, 0, startJson.total_files || 0, []);
 
-                progressBar.style.width = "100%";
-                progressPercent.textContent = "100%";
+                    // Poll background worker status (3s interval, skip when tab hidden, backoff on transient errors)
+                    const statusUrlBase = "{{ url('/admin-dashboard/content-generation/batch-jobs/zip-import') }}";
+                    let pollFailures = 0;
+                    const pollTimer = setInterval(async () => {
+                        if (typeof document !== 'undefined' && document.hidden) return;
+                        try {
+                            const stRes = await fetch(`${statusUrlBase}/${encodeURIComponent(importId)}/status?_=${Date.now()}`, {
+                                cache: "no-store",
+                                headers: { "Accept": "application/json", "X-Requested-With": "XMLHttpRequest" }
+                            });
+                            if (!stRes.ok) {
+                                pollFailures++;
+                                if (pollFailures >= 5) clearInterval(pollTimer);
+                                return;
+                            }
+                            const stJson = await stRes.json();
+                            if (!stJson.success || !stJson.status) return;
+                            pollFailures = 0;
 
-                if (allErrors.length === 0) {
-                    progressStatus.innerHTML = `<em class="icon ni ni-check-circle-fill text-success me-1"></em> All ${totalFiles} batch files processed successfully!`;
-                    progressText.textContent = `Applied to ${totalItems} records across ${totalFields} fields. Reloading...`;
-                    setTimeout(() => window.location.reload(), 1500);
-                } else if (processedFiles > 0) {
-                    progressStatus.innerHTML = `<em class="icon ni ni-alert-fill text-warning me-1"></em> ${processedFiles} of ${totalFiles} files processed with warnings.`;
-                    progressText.textContent = allErrors.slice(0, 3).join("; ");
-                    setTimeout(() => window.location.reload(), 3000);
-                } else {
-                    progressStatus.innerHTML = `<em class="icon ni ni-cross-circle-fill text-danger me-1"></em> Processing failed!`;
-                    progressText.textContent = allErrors.join("; ");
+                            const st = stJson.status;
+                            const totalFiles = st.total_files || 1;
+                            const procFiles = st.processed_files || 0;
+                            const procPct = 30 + Math.round((procFiles / totalFiles) * 70);
+
+                            progressBar.style.width = Math.min(100, procPct) + "%";
+                            progressPercent.textContent = Math.min(100, procPct) + "%";
+                            progressStats.textContent = `${procFiles} / ${totalFiles} files`;
+                            progressText.textContent = `Applied: ${st.applied_files || 0} | Duplicates skipped: ${st.skipped_duplicates || 0} | Failed: ${st.failed_files || 0}`;
+                            updateProgressCounters(
+                                totalFiles,
+                                (st.applied_files || 0) + (st.skipped_duplicates || 0),
+                                st.failed_files || 0,
+                                Math.max(0, totalFiles - procFiles),
+                                []
+                            );
+
+                            if (st.status === "completed") {
+                                clearInterval(pollTimer);
+                                LocalioBatchUploader.state.isUploading = false;
+                                progressBar.style.width = "100%";
+                                progressPercent.textContent = "100%";
+                                progressStatus.innerHTML = `<em class="icon ni ni-check-circle-fill text-success me-1"></em> Background ZIP import finished!`;
+                                progressText.textContent = st.message || "Done. Reloading...";
+                                setTimeout(() => window.location.reload(), 1800);
+                            } else if (st.status === "failed") {
+                                clearInterval(pollTimer);
+                                LocalioBatchUploader.state.isUploading = false;
+                                progressBar.className = "progress-bar bg-danger";
+                                progressStatus.innerHTML = `<em class="icon ni ni-cross-circle-fill text-danger me-1"></em> Background ZIP import failed!`;
+                                progressText.textContent = (st.errors && st.errors.length) ? st.errors.slice(0, 3).join("; ") : (st.message || "Failed.");
+                                btnSubmit.disabled = false;
+                                btnSubmit.innerHTML = `<em class="icon ni ni-check me-1"></em> Retry Upload`;
+                            } else {
+                                progressStatus.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status"></span> Processing in background (${procFiles} / ${totalFiles})...`;
+                            }
+                        } catch (pollErr) {
+                            pollFailures++;
+                            console.warn("ZIP status poll error:", pollErr);
+                        }
+                    }, LocalioBatchUploader.DEFAULT_CONFIG.pollIntervalMs);
+                } catch (zipErr) {
+                    LocalioBatchUploader.state.isUploading = false;
+                    if (btnCancelUpload) btnCancelUpload.classList.add("d-none");
+                    progressBar.className = "progress-bar bg-danger";
+                    progressStatus.innerHTML = `<em class="icon ni ni-cross-circle-fill text-danger me-1"></em> ${zipErr.message === 'ZIP upload cancelled by user.' ? 'ZIP upload stopped.' : 'ZIP upload failed!'}`;
+                    progressText.textContent = zipErr.message;
                     btnSubmit.disabled = false;
                     btnSubmit.innerHTML = `<em class="icon ni ni-check me-1"></em> Retry Upload`;
                 }
+                return;
             }
+
+            // Handle multi-JSON upload via sequential paced uploader (configurable 1-2 files/req + 500ms delay + retry/backoff)
+            if (files.length > 0) {
+                e.preventDefault();
+                await executeJsonFileQueue(files, false);
+                return;
+            }
+
+            // Pasted JSON fallback: lock button against duplicate submit
+            LocalioBatchUploader.state.isUploading = true;
+            btnSubmit.disabled = true;
+            btnSubmit.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Submitting...`;
         });
+    }
+
+    // Auto-poll active background ZIP import banner if running (3s interval, skips hidden tabs)
+    const bgBanner = document.getElementById("bgZipImportBanner");
+    if (bgBanner && bgBanner.dataset.running === "1" && bgBanner.dataset.importId) {
+        const importId = bgBanner.dataset.importId;
+        const statusUrlBase = "{{ url('/admin-dashboard/content-generation/batch-jobs/zip-import') }}";
+        let bannerPollFailures = 0;
+        const bannerTimer = setInterval(async () => {
+            if (typeof document !== 'undefined' && document.hidden) return;
+            try {
+                const res = await fetch(`${statusUrlBase}/${encodeURIComponent(importId)}/status?_=${Date.now()}`, {
+                    cache: "no-store",
+                    headers: { "Accept": "application/json", "X-Requested-With": "XMLHttpRequest" }
+                });
+                if (!res.ok) {
+                    bannerPollFailures++;
+                    if (bannerPollFailures >= 5) clearInterval(bannerTimer);
+                    return;
+                }
+                const json = await res.json();
+                if (!json.success || !json.status) return;
+                bannerPollFailures = 0;
+                const st = json.status;
+                const pct = st.total_files ? Math.min(100, Math.round(((st.processed_files || 0) / st.total_files) * 100)) : 0;
+                const msgEl = document.getElementById("bgZipBannerMsg");
+                const statsEl = document.getElementById("bgZipBannerStats");
+                const barEl = document.getElementById("bgZipBannerBar");
+                if (msgEl) msgEl.textContent = st.message || "";
+                if (statsEl) statsEl.textContent = `${st.processed_files || 0} / ${st.total_files || 0} (${pct}%)`;
+                if (barEl) barEl.style.width = pct + "%";
+                if (st.status === "completed" || st.status === "failed") {
+                    clearInterval(bannerTimer);
+                    setTimeout(() => window.location.reload(), 1200);
+                }
+            } catch (e) {
+                bannerPollFailures++;
+            }
+        }, LocalioBatchUploader.DEFAULT_CONFIG.pollIntervalMs);
     }
 });
 

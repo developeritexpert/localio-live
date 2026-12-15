@@ -2262,18 +2262,22 @@ class ContentGenerationController extends Controller
     public function batchJobs(Request $request)
     {
         $tab = $request->get('tab', 'pending');
-        if (!in_array($tab, ['pending', 'completed', 'all'])) {
+        if (!in_array($tab, ['pending', 'processing', 'completed', 'all'])) {
             $tab = 'pending';
         }
 
-        $pendingCount   = AiBatchJob::whereIn('status', ['pending', 'processing'])->count();
-        $completedCount = AiBatchJob::where('status', 'completed')->count();
-        $totalCount     = AiBatchJob::count();
+        $onlyPendingCount = AiBatchJob::where('status', 'pending')->count();
+        $processingCount  = AiBatchJob::where('status', 'processing')->count();
+        $pendingCount     = $onlyPendingCount + $processingCount;
+        $completedCount   = AiBatchJob::where('status', 'completed')->count();
+        $totalCount       = AiBatchJob::count();
 
         $query = AiBatchJob::withCount('queueItems')->orderBy('id', 'desc');
 
         if ($tab === 'pending') {
-            $query->whereIn('status', ['pending', 'processing']);
+            $query->where('status', 'pending');
+        } elseif ($tab === 'processing') {
+            $query->where('status', 'processing');
         } elseif ($tab === 'completed') {
             $query->where('status', 'completed');
         }
@@ -2283,8 +2287,22 @@ class ContentGenerationController extends Controller
         $batchSize                 = (int)(WebSetting::where('key', 'ai_batch_size')->value('value') ?: 1);
         $batchResultExample        = self::getBatchResultExampleJson();
         $featureBatchResultExample = self::getFeatureBatchResultExampleJson();
+        $activeZipImport           = app(\App\Services\BatchZipImportService::class)->getLatestImportStatus(auth()->id());
 
-        return view('Admin.content-generation.batch-jobs', compact('jobs', 'lastPollAt', 'batchSize', 'batchResultExample', 'featureBatchResultExample', 'pendingCount', 'completedCount', 'totalCount', 'tab'));
+        return view('Admin.content-generation.batch-jobs', compact(
+            'jobs',
+            'lastPollAt',
+            'batchSize',
+            'batchResultExample',
+            'featureBatchResultExample',
+            'onlyPendingCount',
+            'processingCount',
+            'pendingCount',
+            'completedCount',
+            'totalCount',
+            'tab',
+            'activeZipImport'
+        ));
     }
 
     // -------------------------------------------------------------------------
@@ -2566,7 +2584,9 @@ class ContentGenerationController extends Controller
     // -------------------------------------------------------------------------
     public function pollBatches()
     {
-        $processingJobs = AiBatchJob::where('status', 'processing')->get();
+        $processingJobs = AiBatchJob::where('status', 'processing')
+            ->whereIn('provider', ['openai', 'anthropic'])
+            ->get();
         foreach ($processingJobs as $job) {
             try {
                 if ($job->provider === 'openai') {
@@ -2596,7 +2616,13 @@ class ContentGenerationController extends Controller
     /**
      * GAP 1: Write the parsed JSON result into the correct Localio record columns.
      */
-    private function applyResultToRecord(AiContentQueue $item, array $data, bool $activate = true): void
+    private function applyResultToRecord(
+        AiContentQueue $item,
+        array $data,
+        bool $activate = true,
+        bool $syncTranslations = true,
+        bool $ensureDefaultLanguage = true
+    ): void
     {
         if ($item->resource_type === 'category_feature') {
             $featureId = $item->resource_id;
@@ -2648,9 +2674,11 @@ class ContentGenerationController extends Controller
         $businessId = $item->resource_id;
         $field      = $item->content_field;
 
-        // Ensure business has default language attached to be visible in listings
-        $bizRecord = Business::find($businessId);
-        if ($bizRecord) {
+        $needsBizModel = in_array($field, ['pros_cons', 'features', 'categories'], true) || $ensureDefaultLanguage;
+        $bizRecord = $needsBizModel ? Business::find($businessId) : null;
+
+        // Ensure business has default language attached to be visible in listings (only once per batch apply)
+        if ($ensureDefaultLanguage && $bizRecord) {
             $bizRecord->languages()->syncWithoutDetaching([1]);
         }
 
@@ -2676,15 +2704,29 @@ class ContentGenerationController extends Controller
             case 'usps':
                 $usps = $data['usps'] ?? ($data['features'] ?? []);
                 if (!empty($usps) && is_array($usps)) {
-                    BusinessUsp::where('business_id', $businessId)->delete();
-                    foreach ($usps as $index => $itemVal) {
+                    $incomingUsps = [];
+                    foreach ($usps as $itemVal) {
                         $text = is_array($itemVal) ? ($itemVal['title'] ?? ($itemVal['text'] ?? '')) : (string)$itemVal;
-                        if (empty(trim($text))) continue;
-                        BusinessUsp::create([
-                            'business_id' => $businessId,
-                            'text'        => trim($text),
-                            'sort_order'  => $index + 1,
-                        ]);
+                        $trimmed = trim($text);
+                        if ($trimmed !== '') {
+                            $incomingUsps[] = $trimmed;
+                        }
+                    }
+                    $existingUsps = BusinessUsp::where('business_id', $businessId)
+                        ->orderBy('sort_order')
+                        ->pluck('text')
+                        ->map(fn($t) => trim((string)$t))
+                        ->values()
+                        ->all();
+                    if ($existingUsps !== $incomingUsps) {
+                        BusinessUsp::where('business_id', $businessId)->delete();
+                        foreach ($incomingUsps as $index => $trimmed) {
+                            BusinessUsp::create([
+                                'business_id' => $businessId,
+                                'text'        => $trimmed,
+                                'sort_order'  => $index + 1,
+                            ]);
+                        }
                     }
                 }
                 break;
@@ -2741,11 +2783,25 @@ class ContentGenerationController extends Controller
             case 'faqs':
                 $faqs = $data['faqs'] ?? [];
                 if (!empty($faqs) && is_array($faqs)) {
-                    $oldFaqIds = BusinessFaq::where('business_id', $businessId)->pluck('id');
-                    BusinessFaqTranslation::whereIn('business_faq_id', $oldFaqIds)->delete();
-                    BusinessFaq::where('business_id', $businessId)->delete();
-                    BusinessFaqCategory::where('business_id', $businessId)->delete();
-                    foreach ($faqs as $index => $faq) {
+                    $oldFaqs = BusinessFaq::where('business_id', $businessId)->orderBy('position')->get(['id', 'business_faq_category_id']);
+                    $oldFaqIds = $oldFaqs->pluck('id');
+                    $existingCatNames = BusinessFaqCategory::where('business_id', $businessId)->pluck('name', 'id');
+                    $existingTrans = BusinessFaqTranslation::whereIn('business_faq_id', $oldFaqIds)
+                        ->where('lang_id', 1)
+                        ->get(['business_faq_id', 'question', 'answer'])
+                        ->keyBy('business_faq_id');
+                    $existingPairs = $oldFaqs->map(function ($row) use ($existingTrans, $existingCatNames) {
+                        $t = $existingTrans->get($row->id);
+                        return [
+                            'question' => trim((string)($t->question ?? '')),
+                            'answer'   => trim((string)($t->answer ?? '')),
+                            'cat'      => trim((string)($existingCatNames->get($row->business_faq_category_id) ?? '')),
+                        ];
+                    })->values()->all();
+
+                    $incomingPairs = [];
+                    $resolvedCatNames = [];
+                    foreach ($faqs as $idx => $faq) {
                         $question = $faq['question'] ?? null;
                         $answer   = $faq['answer']   ?? null;
                         if (!$question || !$answer) continue;
@@ -2758,37 +2814,55 @@ class ContentGenerationController extends Controller
                                 $catName = $catModel->translation?->name ?? ($catModel->name ?? '');
                             }
                         }
+                        $resolvedCatNames[$idx] = $catName;
+                        $incomingPairs[] = [
+                            'question' => trim((string)$question),
+                            'answer'   => trim((string)$answer),
+                            'cat'      => trim((string)$catName),
+                        ];
+                    }
 
-                        $faqCatId = null;
-                        if (!empty($catName)) {
-                            $catObj = BusinessFaqCategory::where('business_id', $businessId)
-                                ->whereRaw('LOWER(name) = ?', [mb_strtolower($catName)])
-                                ->first();
-                            if (!$catObj) {
-                                $nextPos = (BusinessFaqCategory::where('business_id', $businessId)->max('position') ?? 0) + 1;
-                                $catObj = BusinessFaqCategory::create([
-                                    'business_id' => $businessId,
-                                    'name'        => $catName,
-                                    'position'    => $nextPos,
-                                    'status'      => 1,
-                                ]);
+                    if ($existingPairs !== $incomingPairs) {
+                        BusinessFaqTranslation::whereIn('business_faq_id', $oldFaqIds)->delete();
+                        BusinessFaq::where('business_id', $businessId)->delete();
+                        BusinessFaqCategory::where('business_id', $businessId)->delete();
+                        foreach ($faqs as $index => $faq) {
+                            $question = $faq['question'] ?? null;
+                            $answer   = $faq['answer']   ?? null;
+                            if (!$question || !$answer) continue;
+
+                            $catName = $resolvedCatNames[$index] ?? '';
+                            $faqCatId = null;
+                            if (!empty($catName)) {
+                                $catObj = BusinessFaqCategory::where('business_id', $businessId)
+                                    ->whereRaw('LOWER(name) = ?', [mb_strtolower($catName)])
+                                    ->first();
+                                if (!$catObj) {
+                                    $nextPos = (BusinessFaqCategory::where('business_id', $businessId)->max('position') ?? 0) + 1;
+                                    $catObj = BusinessFaqCategory::create([
+                                        'business_id' => $businessId,
+                                        'name'        => $catName,
+                                        'position'    => $nextPos,
+                                        'status'      => 1,
+                                    ]);
+                                }
+                                $faqCatId = $catObj->id;
                             }
-                            $faqCatId = $catObj->id;
+
+                            $bizFaq = BusinessFaq::create([
+                                'business_id'              => $businessId,
+                                'business_faq_category_id' => $faqCatId,
+                                'position'                 => $index + 1,
+                                'status'                   => true,
+                            ]);
+
+                            BusinessFaqTranslation::create([
+                                'business_faq_id' => $bizFaq->id,
+                                'lang_id'         => 1,
+                                'question'        => $question,
+                                'answer'          => $answer,
+                            ]);
                         }
-
-                        $bizFaq = BusinessFaq::create([
-                            'business_id'              => $businessId,
-                            'business_faq_category_id' => $faqCatId,
-                            'position'                 => $index + 1,
-                            'status'                   => true,
-                        ]);
-
-                        BusinessFaqTranslation::create([
-                            'business_faq_id' => $bizFaq->id,
-                            'lang_id'         => 1,
-                            'question'        => $question,
-                            'answer'          => $answer,
-                        ]);
                     }
                 }
                 break;
@@ -2871,11 +2945,13 @@ class ContentGenerationController extends Controller
             BusinessTranslation::where('business_id', $businessId)->update(['status' => 1]);
         }
 
-        // Sync English hashes to detect changes and flag outdated translations
-        try {
-            \App\Services\BusinessTranslationService::syncBusinessEnglishSource($businessId);
-        } catch (\Throwable $e) {
-            Log::warning("Could not sync business English translation hashes for business {$businessId}: " . $e->getMessage());
+        // Sync English hashes to detect changes and flag outdated translations (skipped per-field during batched business imports)
+        if ($syncTranslations) {
+            try {
+                \App\Services\BusinessTranslationService::syncBusinessEnglishSource($businessId);
+            } catch (\Throwable $e) {
+                Log::warning("Could not sync business English translation hashes for business {$businessId}: " . $e->getMessage());
+            }
         }
     }
 
@@ -3294,16 +3370,75 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
     // -------------------------------------------------------------------------
     public function buildCleanBatchPayload(AiBatchJob $job): array
     {
-        $hasFeatures = $job->queueItems()->where('resource_type', 'category_feature')->exists()
+        $payloads = $this->buildCleanBatchPayloadsForJobs(collect([$job]));
+        return $payloads[$job->id] ?? [
+            'batch_id'         => $job->batch_id ?: ('BATCH-' . $job->id),
+            'total_businesses' => 0,
+            'businesses'       => [],
+        ];
+    }
+
+    /**
+     * Build clean payloads in bulk (chunked eager-loading) so 4,000+ batch ZIP exports complete fast without N+1 queries.
+     */
+    private function buildCleanBatchPayloadsForJobs($jobs): array
+    {
+        $results = [];
+        if ($jobs->isEmpty()) {
+            return $results;
+        }
+
+        foreach ($jobs->chunk(500) as $jobChunk) {
+            $jobIds = $jobChunk->pluck('id')->all();
+            $queueByJob = AiContentQueue::whereIn('batch_job_id', $jobIds)
+                ->get(['batch_job_id', 'resource_type', 'resource_id'])
+                ->groupBy('batch_job_id');
+
+            $businessIds = [];
+            $featureIds  = [];
+            foreach ($jobChunk as $j) {
+                $qItems = $queueByJob->get($j->id, collect());
+                foreach ($qItems as $qi) {
+                    if ($qi->resource_type === 'category_feature') {
+                        $featureIds[] = (int) $qi->resource_id;
+                    } elseif ($qi->resource_type === 'business') {
+                        $businessIds[] = (int) $qi->resource_id;
+                    }
+                }
+            }
+
+            $businessesById = !empty($businessIds)
+                ? Business::with([
+                    'translations'                => fn($q) => $q->where('lang_id', 1),
+                    'websites',
+                    'category.translation'        => fn($q) => $q->where('lang_id', 1),
+                    'category.parent.translation' => fn($q) => $q->where('lang_id', 1),
+                ])->whereIn('id', array_values(array_unique($businessIds)))->get()->keyBy('id')
+                : collect();
+
+            $featuresById = !empty($featureIds)
+                ? Feature::with([
+                    'translations'         => fn($q) => $q->where('lang_id', 1),
+                    'category.translation' => fn($q) => $q->where('lang_id', 1),
+                ])->whereIn('id', array_values(array_unique($featureIds)))->get()->keyBy('id')
+                : collect();
+
+            foreach ($jobChunk as $j) {
+                $qItems = $queueByJob->get($j->id, collect());
+                $results[$j->id] = $this->formatSingleCleanBatchPayload($j, $qItems, $businessesById, $featuresById);
+            }
+        }
+
+        return $results;
+    }
+
+    private function formatSingleCleanBatchPayload(AiBatchJob $job, $qItems, $businessesById, $featuresById): array
+    {
+        $hasFeatures = $qItems->contains('resource_type', 'category_feature')
             || str_starts_with($job->prompt_type ?: '', 'feature:');
 
         if ($hasFeatures) {
-            $featureIds = $job->queueItems()->where('resource_type', 'category_feature')->pluck('resource_id')->unique()->toArray();
-            $features   = Feature::with([
-                'translations'         => fn($q) => $q->where('lang_id', 1),
-                'category.translation' => fn($q) => $q->where('lang_id', 1),
-            ])->whereIn('id', $featureIds)->get();
-
+            $fIds = $qItems->where('resource_type', 'category_feature')->pluck('resource_id')->unique()->toArray();
             $promptType = str_replace('feature:', '', $job->prompt_type ?: '');
             $requestedFields = array_values(array_filter(explode(',', $promptType)));
             if (empty($requestedFields)) {
@@ -3313,7 +3448,9 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             $fieldsValue = $isAll ? 'ALL' : $requestedFields;
 
             $fList = [];
-            foreach ($features as $f) {
+            foreach ($fIds as $fid) {
+                $f = $featuresById->get((int) $fid);
+                if (!$f) continue;
                 $fName   = optional($f->translations->first())->name ?? 'Feature #' . $f->id;
                 $catName = optional($f->category)->translation?->name ?? (optional($f->category)->name ?? 'General');
 
@@ -3326,6 +3463,13 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 ];
             }
 
+            if (empty($fList) && !empty($job->input_payload)) {
+                $decoded = json_decode($job->input_payload, true);
+                if (is_array($decoded)) {
+                    return $decoded;
+                }
+            }
+
             return [
                 'batch_id'       => $job->batch_id ?: ('BATCH-' . $job->id),
                 'batch_type'     => 'features',
@@ -3334,38 +3478,31 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             ];
         }
 
-        $businessIds = $job->queueItems()->where('resource_type', 'business')->pluck('resource_id')->unique()->toArray();
-        $businesses  = Business::with([
-            'translations' => fn($q) => $q->where('lang_id', 1),
-            'websites',
-            'category.translation' => fn($q) => $q->where('lang_id', 1),
-            'category.parent.translation' => fn($q) => $q->where('lang_id', 1),
-        ])->whereIn('id', $businessIds)->get();
-
+        $bIds  = $qItems->where('resource_type', 'business')->pluck('resource_id')->unique()->toArray();
         $bList = [];
-        foreach ($businesses as $b) {
+        foreach ($bIds as $bid) {
+            $b = $businessesById->get((int) $bid);
+            if (!$b) continue;
             $bUrl = $b->permanent_url ?: (optional($b->websites->first())->website_url ?: '');
 
             $cat = $b->category;
-            $primaryCatId = null;
+            $primaryCatId   = null;
             $primaryCatName = null;
-            $primarySubId = null;
+            $primarySubId   = null;
             $primarySubName = null;
-            $parentCatId = null;
-            $parentCatName = null;
+            $parentCatId    = null;
+            $parentCatName  = null;
 
             if ($cat) {
                 if (empty($cat->parent_id)) {
-                    // Primary is a top-level Category
-                    $primaryCatId = $cat->id;
+                    $primaryCatId   = $cat->id;
                     $primaryCatName = $cat->translation?->name ?? ($cat->name ?? ('Category #' . $cat->id));
                 } else {
-                    // Primary is a child Subcategory
-                    $primarySubId = $cat->id;
+                    $primarySubId   = $cat->id;
                     $primarySubName = $cat->translation?->name ?? ($cat->name ?? ('Subcategory #' . $cat->id));
-                    $parentCatId = $cat->parent_id;
-                    $parentCat = $cat->parent;
-                    $parentCatName = $parentCat ? ($parentCat->translation?->name ?? ($parentCat->name ?? ('Category #' . $parentCat->id))) : null;
+                    $parentCatId    = $cat->parent_id;
+                    $parentCat      = $cat->parent;
+                    $parentCatName  = $parentCat ? ($parentCat->translation?->name ?? ($parentCat->name ?? ('Category #' . $parentCat->id))) : null;
                 }
             }
 
@@ -3384,6 +3521,13 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                     'primary_subcategory_id' => $primarySubId,
                 ],
             ];
+        }
+
+        if (empty($bList) && !empty($job->input_payload)) {
+            $decoded = json_decode($job->input_payload, true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
         }
 
         return [
@@ -3442,15 +3586,42 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             }
         } elseif ($request->filled('status') && $request->status !== 'all') {
             if ($request->status === 'pending') {
-                $query->whereIn('status', ['pending', 'processing']);
+                // Strictly new/undownloaded pending jobs (exclude processing jobs)
+                $query->where('status', 'pending');
             } else {
                 $query->where('status', $request->status);
             }
         } elseif (!$request->filled('status')) {
-            $query->whereIn('status', ['pending', 'processing']);
+            $query->where('status', 'pending');
         }
 
         return $query;
+    }
+
+    /**
+     * Transition downloaded manual pending batch jobs to 'processing' so subsequent
+     * "Download All Pending" calls only export newly created pending jobs.
+     */
+    private function markManualPendingJobsAsProcessing($jobs): void
+    {
+        $idsToUpdate = $jobs->filter(function ($job) {
+            return $job->provider === 'manual' && $job->status === 'pending';
+        })->pluck('id')->values()->all();
+
+        if (empty($idsToUpdate)) {
+            return;
+        }
+
+        $now = now();
+        foreach (array_chunk($idsToUpdate, 500) as $chunk) {
+            AiBatchJob::whereIn('id', $chunk)
+                ->where('provider', 'manual')
+                ->where('status', 'pending')
+                ->update([
+                    'status'     => 'processing',
+                    'updated_at' => $now,
+                ]);
+        }
     }
 
     /**
@@ -3477,6 +3648,8 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         $content  = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $filename = $this->getBatchJobFilenameCode($job) . '.json';
 
+        $this->markManualPendingJobsAsProcessing(collect([$job]));
+
         return response($content, 200, $this->noCacheHeaders([
             'Content-Type'        => 'application/json; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
@@ -3485,6 +3658,8 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
     public function downloadBulkBatchJson(Request $request)
     {
+        @set_time_limit(300);
+
         $jobs = $this->buildBatchJobsDownloadQuery($request)
             ->orderBy('id', 'desc')
             ->get();
@@ -3502,9 +3677,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             return back()->with('error', 'Failed to create ZIP archive on server.');
         }
 
+        $payloads = $this->buildCleanBatchPayloadsForJobs($jobs);
         $usedFilenames = [];
         foreach ($jobs as $job) {
-            $payload  = $this->buildCleanBatchPayload($job);
+            $payload  = $payloads[$job->id] ?? ['batch_id' => $job->batch_id ?: ('BATCH-' . $job->id)];
             $json     = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
             $filename = $this->formatUniqueBatchFilename($job, $usedFilenames);
 
@@ -3512,6 +3688,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         }
 
         $zip->close();
+
+        if ($request->status !== 'all') {
+            $this->markManualPendingJobsAsProcessing($jobs);
+        }
 
         $response = response()->download($zipPath, $zipFileName, $this->noCacheHeaders([
             'Content-Type' => 'application/zip',
@@ -3523,14 +3703,17 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
     public function getBulkBatchPayloads(Request $request)
     {
+        @set_time_limit(300);
+
         $jobs = $this->buildBatchJobsDownloadQuery($request)
             ->orderBy('id', 'desc')
             ->get();
 
+        $payloads = $this->buildCleanBatchPayloadsForJobs($jobs);
         $usedFilenames = [];
         $items = [];
         foreach ($jobs as $job) {
-            $payload  = $this->buildCleanBatchPayload($job);
+            $payload  = $payloads[$job->id] ?? ['batch_id' => $job->batch_id ?: ('BATCH-' . $job->id)];
             $filename = $this->formatUniqueBatchFilename($job, $usedFilenames);
 
             $items[] = [
@@ -3539,6 +3722,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 'filename' => $filename,
                 'payload'  => $payload,
             ];
+        }
+
+        if ($request->status !== 'all' && !empty($items)) {
+            $this->markManualPendingJobsAsProcessing($jobs);
         }
 
         return response()->json([
@@ -3690,16 +3877,138 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
     }
 
     // -------------------------------------------------------------------------
-    // UPLOAD BATCH RESULT JSON (From ChatGPT) - Supports Multiple Files
+    // UPLOAD BATCH RESULT JSON / ZIP (From ChatGPT) - Supports Multiple Files & Background ZIP
     // -------------------------------------------------------------------------
+    public function uploadBatchZipChunk(\Illuminate\Http\Request $request, \App\Services\BatchZipImportService $zipService)
+    {
+        $request->validate([
+            'import_id'   => 'nullable|string|max:100',
+            'chunk_index' => 'required|integer|min:0',
+            'chunk'       => 'required|file|max:10240',
+        ]);
+
+        try {
+            $importId = $request->filled('import_id')
+                ? $zipService->sanitizeImportId($request->input('import_id'))
+                : $zipService->generateImportId();
+
+            $zipService->saveChunk($importId, (int) $request->input('chunk_index'), $request->file('chunk'));
+
+            return response()->json([
+                'success'     => true,
+                'import_id'   => $importId,
+                'chunk_index' => (int) $request->input('chunk_index'),
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    public function startBatchZipImport(\Illuminate\Http\Request $request, \App\Services\BatchZipImportService $zipService)
+    {
+        $request->validate([
+            'import_id'    => 'required|string|max:100',
+            'filename'     => 'required|string|max:255',
+            'total_chunks' => 'required|integer|min:1|max:500',
+        ]);
+
+        try {
+            $status = $zipService->assembleAndStart(
+                $request->input('import_id'),
+                $request->input('filename'),
+                (int) $request->input('total_chunks'),
+                auth()->id()
+            );
+
+            return response()->json([
+                'success'     => true,
+                'background'  => true,
+                'import_id'   => $status['import_id'],
+                'total_files' => $status['total_files'],
+                'status'      => $status,
+                'message'     => $status['message'],
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            Log::error('Failed to start batch ZIP import: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'Failed to start ZIP import: ' . $e->getMessage()], 500);
+        }
+    }
+
+    public function getBatchZipImportStatus(string $importId, \App\Services\BatchZipImportService $zipService)
+    {
+        try {
+            $status = $zipService->getStatus($importId);
+            if (!$status) {
+                return response()->json(['success' => false, 'message' => 'Import not found.'], 404);
+            }
+
+            return response()->json([
+                'success' => true,
+                'status'  => $status,
+            ], 200, $this->noCacheHeaders());
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+    }
+
     public function uploadBatchResult(Request $request, ?AiBatchJob $job = null)
     {
         $request->validate([
             'result_files'   => 'nullable|array',
-            'result_files.*' => 'file|max:20480',
-            'result_file'    => 'nullable|file|max:20480',
+            'result_files.*' => 'file|max:102400',
+            'result_file'    => 'nullable|file|max:102400',
             'result_text'    => 'nullable|string',
         ]);
+
+        // Direct .zip upload support (queues in background immediately)
+        $uploadedZip = null;
+        if ($request->hasFile('result_files')) {
+            $files = is_array($request->file('result_files')) ? $request->file('result_files') : [$request->file('result_files')];
+            foreach ($files as $f) {
+                if ($f && $f->isValid() && strtolower($f->getClientOriginalExtension()) === 'zip') {
+                    $uploadedZip = $f;
+                    break;
+                }
+            }
+        } elseif ($request->hasFile('result_file')) {
+            $f = $request->file('result_file');
+            if ($f && $f->isValid() && strtolower($f->getClientOriginalExtension()) === 'zip') {
+                $uploadedZip = $f;
+            }
+        }
+
+        if ($uploadedZip) {
+            try {
+                $zipService = app(\App\Services\BatchZipImportService::class);
+                $importId = $zipService->generateImportId();
+                $status = $zipService->initializeZipImportFromPath(
+                    $importId,
+                    $uploadedZip->getRealPath(),
+                    $uploadedZip->getClientOriginalName(),
+                    auth()->id()
+                );
+
+                return ($request->expectsJson() || $request->ajax())
+                    ? response()->json([
+                        'success'     => true,
+                        'background'  => true,
+                        'import_id'   => $status['import_id'],
+                        'total_files' => $status['total_files'],
+                        'status'      => $status,
+                        'message'     => $status['message'],
+                    ])
+                    : back()->with('success', $status['message']);
+            } catch (\Throwable $e) {
+                return ($request->expectsJson() || $request->ajax())
+                    ? response()->json(['success' => false, 'message' => $e->getMessage()], 422)
+                    : back()->with('error', $e->getMessage());
+            }
+        }
 
         $payloads = [];
 
@@ -3745,18 +4054,25 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 : back()->with('error', $err);
         }
 
-        $processedFiles = 0;
-        $failedFiles    = 0;
-        $jobsAffected   = [];
-        $totalItems     = 0;
-        $totalFields    = 0;
-        $totalCreated   = 0;
-        $errors         = [];
+        $processedFiles    = 0;
+        $appliedFiles      = 0;
+        $skippedDuplicates = 0;
+        $failedFiles       = 0;
+        $jobsAffected      = [];
+        $totalItems        = 0;
+        $totalFields       = 0;
+        $totalCreated      = 0;
+        $errors            = [];
 
         foreach ($payloads as $p) {
             $res = $this->processSingleBatchResultJson($p['json'], $job, $p['name'] ?? null);
             if ($res['success']) {
                 $processedFiles++;
+                if (!empty($res['already_applied'])) {
+                    $skippedDuplicates++;
+                } else {
+                    $appliedFiles++;
+                }
                 if (!empty($res['job_id'])) {
                     $jobsAffected[$res['job_id']] = $res['batch_id'] ?? ('#' . $res['job_id']);
                 }
@@ -3770,7 +4086,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         }
 
         $jobsCount = count($jobsAffected);
-        $summaryMsg = "Batch processing complete: {$processedFiles} file(s) processed successfully across {$jobsCount} batch job(s)";
+        $summaryMsg = "Batch processing complete: {$appliedFiles} file(s) applied across {$jobsCount} batch job(s)";
+        if ($skippedDuplicates > 0) {
+            $summaryMsg .= ", {$skippedDuplicates} duplicate(s) safely skipped";
+        }
         if ($totalItems > 0) {
             $summaryMsg .= " (applied to {$totalItems} record(s)";
             if ($totalCreated > 0) {
@@ -3784,6 +4103,8 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             return response()->json([
                 'success'              => $processedFiles > 0,
                 'processed_files'      => $processedFiles,
+                'applied_files'        => $appliedFiles,
+                'skipped_duplicates'   => $skippedDuplicates,
                 'failed_files'         => $failedFiles,
                 'jobs_count'           => $jobsCount,
                 'total_applied_items'  => $totalItems,
@@ -3803,6 +4124,44 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         }
 
         return back()->with('success', $summaryMsg);
+    }
+
+    /**
+     * Compute a key-order-insensitive canonical SHA-256 hash for safe duplicate detection
+     * while allowing reprocessing whenever any field value legitimately changes.
+     */
+    private function computeCanonicalJsonHash($value): string
+    {
+        $normalize = function ($node) use (&$normalize) {
+            if (!is_array($node)) {
+                return $node;
+            }
+            if (!array_is_list($node)) {
+                ksort($node);
+            }
+            foreach ($node as $k => $v) {
+                $node[$k] = $normalize($v);
+            }
+            return $node;
+        };
+        $normalized = $normalize($value);
+        return hash('sha256', json_encode($normalized, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    }
+
+    private function isDuplicateCompletedPayload(?AiBatchJob $job, string $rawHash, string $canonicalHash): bool
+    {
+        if (!$job || $job->status !== 'completed' || empty($job->raw_response)) {
+            return false;
+        }
+        $existingClean = trim((string) $job->raw_response);
+        if (hash('sha256', $existingClean) === $rawHash) {
+            return true;
+        }
+        $existingDecoded = json_decode($existingClean, true);
+        if (is_array($existingDecoded)) {
+            return $this->computeCanonicalJsonHash($existingDecoded) === $canonicalHash;
+        }
+        return false;
     }
 
     /**
@@ -3904,6 +4263,22 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             || str_starts_with($job->prompt_type ?: '', 'feature:')
             || isset($parsed['features']);
 
+        // Fast-path idempotency check before entering heavy validation or DB locks
+        $payloadHash   = hash('sha256', $cleanJson);
+        $canonicalHash = $this->computeCanonicalJsonHash($parsed);
+        if ($this->isDuplicateCompletedPayload($job, $payloadHash, $canonicalHash)) {
+            return [
+                'success'              => true,
+                'already_applied'      => true,
+                'job_id'               => $job->id,
+                'batch_id'             => $job->batch_id,
+                'type'                 => $isFeatureJob ? 'features' : 'businesses',
+                'applied_items_count'  => 0,
+                'applied_fields_count' => 0,
+                'newly_created_count'  => 0,
+            ];
+        }
+
         if ($isFeatureJob) {
             $featureList = [];
             if (isset($parsed['features']) && is_array($parsed['features'])) {
@@ -3919,118 +4294,145 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             $appliedFeaturesCount = 0;
             $appliedFieldsCount   = 0;
 
-            foreach ($featureList as $fData) {
-                if (!is_array($fData)) continue;
-
-                $rawFeatId = $fData['feature_id'] ?? ($fData['id'] ?? null);
-                $featName  = trim($fData['feature_name'] ?? ($fData['name'] ?? ''));
-
-                $feat = null;
-                if ($rawFeatId) {
-                    $feat = Feature::find($rawFeatId);
+            DB::beginTransaction();
+            try {
+                // Serialize concurrent workers on the same batch job row inside the transaction
+                $lockedJob = AiBatchJob::where('id', $job->id)->lockForUpdate()->first();
+                if ($lockedJob) {
+                    $job = $lockedJob;
                 }
-                if (!$feat && !empty($featName)) {
-                    $jobFeatIds = $job->queueItems()->where('resource_type', 'category_feature')->pluck('resource_id')->unique();
-                    $feat = Feature::whereIn('id', $jobFeatIds)
-                        ->whereHas('translations', function ($q) use ($featName) {
-                            $q->where('lang_id', 1)->where('name', 'like', $featName);
-                        })->first();
-                }
-
-                if (!$feat) {
-                    Log::warning("Batch result feature not found or not matched: ID '{$rawFeatId}', name '{$featName}'");
-                    continue;
+                if ($this->isDuplicateCompletedPayload($job, $payloadHash, $canonicalHash)) {
+                    DB::rollBack();
+                    return [
+                        'success'              => true,
+                        'already_applied'      => true,
+                        'job_id'               => $job->id,
+                        'batch_id'             => $job->batch_id,
+                        'type'                 => 'features',
+                        'applied_items_count'  => 0,
+                        'applied_fields_count' => 0,
+                        'newly_created_count'  => 0,
+                    ];
                 }
 
-                $featId = $feat->id;
-                $appliedFeaturesCount++;
+                foreach ($featureList as $fData) {
+                    if (!is_array($fData)) continue;
 
-                $jobFields = $job->queueItems()
-                    ->where('resource_type', 'category_feature')
-                    ->where('resource_id', $featId)
-                    ->pluck('content_field')
-                    ->toArray();
+                    $rawFeatId = $fData['feature_id'] ?? ($fData['id'] ?? null);
+                    $featName  = trim($fData['feature_name'] ?? ($fData['name'] ?? ''));
 
-                if (empty($jobFields)) {
-                    $jobFields = self::FEATURE_CONTENT_FIELDS;
-                }
+                    $feat = null;
+                    if ($rawFeatId) {
+                        $feat = Feature::find($rawFeatId);
+                    }
+                    if (!$feat && !empty($featName)) {
+                        $jobFeatIds = $job->queueItems()->where('resource_type', 'category_feature')->pluck('resource_id')->unique();
+                        $feat = Feature::whereIn('id', $jobFeatIds)
+                            ->whereHas('translations', function ($q) use ($featName) {
+                                $q->where('lang_id', 1)->where('name', 'like', $featName);
+                            })->first();
+                    }
 
-                foreach ($jobFields as $field) {
-                    $normalizedData = [];
+                    if (!$feat) {
+                        Log::warning("Batch result feature not found or not matched: ID '{$rawFeatId}', name '{$featName}'");
+                        continue;
+                    }
 
-                    if ($field === 'header') {
-                        if (isset($fData['header']) && is_array($fData['header'])) {
+                    $featId = $feat->id;
+                    $appliedFeaturesCount++;
+
+                    $jobFields = $job->queueItems()
+                        ->where('resource_type', 'category_feature')
+                        ->where('resource_id', $featId)
+                        ->pluck('content_field')
+                        ->toArray();
+
+                    if (empty($jobFields)) {
+                        $jobFields = self::FEATURE_CONTENT_FIELDS;
+                    }
+
+                    foreach ($jobFields as $field) {
+                        $normalizedData = [];
+
+                        if ($field === 'header') {
+                            if (isset($fData['header']) && is_array($fData['header'])) {
+                                $normalizedData = [
+                                    'page_title'  => $fData['header']['page_title'] ?? ($fData['header']['title'] ?? ''),
+                                    'description' => $fData['header']['description'] ?? ($fData['header']['text'] ?? ''),
+                                ];
+                            } else {
+                                $normalizedData = [
+                                    'page_title'  => $fData['page_title'] ?? ($fData['title'] ?? ''),
+                                    'description' => $fData['description'] ?? ($fData['header_text'] ?? ''),
+                                ];
+                            }
+                        } elseif ($field === 'top_rated') {
+                            $src = (isset($fData['top_rated']) && is_array($fData['top_rated'])) ? $fData['top_rated'] : $fData;
                             $normalizedData = [
-                                'page_title'  => $fData['header']['page_title'] ?? ($fData['header']['title'] ?? ''),
-                                'description' => $fData['header']['description'] ?? ($fData['header']['text'] ?? ''),
+                                'top_rated_listing_headline' => $src['top_rated_listing_headline'] ?? ($src['headline'] ?? ''),
+                                'top_rated_listing_subtext'  => $src['top_rated_listing_subtext'] ?? ($src['subtext'] ?? ''),
                             ];
-                        } else {
+                        } elseif ($field === 'top_10') {
+                            $src = (isset($fData['top_10']) && is_array($fData['top_10'])) ? $fData['top_10'] : $fData;
                             $normalizedData = [
-                                'page_title'  => $fData['page_title'] ?? ($fData['title'] ?? ''),
-                                'description' => $fData['description'] ?? ($fData['header_text'] ?? ''),
+                                'compare_alternatives_headline' => $src['compare_alternatives_headline'] ?? ($src['headline'] ?? ''),
+                                'compare_alternatives_subtext'  => $src['compare_alternatives_subtext'] ?? ($src['subtext'] ?? ''),
+                            ];
+                        } elseif ($field === 'pros_cons') {
+                            $src = (isset($fData['pros_cons']) && is_array($fData['pros_cons'])) ? $fData['pros_cons'] : $fData;
+                            $normalizedData = [
+                                'community_says_headline' => $src['community_says_headline'] ?? ($src['headline'] ?? ''),
+                                'community_says_subtext'  => $src['community_says_subtext'] ?? ($src['subtext'] ?? ''),
+                            ];
+                        } elseif ($field === 'explore_comparisons') {
+                            $src = (isset($fData['explore_comparisons']) && is_array($fData['explore_comparisons'])) ? $fData['explore_comparisons'] : $fData;
+                            $normalizedData = [
+                                'explore_subcategories_headline' => $src['explore_subcategories_headline'] ?? '',
+                                'explore_subcategories_subtext'  => $src['explore_subcategories_subtext'] ?? '',
+                                'popular_comparisons_headline'   => $src['popular_comparisons_headline'] ?? '',
+                                'popular_comparisons_subtext'    => $src['popular_comparisons_subtext'] ?? '',
+                            ];
+                        } elseif ($field === 'metatags') {
+                            $src = (isset($fData['metatags']) && is_array($fData['metatags'])) ? $fData['metatags'] : $fData;
+                            $normalizedData = [
+                                'meta_title'       => $src['meta_title'] ?? '',
+                                'meta_description' => $src['meta_description'] ?? '',
                             ];
                         }
-                    } elseif ($field === 'top_rated') {
-                        $src = (isset($fData['top_rated']) && is_array($fData['top_rated'])) ? $fData['top_rated'] : $fData;
-                        $normalizedData = [
-                            'top_rated_listing_headline' => $src['top_rated_listing_headline'] ?? ($src['headline'] ?? ''),
-                            'top_rated_listing_subtext'  => $src['top_rated_listing_subtext'] ?? ($src['subtext'] ?? ''),
-                        ];
-                    } elseif ($field === 'top_10') {
-                        $src = (isset($fData['top_10']) && is_array($fData['top_10'])) ? $fData['top_10'] : $fData;
-                        $normalizedData = [
-                            'compare_alternatives_headline' => $src['compare_alternatives_headline'] ?? ($src['headline'] ?? ''),
-                            'compare_alternatives_subtext'  => $src['compare_alternatives_subtext'] ?? ($src['subtext'] ?? ''),
-                        ];
-                    } elseif ($field === 'pros_cons') {
-                        $src = (isset($fData['pros_cons']) && is_array($fData['pros_cons'])) ? $fData['pros_cons'] : $fData;
-                        $normalizedData = [
-                            'community_says_headline' => $src['community_says_headline'] ?? ($src['headline'] ?? ''),
-                            'community_says_subtext'  => $src['community_says_subtext'] ?? ($src['subtext'] ?? ''),
-                        ];
-                    } elseif ($field === 'explore_comparisons') {
-                        $src = (isset($fData['explore_comparisons']) && is_array($fData['explore_comparisons'])) ? $fData['explore_comparisons'] : $fData;
-                        $normalizedData = [
-                            'explore_subcategories_headline' => $src['explore_subcategories_headline'] ?? '',
-                            'explore_subcategories_subtext'  => $src['explore_subcategories_subtext'] ?? '',
-                            'popular_comparisons_headline'   => $src['popular_comparisons_headline'] ?? '',
-                            'popular_comparisons_subtext'    => $src['popular_comparisons_subtext'] ?? '',
-                        ];
-                    } elseif ($field === 'metatags') {
-                        $src = (isset($fData['metatags']) && is_array($fData['metatags'])) ? $fData['metatags'] : $fData;
-                        $normalizedData = [
-                            'meta_title'       => $src['meta_title'] ?? '',
-                            'meta_description' => $src['meta_description'] ?? '',
-                        ];
-                    }
 
-                    $queueItem = AiContentQueue::firstOrNew([
-                        'batch_job_id'  => $job->id,
-                        'resource_type' => 'category_feature',
-                        'resource_id'   => $featId,
-                        'content_field' => $field,
-                    ]);
+                        $queueItem = AiContentQueue::firstOrNew([
+                            'batch_job_id'  => $job->id,
+                            'resource_type' => 'category_feature',
+                            'resource_id'   => $featId,
+                            'content_field' => $field,
+                        ]);
 
-                    $queueItem->openai_request_id = "feat_{$featId}_{$field}";
-                    $queueItem->status            = 'completed';
-                    $queueItem->result            = json_encode($normalizedData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-                    $queueItem->save();
+                        $queueItem->openai_request_id = "feat_{$featId}_{$field}";
+                        $queueItem->status            = 'completed';
+                        $queueItem->result            = json_encode($normalizedData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                        $queueItem->save();
 
-                    try {
                         $this->applyResultToRecord($queueItem, $normalizedData);
                         $appliedFieldsCount++;
-                    } catch (\Exception $e) {
-                        Log::error("Failed to auto-apply field {$field} for feature {$featId}: " . $e->getMessage());
                     }
                 }
-            }
 
-            $job->update([
-                'status'          => 'completed',
-                'completed_items' => $appliedFieldsCount,
-                'completed_at'    => now(),
-                'raw_response'    => $cleanJson,
-            ]);
+                $job->update([
+                    'status'          => 'completed',
+                    'completed_items' => $appliedFieldsCount,
+                    'completed_at'    => now(),
+                    'raw_response'    => $cleanJson,
+                ]);
+
+                DB::commit();
+            } catch (\Throwable $e) {
+                DB::rollBack();
+                Log::error("Failed to process feature batch result: " . $e->getMessage());
+                return [
+                    'success' => false,
+                    'error'   => 'Error applying feature batch data: ' . $e->getMessage(),
+                ];
+            }
 
             return [
                 'success'             => true,
@@ -4055,42 +4457,27 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             $businessList = [$parsed];
         }
 
-        // STRICT PRE-VALIDATION:
+        // STRICT PRE-VALIDATION (with bounded preloaded lookups to avoid N+1 SQL queries):
         // Validate all features, pros, and cons against database records BEFORE modifying any business.
         // If any feature, pro, or con does not exist in the database, reject this file.
         $validationErrors = [];
+        $parsedValidationRows = [];
+        $candidateNumericFeatureIds = [];
+        $candidateNumericProIds = [];
+        $candidateNumericConIds = [];
 
-        foreach ($businessList as $bIndex => $bData) {
-            if (!is_array($bData)) continue;
-            $bLabel = trim($bData['business_name'] ?? ($bData['name'] ?? ($bData['business_id'] ?? ('Item #' . ($bIndex + 1)))));
-
-            // 1. Validate features
+        $extractFeatureList = function ($bData) {
             $featItems = $bData['feature_ids'] ?? ($bData['features'] ?? null);
-            if (!empty($featItems)) {
-                if (!is_array($featItems)) {
-                    $featItems = array_filter(array_map('trim', explode("\n", (string)$featItems)));
-                }
-                foreach ($featItems as $featItem) {
-                    $val = is_array($featItem) ? ($featItem['feature_id'] ?? ($featItem['id'] ?? ($featItem['name'] ?? ($featItem['feature_name'] ?? null)))) : $featItem;
-                    if ($val === null || $val === '') continue;
-
-                    $exists = false;
-                    if (is_numeric($val)) {
-                        $exists = Feature::where('id', (int)$val)->where('status', 'active')->exists();
-                    } elseif (is_string($val)) {
-                        $cleanFeat = trim($val);
-                        $exists = Feature::where('status', 'active')
-                            ->whereHas('translations', function($t) use ($cleanFeat) {
-                                $t->where('name', 'like', $cleanFeat);
-                            })->exists();
-                    }
-                    if (!$exists) {
-                        $validationErrors[] = "Feature '{$val}' for '{$bLabel}' does not exist in active features database.";
-                    }
-                }
+            if (empty($featItems)) {
+                return [];
             }
+            if (!is_array($featItems)) {
+                $featItems = array_filter(array_map('trim', explode("\n", (string)$featItems)));
+            }
+            return $featItems;
+        };
 
-            // 2. Validate pros and cons
+        $extractProConLists = function ($bData) {
             $rawPros = [];
             $rawCons = [];
             if (isset($bData['pros_cons']) && is_array($bData['pros_cons'])) {
@@ -4113,56 +4500,133 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             if (empty($rawPros) && isset($bData['pros'])) $rawPros = $bData['pros'];
             if (empty($rawCons) && isset($bData['con_ids'])) $rawCons = $bData['con_ids'];
             if (empty($rawCons) && isset($bData['cons'])) $rawCons = $bData['cons'];
+            if (!is_array($rawPros)) $rawPros = array_filter(array_map('trim', explode("\n", (string)$rawPros)));
+            if (!is_array($rawCons)) $rawCons = array_filter(array_map('trim', explode("\n", (string)$rawCons)));
+            return [$rawPros, $rawCons];
+        };
 
-            if (!empty($rawPros)) {
-                if (!is_array($rawPros)) {
-                    $rawPros = array_filter(array_map('trim', explode("\n", (string)$rawPros)));
+        foreach ($businessList as $bIndex => $bData) {
+            if (!is_array($bData)) continue;
+            $bLabel = trim($bData['business_name'] ?? ($bData['name'] ?? ($bData['business_id'] ?? ('Item #' . ($bIndex + 1)))));
+            $featItems = $extractFeatureList($bData);
+            [$rawPros, $rawCons] = $extractProConLists($bData);
+
+            foreach ($featItems as $featItem) {
+                $val = is_array($featItem) ? ($featItem['feature_id'] ?? ($featItem['id'] ?? ($featItem['name'] ?? ($featItem['feature_name'] ?? null)))) : $featItem;
+                if ($val !== null && $val !== '' && is_numeric($val)) {
+                    $candidateNumericFeatureIds[] = (int)$val;
                 }
-                foreach ($rawPros as $pItem) {
-                    $pId = is_array($pItem) ? ($pItem['id'] ?? ($pItem['category_pro_con_id'] ?? null)) : (is_numeric($pItem) ? (int)$pItem : null);
-                    $pText = is_array($pItem) ? ($pItem['text'] ?? ($pItem['name'] ?? null)) : (is_string($pItem) && !is_numeric($pItem) ? trim($pItem) : null);
+            }
+            foreach ($rawPros as $pItem) {
+                $pId = is_array($pItem) ? ($pItem['id'] ?? ($pItem['category_pro_con_id'] ?? null)) : (is_numeric($pItem) ? (int)$pItem : null);
+                if ($pId) $candidateNumericProIds[] = (int)$pId;
+            }
+            foreach ($rawCons as $cItem) {
+                $cId = is_array($cItem) ? ($cItem['id'] ?? ($cItem['category_pro_con_id'] ?? null)) : (is_numeric($cItem) ? (int)$cItem : null);
+                if ($cId) $candidateNumericConIds[] = (int)$cId;
+            }
 
-                    $exists = false;
-                    if ($pId) {
-                        $exists = \App\Models\CategoryProCon::where('id', $pId)->where('type', 'pro')->where('status', 1)->exists();
-                    } elseif (!empty($pText)) {
-                        $cleanText = trim($pText);
-                        $exists = \App\Models\CategoryProCon::where('type', 'pro')->where('status', 1)
-                            ->where(function($q) use ($cleanText) {
-                                $q->whereRaw('LOWER(text) = ?', [strtolower($cleanText)])
-                                  ->orWhereJsonContains('aliases', $cleanText);
+            $parsedValidationRows[] = [$bLabel, $featItems, $rawPros, $rawCons];
+        }
+
+        // Bounded preloaded sets for numeric IDs
+        $validFeatureIdSet = [];
+        foreach (array_chunk(array_values(array_unique($candidateNumericFeatureIds)), 500) as $idChunk) {
+            foreach (Feature::whereIn('id', $idChunk)->where('status', 'active')->pluck('id') as $fid) {
+                $validFeatureIdSet[(int)$fid] = true;
+            }
+        }
+        $validProIdSet = [];
+        foreach (array_chunk(array_values(array_unique($candidateNumericProIds)), 500) as $idChunk) {
+            foreach (\App\Models\CategoryProCon::whereIn('id', $idChunk)->where('type', 'pro')->where('status', 1)->pluck('id') as $pid) {
+                $validProIdSet[(int)$pid] = true;
+            }
+        }
+        $validConIdSet = [];
+        foreach (array_chunk(array_values(array_unique($candidateNumericConIds)), 500) as $idChunk) {
+            foreach (\App\Models\CategoryProCon::whereIn('id', $idChunk)->where('type', 'con')->where('status', 1)->pluck('id') as $cid) {
+                $validConIdSet[(int)$cid] = true;
+            }
+        }
+
+        // Memoized string validation caches (preserve exact SQL LIKE / JSON_CONTAINS rules without repeated queries)
+        $featureStringCache = [];
+        $proConStringCache = [];
+
+        foreach ($parsedValidationRows as [$bLabel, $featItems, $rawPros, $rawCons]) {
+            // 1. Validate features
+            foreach ($featItems as $featItem) {
+                $val = is_array($featItem) ? ($featItem['feature_id'] ?? ($featItem['id'] ?? ($featItem['name'] ?? ($featItem['feature_name'] ?? null)))) : $featItem;
+                if ($val === null || $val === '') continue;
+
+                $exists = false;
+                if (is_numeric($val)) {
+                    $exists = isset($validFeatureIdSet[(int)$val]);
+                } elseif (is_string($val)) {
+                    $cleanFeat = trim($val);
+                    $cacheKey = mb_strtolower($cleanFeat);
+                    if (!array_key_exists($cacheKey, $featureStringCache)) {
+                        $featureStringCache[$cacheKey] = Feature::where('status', 'active')
+                            ->whereHas('translations', function($t) use ($cleanFeat) {
+                                $t->where('name', 'like', $cleanFeat);
                             })->exists();
                     }
-                    if (!$exists) {
-                        $itemIdentifier = $pId ?: $pText ?: json_encode($pItem);
-                        $validationErrors[] = "Pro '{$itemIdentifier}' for '{$bLabel}' does not exist in active pros database.";
-                    }
+                    $exists = $featureStringCache[$cacheKey];
+                }
+                if (!$exists) {
+                    $validationErrors[] = "Feature '{$val}' for '{$bLabel}' does not exist in active features database.";
                 }
             }
 
-            if (!empty($rawCons)) {
-                if (!is_array($rawCons)) {
-                    $rawCons = array_filter(array_map('trim', explode("\n", (string)$rawCons)));
-                }
-                foreach ($rawCons as $cItem) {
-                    $cId = is_array($cItem) ? ($cItem['id'] ?? ($cItem['category_pro_con_id'] ?? null)) : (is_numeric($cItem) ? (int)$cItem : null);
-                    $cText = is_array($cItem) ? ($cItem['text'] ?? ($cItem['name'] ?? null)) : (is_string($cItem) && !is_numeric($cItem) ? trim($cItem) : null);
+            // 2. Validate pros
+            foreach ($rawPros as $pItem) {
+                $pId = is_array($pItem) ? ($pItem['id'] ?? ($pItem['category_pro_con_id'] ?? null)) : (is_numeric($pItem) ? (int)$pItem : null);
+                $pText = is_array($pItem) ? ($pItem['text'] ?? ($pItem['name'] ?? null)) : (is_string($pItem) && !is_numeric($pItem) ? trim($pItem) : null);
 
-                    $exists = false;
-                    if ($cId) {
-                        $exists = \App\Models\CategoryProCon::where('id', $cId)->where('type', 'con')->where('status', 1)->exists();
-                    } elseif (!empty($cText)) {
-                        $cleanText = trim($cText);
-                        $exists = \App\Models\CategoryProCon::where('type', 'con')->where('status', 1)
+                $exists = false;
+                if ($pId) {
+                    $exists = isset($validProIdSet[(int)$pId]);
+                } elseif (!empty($pText)) {
+                    $cleanText = trim($pText);
+                    $cacheKey = 'pro:' . mb_strtolower($cleanText);
+                    if (!array_key_exists($cacheKey, $proConStringCache)) {
+                        $proConStringCache[$cacheKey] = \App\Models\CategoryProCon::where('type', 'pro')->where('status', 1)
                             ->where(function($q) use ($cleanText) {
                                 $q->whereRaw('LOWER(text) = ?', [strtolower($cleanText)])
                                   ->orWhereJsonContains('aliases', $cleanText);
                             })->exists();
                     }
-                    if (!$exists) {
-                        $itemIdentifier = $cId ?: $cText ?: json_encode($cItem);
-                        $validationErrors[] = "Con '{$itemIdentifier}' for '{$bLabel}' does not exist in active cons database.";
+                    $exists = $proConStringCache[$cacheKey];
+                }
+                if (!$exists) {
+                    $itemIdentifier = $pId ?: $pText ?: json_encode($pItem);
+                    $validationErrors[] = "Pro '{$itemIdentifier}' for '{$bLabel}' does not exist in active pros database.";
+                }
+            }
+
+            // 3. Validate cons
+            foreach ($rawCons as $cItem) {
+                $cId = is_array($cItem) ? ($cItem['id'] ?? ($cItem['category_pro_con_id'] ?? null)) : (is_numeric($cItem) ? (int)$cItem : null);
+                $cText = is_array($cItem) ? ($cItem['text'] ?? ($cItem['name'] ?? null)) : (is_string($cItem) && !is_numeric($cItem) ? trim($cItem) : null);
+
+                $exists = false;
+                if ($cId) {
+                    $exists = isset($validConIdSet[(int)$cId]);
+                } elseif (!empty($cText)) {
+                    $cleanText = trim($cText);
+                    $cacheKey = 'con:' . mb_strtolower($cleanText);
+                    if (!array_key_exists($cacheKey, $proConStringCache)) {
+                        $proConStringCache[$cacheKey] = \App\Models\CategoryProCon::where('type', 'con')->where('status', 1)
+                            ->where(function($q) use ($cleanText) {
+                                $q->whereRaw('LOWER(text) = ?', [strtolower($cleanText)])
+                                  ->orWhereJsonContains('aliases', $cleanText);
+                            })->exists();
                     }
+                    $exists = $proConStringCache[$cacheKey];
+                }
+                if (!$exists) {
+                    $itemIdentifier = $cId ?: $cText ?: json_encode($cItem);
+                    $validationErrors[] = "Con '{$itemIdentifier}' for '{$bLabel}' does not exist in active cons database.";
                 }
             }
         }
@@ -4184,6 +4648,28 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
         DB::beginTransaction();
         try {
+            // Serialize concurrent workers targeting the same batch job row via MySQL InnoDB row lock
+            if ($job && $job->exists) {
+                $lockedJob = AiBatchJob::where('id', $job->id)->lockForUpdate()->first();
+                if ($lockedJob) {
+                    $job = $lockedJob;
+                }
+            }
+
+            if ($this->isDuplicateCompletedPayload($job, $payloadHash, $canonicalHash)) {
+                DB::rollBack();
+                return [
+                    'success'              => true,
+                    'already_applied'      => true,
+                    'job_id'               => $job->id,
+                    'batch_id'             => $job->batch_id,
+                    'type'                 => 'businesses',
+                    'applied_items_count'  => 0,
+                    'applied_fields_count' => 0,
+                    'newly_created_count'  => 0,
+                ];
+            }
+
             foreach ($businessList as $bData) {
             if (!is_array($bData)) continue;
 
@@ -4242,43 +4728,53 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 }
             }
 
-            // 6. If business still does not exist, auto-create it on the fly!
+            // 6. If business still does not exist, re-check with lockForUpdate before auto-creating to prevent duplicates
             if (!$biz && !empty($bizName)) {
                 $cleanName = trim(preg_replace('/\s*\([^)]*\)/', '', $bizName));
-
-                $baseSlug = Str::slug($cleanName);
-                if (empty($baseSlug)) {
-                    $baseSlug = 'business-' . time() . '-' . rand(100, 999);
-                }
-                $slug = $baseSlug;
-                $counter = 1;
-                while (BusinessTranslation::where('slug', $slug)->exists()) {
-                    $slug = $baseSlug . '-' . $counter;
-                    $counter++;
+                $lockedMatchId = BusinessTranslation::whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($cleanName)])
+                    ->lockForUpdate()
+                    ->value('business_id');
+                if ($lockedMatchId) {
+                    $biz = Business::find($lockedMatchId);
+                } elseif (!empty($bizUrl)) {
+                    $biz = $this->findBusinessByUrl($bizUrl);
                 }
 
-                $affLinkInitial = is_string($bData['affiliate_link'] ?? ($bData['affiliate_url'] ?? '')) ? trim((string)($bData['affiliate_link'] ?? ($bData['affiliate_url'] ?? ''))) : '';
-                $isAffInitial = (!empty($affLinkInitial) || !empty($bData['is_affiliate'])) ? 1 : 0;
-                $biz = Business::create([
-                    'permanent_url'        => $bizUrl ?: null,
-                    'affiliate_link'       => $affLinkInitial ?: null,
-                    'status'               => 0,
-                    'created_by'           => auth()->id() ?? 1,
-                    'is_affiliate'         => $isAffInitial,
-                    'active_all_countries' => 1,
-                    'category_id'          => null,
-                ]);
+                if (!$biz) {
+                    $baseSlug = Str::slug($cleanName);
+                    if (empty($baseSlug)) {
+                        $baseSlug = 'business-' . time() . '-' . rand(100, 999);
+                    }
+                    $slug = $baseSlug;
+                    $counter = 1;
+                    while (BusinessTranslation::where('slug', $slug)->exists()) {
+                        $slug = $baseSlug . '-' . $counter;
+                        $counter++;
+                    }
 
-                BusinessTranslation::create([
-                    'business_id' => $biz->id,
-                    'lang_id'     => 1,
-                    'name'        => $cleanName,
-                    'slug'        => $slug,
-                    'status'      => 0,
-                ]);
+                    $affLinkInitial = is_string($bData['affiliate_link'] ?? ($bData['affiliate_url'] ?? '')) ? trim((string)($bData['affiliate_link'] ?? ($bData['affiliate_url'] ?? ''))) : '';
+                    $isAffInitial = (!empty($affLinkInitial) || !empty($bData['is_affiliate'])) ? 1 : 0;
+                    $biz = Business::create([
+                        'permanent_url'        => $bizUrl ?: null,
+                        'affiliate_link'       => $affLinkInitial ?: null,
+                        'status'               => 0,
+                        'created_by'           => auth()->id() ?? 1,
+                        'is_affiliate'         => $isAffInitial,
+                        'active_all_countries' => 1,
+                        'category_id'          => null,
+                    ]);
 
-                $biz->languages()->syncWithoutDetaching([1]);
-                $newlyCreatedCount = ($newlyCreatedCount ?? 0) + 1;
+                    BusinessTranslation::create([
+                        'business_id' => $biz->id,
+                        'lang_id'     => 1,
+                        'name'        => $cleanName,
+                        'slug'        => $slug,
+                        'status'      => 0,
+                    ]);
+
+                    $biz->languages()->syncWithoutDetaching([1]);
+                    $newlyCreatedCount = ($newlyCreatedCount ?? 0) + 1;
+                }
             }
 
             if (!$biz) continue;
@@ -4298,6 +4794,16 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 array_unshift($orderedFields, 'categories');
             }
 
+            // Preload existing queue items for this batch + business once instead of per-field SELECTs
+            $existingQueueByField = $job
+                ? AiContentQueue::where('batch_job_id', $job->id)
+                    ->where('resource_type', 'business')
+                    ->where('resource_id', $bizId)
+                    ->get()
+                    ->keyBy('content_field')
+                : collect();
+
+            $ensureDefaultLangForBiz = true;
             foreach ($orderedFields as $field) {
                 $fieldVal = null;
                 $hasField = false;
@@ -4327,7 +4833,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                     if (array_key_exists('rating', $bData)) {
                         $fieldVal = $bData['rating'];
                         $hasField = true;
-                    } elseif ($job && $job->queueItems()->where('resource_id', $bizId)->where('content_field', 'rating')->exists()) {
+                    } elseif ($existingQueueByField->has('rating')) {
                         // Batch job requested rating, but result omitted it -> accept as null
                         $fieldVal = null;
                         $hasField = true;
@@ -4426,8 +4932,8 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                     }
                 }
 
-                // Find or create AiContentQueue record
-                $queueItem = AiContentQueue::firstOrNew([
+                // Use preloaded queue item or instantiate new record
+                $queueItem = $existingQueueByField->get($field) ?? new AiContentQueue([
                     'batch_job_id'  => $job ? $job->id : null,
                     'resource_type' => 'business',
                     'resource_id'   => $bizId,
@@ -4439,9 +4945,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 $queueItem->result            = json_encode($normalizedData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
                 $queueItem->save();
 
-                // Apply directly to database record
+                // Apply directly to database record (defer translation sync until after all fields for this business complete)
                 try {
-                    $this->applyResultToRecord($queueItem, $normalizedData, false);
+                    $this->applyResultToRecord($queueItem, $normalizedData, false, false, $ensureDefaultLangForBiz);
+                    $ensureDefaultLangForBiz = false;
                     $appliedFieldsCount++;
                     $isSubstantive = ($field !== 'rating' || ($normalizedData['rating'] ?? null) !== null);
                     if ($isSubstantive) {
@@ -4547,10 +5054,26 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 $biz->update(['status' => 1]);
                 BusinessTranslation::where('business_id', $bizId)->update(['status' => 1]);
             }
+
+            // Sync English translation source hashes ONCE per affected business after all fields & glance updates
+            try {
+                \App\Services\BusinessTranslationService::syncBusinessEnglishSource($bizId);
+            } catch (\Throwable $e) {
+                Log::warning("Could not sync business English translation hashes for business {$bizId}: " . $e->getMessage());
+            }
         }
 
+            // Update batch job atomically inside the same transaction as business/queue writes
+            $completedCount = $job->queueItems()->where('status', 'completed')->count();
+            $job->update([
+                'status'          => 'completed',
+                'completed_items' => $completedCount > 0 ? $completedCount : $appliedFieldsCount,
+                'completed_at'    => now(),
+                'raw_response'    => $cleanJson,
+            ]);
+
             DB::commit();
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             DB::rollBack();
             Log::error("Failed to process batch result: " . $e->getMessage() . "\n" . $e->getTraceAsString());
             return [
@@ -4558,14 +5081,6 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 'error'   => 'Error applying batch data: ' . $e->getMessage(),
             ];
         }
-
-        $completedCount = $job->queueItems()->where('status', 'completed')->count();
-        $job->update([
-            'status'          => 'completed',
-            'completed_items' => $completedCount > 0 ? $completedCount : $appliedFieldsCount,
-            'completed_at'    => now(),
-            'raw_response'    => $cleanJson,
-        ]);
 
         return [
             'success'              => true,
@@ -4989,33 +5504,52 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         $matchedPros = $normalizeList($rawPros, 'pro');
         $matchedCons = $normalizeList($rawCons, 'con');
 
-        \App\Models\BusinessProCon::where('business_id', $businessId)->delete();
+        $incomingCompare = collect(array_merge($matchedPros, $matchedCons))->map(fn($item) => [
+            'category_pro_con_id' => (int)$item['category_pro_con_id'],
+            'type'                => (string)$item['type'],
+            'description'         => $item['description'],
+            'weight'              => (int)$item['weight'],
+        ])->values()->all();
 
-        foreach ($matchedPros as $pro) {
-            \App\Models\BusinessProCon::create([
-                'business_id'         => $businessId,
-                'category_pro_con_id' => $pro['category_pro_con_id'],
-                'type'                => 'pro',
-                'text'                => $pro['text'],
-                'description'         => $pro['description'],
-                'weight'              => $pro['weight'],
-            ]);
+        $existingCompare = \App\Models\BusinessProCon::where('business_id', $businessId)
+            ->orderBy('id')
+            ->get(['category_pro_con_id', 'type', 'description', 'weight'])
+            ->map(fn($row) => [
+                'category_pro_con_id' => (int)$row->category_pro_con_id,
+                'type'                => (string)$row->type,
+                'description'         => $row->description,
+                'weight'              => (int)$row->weight,
+            ])->values()->all();
+
+        if ($existingCompare !== $incomingCompare) {
+            \App\Models\BusinessProCon::where('business_id', $businessId)->delete();
+
+            foreach ($matchedPros as $pro) {
+                \App\Models\BusinessProCon::create([
+                    'business_id'         => $businessId,
+                    'category_pro_con_id' => $pro['category_pro_con_id'],
+                    'type'                => 'pro',
+                    'text'                => $pro['text'],
+                    'description'         => $pro['description'],
+                    'weight'              => $pro['weight'],
+                ]);
+            }
+
+            foreach ($matchedCons as $con) {
+                \App\Models\BusinessProCon::create([
+                    'business_id'         => $businessId,
+                    'category_pro_con_id' => $con['category_pro_con_id'],
+                    'type'                => 'con',
+                    'text'                => $con['text'],
+                    'description'         => $con['description'],
+                    'weight'              => $con['weight'],
+                ]);
+            }
+
+            $business->pro_cons_intro = collect($matchedPros)->pluck('text')->implode("\n");
+            $business->pro_cons_summary = collect($matchedCons)->pluck('text')->implode("\n");
+            $business->save();
         }
-
-        foreach ($matchedCons as $con) {
-            \App\Models\BusinessProCon::create([
-                'business_id'         => $businessId,
-                'category_pro_con_id' => $con['category_pro_con_id'],
-                'type'                => 'con',
-                'text'                => $con['text'],
-                'description'         => $con['description'],
-                'weight'              => $con['weight'],
-            ]);
-        }
-
-        $business->pro_cons_intro = collect($matchedPros)->pluck('text')->implode("\n");
-        $business->pro_cons_summary = collect($matchedCons)->pluck('text')->implode("\n");
-        $business->save();
 
         return count($matchedPros) + count($matchedCons);
     }
