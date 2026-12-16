@@ -3342,8 +3342,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     <div class="main_feature_lg sticky-sidebar-nav-wrapper d-none d-lg-block">
                                         <div class="feture_box review-breakdown-box sticky-sidebar-nav-card" id="stickySidebarNav">
                                             <div class="sticky-nav-header text-center">
-                                                <div class="sticky-nav-logo mb-2 d-flex justify-content-center align-items-center" style="gap: 10px;">
-                                                    <div class="top-product-logo">
+                                                <div class="sticky-nav-logo mb-2 d-flex align-items-center" style="gap: 10px;">
+                                                    <div class="top-product-medium-logo">
                                                         <x-business-logo :business="$business" />
                                                     </div>
 

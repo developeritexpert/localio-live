@@ -71,7 +71,7 @@
 <div class="boxshadow_border p-4 bg-white rounded-3 border" style="border-radius: 14px !important; border: 1px solid #e2e8f0 !important; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
     <div class="review-header-box top_review_bx" style="display: flex; flex-wrap: inherit; justify-content: space-between; gap: 15px; padding-bottom: 15px; border-bottom: 1px solid #f0f0f0;">
         <div class="d-flex align-items-center gap-2">
-            <div class="top-product-logo">
+            <div class="top-product-medium-logo">
                 <x-business-logo :business="$business" :name="$bName" />
             </div>
             <div>

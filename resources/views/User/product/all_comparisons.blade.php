@@ -135,7 +135,7 @@
 </section>
 
 <!-- Top Content Section: Description 1 Left, Interactive Compare Box + Sidebars Right -->
-<section class="py-5 common_detail_sec" style="background-color: #ffffff;">
+<section class="py-5 common_detail_sec" style="background-color: #fdfdfd;">
     <div class="container">
         <div class="row g-4">
             <!-- Left Side: Title 1 & Description 1 AND Interactive Compare Tool -->
@@ -272,7 +272,7 @@
                                                 </div>
                                             </div>
                                             <div class="px-2 vs_circle text-muted flex-shrink-0" style="font-size: 16px; font-family: sans-serif;">{{ static_text('vs_keyword') ?: 'vs' }}</div>
-                                            <div class="d-flex align-items-center gap-2" style="min-width: 0; flex: 1; justify-content: flex-end;">
+                                            <div class="d-flex align-items-center gap-2" style="min-width: 0; flex: 1;">
                                                 <div class="top-product-medium-logo">
                                                     <x-business-logo :business="$popItem" :name="$popItemName" />
                                                 </div>
@@ -286,6 +286,11 @@
                                                     @endif
                                                 </div>
                                             </div>
+                                            <span class="comparison-box-arrow flex-shrink-0 d-inline-flex align-items-center justify-content-center ms-1" style="color: #1e3050;" aria-hidden="true">
+                                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                                    <polyline points="9 18 15 12 9 6"></polyline>
+                                                </svg>
+                                            </span>
                                         </div>
                                     </a>
                                 </div>
@@ -308,7 +313,7 @@
                     $reviewsPageUrl = route('ReviewShow', ['locale' => app()->getLocale(), 'slug' => $bSlug, 'reviews_slug' => $rSlug]);
                 @endphp
                 <div class="p-4 bg-white rounded-3 border" style="border-radius: 14px !important; border: 1px solid #e2e8f0 !important; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
-                    <div class="review-header-box top_review_bx" style="display: flex; justify-content: space-between; gap: 15px; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid #f0f0f0;">
+                    <div class="review-header-box top_review_bx cxcx" style="display: flex; justify-content: space-between; gap: 15px; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid #f0f0f0;">
                         <div class="d-flex align-items-center gap-2">
                             <div class="top-product-medium-logo">
                                 <x-business-logo :business="$business" :name="$bName" />
@@ -399,7 +404,7 @@
     $finalCompRecHeadline = !empty($resolvedCompRec['headline']) ? $resolvedCompRec['headline'] : 'Recently viewed comparisons';
     $finalCompRecSubtext = !empty($resolvedCompRec['subtext']) ? $resolvedCompRec['subtext'] : ('Comparisons of ' . $bName . ' recently viewed by users.');
 @endphp
-<section class="compare-section py-5" style="background-color: #ffffff !important; border-top: 1px solid #e2e8f0;">
+<section class="compare-section py-5" style="background-color: #fdfdfd !important; border-top: 1px solid #e2e8f0;">
     <div class="container">
         <div class="hd_text mb-4">
             <h2 style="margin-bottom: 6px;">
@@ -441,7 +446,7 @@
                                 </div>
                             </div>
                             <div class="px-2 vs_circle text-muted flex-shrink-0" style="font-size: 16px; font-family: sans-serif;">{{ static_text('vs_keyword') ?: 'vs' }}</div>
-                            <div class="d-flex align-items-center gap-2" style="min-width: 0; flex: 1; justify-content: flex-end;">
+                            <div class="d-flex align-items-center gap-2" style="min-width: 0; flex: 1;">
                                 <div class="top-product-medium-logo">
                                     <x-business-logo :business="$recentItem" :name="$recItemName" />
                                 </div>
@@ -455,6 +460,11 @@
                                     @endif
                                 </div>
                             </div>
+                            <span class="comparison-box-arrow flex-shrink-0 d-inline-flex align-items-center justify-content-center ms-1" style="color: #1e3050;" aria-hidden="true">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="9 18 15 12 9 6"></polyline>
+                                </svg>
+                            </span>
                         </div>
                     </a>
                 </div>
