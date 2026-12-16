@@ -887,9 +887,11 @@
                             );
                             $finalReviewsDiscHeadline = !empty($resolvedReviewsDisc['headline'])
                                 ? $resolvedReviewsDisc['headline']
-                                : ('Community discussions on ' . $bName . ' (' . number_format($totalDiscsCount) . ')');
-                            if (!str_contains($finalReviewsDiscHeadline, '(') && !str_contains($finalReviewsDiscHeadline, (string)$totalDiscsCount)) {
+                                : ('Community discussions on ' . $bName . ($totalDiscsCount > 0 ? ' (' . number_format($totalDiscsCount) . ')' : ''));
+                            if ($totalDiscsCount > 0 && !str_contains($finalReviewsDiscHeadline, '(') && !str_contains($finalReviewsDiscHeadline, (string)$totalDiscsCount)) {
                                 $finalReviewsDiscHeadline .= ' (' . number_format($totalDiscsCount) . ')';
+                            } elseif ($totalDiscsCount === 0) {
+                                $finalReviewsDiscHeadline = trim(preg_replace('/\s*\(\s*0\s*\)/', '', $finalReviewsDiscHeadline));
                             }
                             $finalReviewsDiscSubtext = !empty($resolvedReviewsDisc['subtext']) ? $resolvedReviewsDisc['subtext'] : null;
 

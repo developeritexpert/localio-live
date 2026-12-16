@@ -2719,7 +2719,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                         <div id="sectionDiscussions" class="mt-5 pt-4">
                             @php
-                                $totalDiscsCount = $business->discussions()->count();
+                                $totalDiscsCount = $business->discussions()->where('status', 'active')->count();
                                 $resolvedBizDiscussions = \App\Services\ContentTemplateService::resolveBusinessSection(
                                     $business,
                                     'profile_discussions',
@@ -2730,8 +2730,10 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 $finalBizDiscSubtext = null;
                                 if (!empty($resolvedBizDiscussions['headline'])) {
                                     $finalBizDiscHeadline = $resolvedBizDiscussions['headline'];
-                                    if (!str_contains($finalBizDiscHeadline, '(') && !str_contains($finalBizDiscHeadline, (string)$totalDiscsCount)) {
+                                    if ($totalDiscsCount > 0 && !str_contains($finalBizDiscHeadline, '(') && !str_contains($finalBizDiscHeadline, (string)$totalDiscsCount)) {
                                         $finalBizDiscHeadline .= ' (' . number_format($totalDiscsCount) . ')';
+                                    } elseif ($totalDiscsCount === 0) {
+                                        $finalBizDiscHeadline = trim(preg_replace('/\s*\(\s*0\s*\)/', '', $finalBizDiscHeadline));
                                     }
                                 }
                                 if (!empty($resolvedBizDiscussions['subtext'])) {

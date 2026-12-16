@@ -51,8 +51,10 @@
         );
         if (!empty($resolvedCatDisc['headline'])) {
             $discHeadline = $resolvedCatDisc['headline'];
-            if (!str_contains($discHeadline, '(') && !str_contains($discHeadline, (string)$totalDiscs)) {
+            if ($totalDiscs > 0 && !str_contains($discHeadline, '(') && !str_contains($discHeadline, (string)$totalDiscs)) {
                 $discHeadline .= ' (' . number_format($totalDiscs) . ')';
+            } elseif ($totalDiscs === 0) {
+                $discHeadline = trim(preg_replace('/\s*\(\s*0\s*\)/', '', $discHeadline));
             }
         }
         if (!empty($resolvedCatDisc['subtext'])) {
@@ -92,7 +94,10 @@
         }
     }
 
-    $finalHeadline = $headline ?? $discHeadline ?? ( 'Discussions (' . number_format($totalDiscs) . ')');
+    $finalHeadline = $headline ?? $discHeadline ?? ($totalDiscs > 0 ? ('Discussions (' . number_format($totalDiscs) . ')') : 'Discussions');
+    if ((int) $totalDiscs === 0) {
+        $finalHeadline = trim(preg_replace('/\s*\(\s*0\s*\)/', '', (string) $finalHeadline));
+    }
     $finalSubtext = $subtext ?? $discSubtext ?? null;
     $finalPromptPlaceholder = $promptPlaceholder ?? ($isTopRated ? 'Ask questions or share something with other Localio users…' : ('Ask a question or share something about ' . $bName . '...'));
     $finalEmptyHeadline = $emptyHeadline ?? ($isTopRated ? 'No discussions yet.' : ('No discussions about ' . $bName . '.'));
@@ -109,6 +114,33 @@
     @endif
 </div>
 
+@if($discList->isEmpty())
+    <div class="card p-4 p-md-5 text-center discussion-empty-card" style="border-radius: 16px; border: 1px solid #e2e8f0; background: #ffffff; box-shadow: 0 4px 14px rgba(0,0,0,0.03);">
+        <div style="width: 52px; height: 52px; margin: 0 auto 16px; border-radius: 50%; background: #eef4fc; color: #1e3a6d; display: flex; align-items: center; justify-content: center;">
+            <img src="{{ asset('front/img/discussions.svg') }}" alt="Discussions" style="width: 24px; height: 24px;">
+        </div>
+        <h3 class="m-0 mb-2" style="font-size: 18px; font-weight: 700; color: #002347; line-height: 1.35;">
+            {{ static_text('be_first_discussion_title') ?: 'Be the first to start a discussion!' }}
+        </h3>
+        <p class="mb-4" style="font-size: 14.5px; color: #64748b; line-height: 1.5;">
+            {{ static_text('be_first_discussion_subtitle') ?: 'Your questions and experiences could help other users.' }}
+        </p>
+        <div class="d-flex align-items-center gap-2 w-100">
+            <input type="text"
+                class="form-control discussion-prompt-input"
+                placeholder="{{ $finalPromptPlaceholder }}"
+                readonly
+                @if(auth()->check()) data-bs-toggle="modal" data-bs-target="#newDiscussionModal" @else onclick="openLoginModal()" @endif
+                style="background: #ffffff; cursor: pointer; border-color: #cbd5e1; border-radius: 8px; font-size: 13.5px; padding-left: 16px; height: 42px;">
+            <button type="button"
+                class="blue-btn btn btn-primary px-4 text-nowrap d-inline-flex align-items-center gap-2"
+                @if(auth()->check()) data-bs-toggle="modal" data-bs-target="#newDiscussionModal" @else onclick="openLoginModal()" @endif
+                style="border-radius: 8px; font-size: 13.5px; font-weight: 600; height: 42px; background: #1e4b8f; border-color: #1e4b8f;">
+                <i class="fas fa-pen" style="font-size: 12px;"></i> Post
+            </button>
+        </div>
+    </div>
+@else
 <!-- Inline Post Prompt Card -->
 <div class="boxshadow_border bg-white p-3 mb-3 discussion-composer-card" style="border-radius: 14px; border: 1px solid #eef2f6; box-shadow: 0 4px 14px rgba(0,0,0,0.03);">
     <div class="d-flex align-items-center gap-2">
@@ -167,11 +199,6 @@
         </div>
     </div>
 
-    @if($discList->isEmpty())
-        <div class="text-center py-4 text-muted">
-            <p class="m-0">{{ $finalEmptyHeadline ?? ($isTopRated ? 'No discussions yet.' : ('No discussions about ' . $bName . '.')) }}</p>
-        </div>
-    @else
         <div class="discussions-preview-list" id="previewDiscussionsList">
             @foreach($discList as $pDisc)
                 @if($loop->first)
@@ -542,8 +569,8 @@
                 });
             })();
         </script>
-    @endif
 </div>
+@endif
 
 <!-- Footer Link -->
 <div class="btm-bttn light" style="display: flex; justify-content: center; margin-top: 25px;">

@@ -825,7 +825,7 @@
 <section class="business-discussions-sec py-5" id="sectionDiscussions" style="background: #f7f9fb; border-top: 1px solid #e2e8f0;">
     <div class="container">
     @php
-        $totalDiscsCount = $business->discussions()->count();
+        $totalDiscsCount = $business->discussions()->where('status', 'active')->count();
         $resolvedBizDiscussions = \App\Services\ContentTemplateService::resolveBusinessSection(
             $business,
             'faq_page_discussions',
@@ -836,8 +836,10 @@
         $finalBizDiscSubtext = null;
         if (!empty($resolvedBizDiscussions['headline'])) {
             $finalBizDiscHeadline = $resolvedBizDiscussions['headline'];
-            if (!str_contains($finalBizDiscHeadline, '(') && !str_contains($finalBizDiscHeadline, (string)$totalDiscsCount)) {
+            if ($totalDiscsCount > 0 && !str_contains($finalBizDiscHeadline, '(') && !str_contains($finalBizDiscHeadline, (string)$totalDiscsCount)) {
                 $finalBizDiscHeadline .= ' (' . number_format($totalDiscsCount) . ')';
+            } elseif ($totalDiscsCount === 0) {
+                $finalBizDiscHeadline = trim(preg_replace('/\s*\(\s*0\s*\)/', '', $finalBizDiscHeadline));
             }
         }
         if (!empty($resolvedBizDiscussions['subtext'])) {
