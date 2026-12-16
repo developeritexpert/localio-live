@@ -129,6 +129,12 @@ class CommunityDiscussionEmptyStateTest extends TestCase
         $html0 = $resp0->getContent();
         $this->assertStringContainsString('discussion-empty-card', $html0);
         $this->assertStringContainsString('Be the first to start a discussion!', $html0);
+        $this->assertStringContainsString('what-to-discuss-card', $html0);
+        $this->assertStringContainsString('Ask a question', $html0);
+        $this->assertStringContainsString('Share your experience', $html0);
+        $this->assertStringContainsString('Share useful tips', $html0);
+        $this->assertStringContainsString('Ask for advice', $html0);
+        $this->assertStringNotContainsString('top_rated_img.png', $html0);
         $this->assertStringNotContainsString('(0)', strip_tags(preg_replace('/.*?<h1[^>]*>(.*?)<\/h1>.*/s', '$1', $html0)));
         $this->assertStringNotContainsString('discussion-composer-card', $html0);
 

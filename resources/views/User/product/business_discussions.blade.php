@@ -691,56 +691,8 @@
                     </form>
                 </div> 
 
-                <!-- Join the Conversation White Box -->
-                <div class="boxshadow_border bg-white p-4 mb-4"
-                     style="
-                        border-radius: 16px;
-                        border: 1px solid #eef2f6;
-                        text-align: left;
-                     ">
-                    <div class="d-flex align-items-center justify-content-between mb-2 gap-2" style="flex-wrap: wrap;">
-                        <p style="
-                            margin: 0;
-                            font-weight: 700;
-                            color:#002347;
-                            font-size: 17px;
-                        ">
-                            {{ static_text('join_conversation_title') ?: 'Join the conversation' }}
-                        </p>
-
-                        <img src="{{ asset('front/img/top_rated_img.png') }}"
-                             alt="Community Discussions"
-                             style="
-                                height: 32px;
-                                width: auto;
-                                object-fit: contain;
-                             ">
-                    </div>
-
-                    @php
-                        $joinDesc = static_text('join_conversation_desc') ?: 'Connect with other users to ask questions, share experiences, and exchange useful tips.';
-                        if (isset($bName) && !empty($bName)) {
-                            $joinDesc = str_replace(['[business]', '[name]'], $bName, $joinDesc);
-                        }
-                    @endphp
-                    <p style="margin-bottom: 14px; font-size: 13.5px; color: #64748b; line-height: 1.55;">
-                        {{ $joinDesc }}
-                    </p>
-
-                    <a class="learn_mre_btn"
-                       style="font-size: 13.5px; color: #002347; font-weight: 700; text-decoration: none; cursor:pointer; display: inline-flex; align-items: center; gap: 6px;"
-                       @if(auth()->check())
-                           data-bs-toggle="modal"
-                           data-bs-target="#newDiscussionModal"
-                       @else
-                           onclick="openLoginModal()"
-                       @endif>
-                        <i class="fas fa-plus" style="font-size: 12px;"></i>
-                        <span>
-                          {{ static_text('start_discussion_button') ?: 'Start a discussion' }}
-                        </span>
-                    </a>
-                </div>
+                <!-- What to Discuss White Box -->
+                <x-what-to-discuss-card />
 
                 
 
