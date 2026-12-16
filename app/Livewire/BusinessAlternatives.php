@@ -518,6 +518,9 @@ class BusinessAlternatives extends Component
                     ->whereHas('translations', fn($q) => $q->where('language_id', $this->lang_id))
                     ->whereIn('status', ['published', 'active'])
             ])
+            ->withCount(['reviews as approved_reviews_count' => function ($q) {
+                $q->whereIn('status', ['published', 'active']);
+            }])
             ->withAvg(['reviews as avg_rating' => function ($q) {
                 $q->whereIn('status', ['published', 'active']);
             }], 'rating');
@@ -532,26 +535,7 @@ class BusinessAlternatives extends Component
         }
 
         if (!empty($this->selectedRatings)) {
-            $minRating = min($this->selectedRatings);
-            $query->where(function ($q) use ($minRating) {
-                $q->where(function ($subQ) use ($minRating) {
-                    $subQ->whereHas('reviews', function ($rq) {
-                        $rq->whereIn('status', ['published', 'active']);
-                    }, '>=', 10)
-                    ->whereHas('reviews', function ($rq) use ($minRating) {
-                        $rq->select('business_id')
-                            ->whereIn('status', ['published', 'active'])
-                            ->groupBy('business_id')
-                            ->havingRaw('AVG(rating) >= ?', [$minRating]);
-                    });
-                })->orWhere(function ($adminQ) use ($minRating) {
-                    $adminQ->whereDoesntHave('reviews', function ($rq) {
-                        $rq->whereIn('status', ['published', 'active']);
-                    }, '>=', 10)
-                    ->whereNotNull('admin_rating')
-                    ->where('admin_rating', '>=', $minRating);
-                });
-            });
+            Business::applyDisplayRatingFilter($query, (float) min($this->selectedRatings));
         }
 
         $groupedOptions = [];
@@ -614,9 +598,23 @@ class BusinessAlternatives extends Component
             return $min >= $this->minPrice && $min <= $this->maxPrice;
         });
 
-        $filtered = $filtered->sortByDesc(function ($business) {
-            $avg = $business->display_rating ?? 0.0;
-            return ($business->is_affiliate ? 100 : 0) + $avg;
+        $filtered = $filtered->sort(function ($a, $b) {
+            $affA = (int) ($a->is_affiliate ?? 0);
+            $affB = (int) ($b->is_affiliate ?? 0);
+            if ($affA !== $affB) {
+                return $affB <=> $affA;
+            }
+            $rateA = $a->resolveSortRating();
+            $rateB = $b->resolveSortRating();
+            if ($rateA !== $rateB) {
+                return $rateB <=> $rateA;
+            }
+            $cntA = (int) $a->approved_reviews_count;
+            $cntB = (int) $b->approved_reviews_count;
+            if ($cntA !== $cntB) {
+                return $cntB <=> $cntA;
+            }
+            return (int) $a->id <=> (int) $b->id;
         })->values();
 
         $totalCount = $filtered->count();

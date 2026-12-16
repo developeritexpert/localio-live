@@ -298,7 +298,7 @@ class CategoryPage extends Component
                 $targetCategoryIds = $allCategoryIds;
             }
             $targetCategoryIds = array_unique(array_merge($targetCategoryIds, [$this->category->id]));
-            $businesses = Business::select('id')
+            $businesses = Business::select('id', 'admin_rating')
                 ->where(function ($q) use ($targetCategoryIds) {
                     $q->whereIn('category_id', $targetCategoryIds)
                       ->orWhereHas('subCategories', function ($subQ) use ($targetCategoryIds) {
@@ -308,7 +308,7 @@ class CategoryPage extends Component
         } else {
             $subcatId = $this->category->id;
             $parentId = $this->category->parent_id;
-            $businesses = Business::select('id')
+            $businesses = Business::select('id', 'admin_rating')
                 ->where(function ($q) use ($subcatId, $parentId) {
                     $q->where('category_id', $subcatId);
                     if ($parentId) {
@@ -321,7 +321,10 @@ class CategoryPage extends Component
         }
 
         $businesses = $businesses->frontendVisible($this->lang_id)
-            ->withAvg(['reviews' => function ($query) {
+            ->withCount(['reviews as approved_reviews_count' => function ($query) {
+                $query->whereIn('status', ['published', 'active']);
+            }])
+            ->withAvg(['reviews as avg_rating' => function ($query) {
                 $query->whereIn('status', ['published', 'active']);
             }], 'rating')
             ->where(function ($query) {
@@ -331,8 +334,11 @@ class CategoryPage extends Component
                     $tq->where('lang_id', $this->lang_id);
                 });
             })
-            ->whereHas('countries', function ($query) {
-                $query->where('country_id', $this->country_id);
+            ->where(function ($query) {
+                $query->where('active_all_countries', 1)
+                    ->orWhereHas('countries', function ($cq) {
+                        $cq->where('country_id', $this->country_id);
+                    });
             })
             ->get();
 
@@ -345,7 +351,10 @@ class CategoryPage extends Component
         ];
 
         foreach ($businesses as $business) {
-            $avg = $business->reviews_avg_rating;
+            $avg = $business->display_rating;
+            if ($avg === null) {
+                continue;
+            }
 
             foreach ([5, 4, 3, 2, 1] as $threshold) {
                 if ($avg >= $threshold) {
@@ -536,6 +545,12 @@ class CategoryPage extends Component
                     ->whereHas('translations', fn($q) => $q->where('language_id', $this->lang_id))
                     ->whereIn('status', ['published', 'active'])
             ])
+            ->withCount(['reviews as approved_reviews_count' => function ($q) {
+                $q->whereIn('status', ['published', 'active']);
+            }])
+            ->withAvg(['reviews as avg_rating' => function ($q) {
+                $q->whereIn('status', ['published', 'active']);
+            }], 'rating')
             ->where(function ($query) {
                 $query->where(function ($q) {
                     $q->whereHas('languages', function ($lq) {
@@ -564,14 +579,9 @@ class CategoryPage extends Component
             });
         }
 
-        // Apply rating filter if selected
+        // Apply rating filter using the 10-review / admin_rating display rule
         if (!empty($this->selectedRatings)) {
-            $query->whereHas('reviews', function ($q) {
-                $q->select('business_id')
-                    ->whereIn('status', ['published', 'active'])
-                    ->groupBy('business_id')
-                    ->havingRaw('AVG(rating) >= ?', [min($this->selectedRatings)]);
-            });
+            Business::applyDisplayRatingFilter($query, (float) min($this->selectedRatings));
         }
 
         // Apply criteria rating filter if selected
@@ -672,14 +682,16 @@ class CategoryPage extends Component
 
         $getMetrics = function ($business) use ($getStartingPrice) {
             $activeReviews = $business->reviews ? $business->reviews->whereIn('status', ['published', 'active']) : collect();
-            $reviewCount = $activeReviews->count();
-            $avgRating = $reviewCount > 0 ? (float)$activeReviews->avg('rating') : 0.0;
+            $reviewCount = (int) $business->approved_reviews_count;
+            $avgRating = $business->resolveSortRating();
+            $loadedCount = $activeReviews->count();
             $recCount = $activeReviews->where('recommend', 1)->count();
-            $recRate = $reviewCount > 0 ? (float)(($recCount / $reviewCount) * 100) : 0.0;
+            $recRate = $loadedCount > 0 ? (float)(($recCount / $loadedCount) * 100) : 0.0;
             $name = mb_strtolower(trim($business->translations->first()?->name ?? $business->name ?? ''));
             $price = $getStartingPrice($business);
 
             return [
+                'id' => (int) $business->id,
                 'is_affiliate' => (int)($business->is_affiliate ?? 0),
                 'name' => $name,
                 'avg_rating' => $avgRating,
@@ -703,7 +715,10 @@ class CategoryPage extends Component
                     if ($mA['review_count'] !== $mB['review_count']) {
                         return $mB['review_count'] <=> $mA['review_count'];
                     }
-                    return $mB['avg_rating'] <=> $mA['avg_rating'];
+                    if ($mA['avg_rating'] !== $mB['avg_rating']) {
+                        return $mB['avg_rating'] <=> $mA['avg_rating'];
+                    }
+                    return $mA['id'] <=> $mB['id'];
 
                 case 'most_recommended':
                     if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
@@ -712,7 +727,10 @@ class CategoryPage extends Component
                     if ($mA['rec_rate'] !== $mB['rec_rate']) {
                         return $mB['rec_rate'] <=> $mA['rec_rate'];
                     }
-                    return $mB['avg_rating'] <=> $mA['avg_rating'];
+                    if ($mA['avg_rating'] !== $mB['avg_rating']) {
+                        return $mB['avg_rating'] <=> $mA['avg_rating'];
+                    }
+                    return $mA['id'] <=> $mB['id'];
 
                 case 'price_low_high':
                     if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
@@ -723,7 +741,10 @@ class CategoryPage extends Component
                     if ($pA !== $pB) {
                         return $pA <=> $pB;
                     }
-                    return $mB['avg_rating'] <=> $mA['avg_rating'];
+                    if ($mA['avg_rating'] !== $mB['avg_rating']) {
+                        return $mB['avg_rating'] <=> $mA['avg_rating'];
+                    }
+                    return $mA['id'] <=> $mB['id'];
 
                 case 'price_high_low':
                     if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
@@ -734,7 +755,10 @@ class CategoryPage extends Component
                     if ($pA !== $pB) {
                         return $pB <=> $pA;
                     }
-                    return $mB['avg_rating'] <=> $mA['avg_rating'];
+                    if ($mA['avg_rating'] !== $mB['avg_rating']) {
+                        return $mB['avg_rating'] <=> $mA['avg_rating'];
+                    }
+                    return $mA['id'] <=> $mB['id'];
 
                 case 'name_a_z':
                     return strcmp($mA['name'], $mB['name']);
@@ -750,7 +774,10 @@ class CategoryPage extends Component
                     if ($mA['avg_rating'] !== $mB['avg_rating']) {
                         return $mB['avg_rating'] <=> $mA['avg_rating'];
                     }
-                    return $mB['review_count'] <=> $mA['review_count'];
+                    if ($mA['review_count'] !== $mB['review_count']) {
+                        return $mB['review_count'] <=> $mA['review_count'];
+                    }
+                    return $mA['id'] <=> $mB['id'];
             }
         })->values();
 

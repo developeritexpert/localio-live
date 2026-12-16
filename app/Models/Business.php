@@ -314,6 +314,12 @@ class Business extends Model
     {
         $approvedCount = $this->approved_reviews_count;
         if ($approvedCount >= 10) {
+            if (array_key_exists('avg_rating', $this->attributes) && $this->attributes['avg_rating'] !== null) {
+                return round((float) $this->attributes['avg_rating'], 1);
+            }
+            if (array_key_exists('average_rating', $this->attributes) && $this->attributes['average_rating'] !== null) {
+                return round((float) $this->attributes['average_rating'], 1);
+            }
             $avg = $this->relationLoaded('reviews')
                 ? $this->reviews->whereIn('status', ['published', 'active'])->avg('rating')
                 : $this->reviews()->whereIn('status', ['published', 'active'])->avg('rating');
@@ -323,6 +329,41 @@ class Business extends Model
             return round((float)$this->admin_rating, 1);
         }
         return null;
+    }
+
+    /**
+     * Numeric rating metric used for sorting so unrated businesses always rank after rated ones.
+     */
+    public function resolveSortRating(): float
+    {
+        $rating = $this->display_rating;
+        return ($rating !== null && $rating > 0) ? (float) $rating : -1.0;
+    }
+
+    /**
+     * Apply the minimum rating filter using the 10-review / admin_rating display rule.
+     */
+    public static function applyDisplayRatingFilter($query, float $minRating)
+    {
+        return $query->where(function ($q) use ($minRating) {
+            $q->where(function ($subQ) use ($minRating) {
+                $subQ->whereHas('reviews', function ($rq) {
+                    $rq->whereIn('status', ['published', 'active']);
+                }, '>=', 10)
+                ->whereHas('reviews', function ($rq) use ($minRating) {
+                    $rq->select('business_id')
+                        ->whereIn('status', ['published', 'active'])
+                        ->groupBy('business_id')
+                        ->havingRaw('AVG(rating) >= ?', [$minRating]);
+                });
+            })->orWhere(function ($adminQ) use ($minRating) {
+                $adminQ->has('reviews', '<', 10, 'and', function ($rq) {
+                    $rq->whereIn('status', ['published', 'active']);
+                })
+                ->whereNotNull('admin_rating')
+                ->where('admin_rating', '>=', $minRating);
+            });
+        });
     }
 
     /**

@@ -328,9 +328,9 @@ class ExclusiveBusinesses extends Component
         $businesses = $this->getProductsProperty()->getCollection(); // get raw Collection from paginator
 
         foreach ($businesses as $business) {
-            $avgRating = $business->reviews->avg('rating');
+            $avgRating = $business->display_rating;
 
-            if ($avgRating) {
+            if ($avgRating !== null && $avgRating > 0) {
                 foreach ([5, 4, 3, 2, 1] as $rating) {
                     if ($avgRating >= $rating) {
                         $this->ratingCounts[$rating]++;
@@ -453,7 +453,13 @@ class ExclusiveBusinesses extends Component
                 'reviews' => fn($q) => $q->with('translations')
                     ->whereHas('translations', fn($q) => $q->where('language_id', $this->lang_id))
                     ->where('status', 'active')
-            ]);
+            ])
+            ->withCount(['reviews as approved_reviews_count' => function ($q) {
+                $q->whereIn('status', ['published', 'active']);
+            }])
+            ->withAvg(['reviews as avg_rating' => function ($q) {
+                $q->whereIn('status', ['published', 'active']);
+            }], 'rating');
 
         // Apply search filter if exists
         if (!empty($this->searchTerm)) {
@@ -468,14 +474,9 @@ class ExclusiveBusinesses extends Component
         }
 
 
-        // Apply rating filter if selected
+        // Apply rating filter using the 10-review / admin_rating display rule
         if (!empty($this->selectedRatings)) {
-            $query->whereHas('reviews', function ($q) {
-                $q->select('business_id')
-                    ->where('status', 'active')
-                    ->groupBy('business_id')
-                    ->havingRaw('AVG(rating) >= ?', [min($this->selectedRatings)]);
-            });
+            Business::applyDisplayRatingFilter($query, (float) min($this->selectedRatings));
         }
 
         // Group selected options by filter ID for more accurate filtering
@@ -580,8 +581,23 @@ class ExclusiveBusinesses extends Component
             return $bestPrice->discount_price >= $this->minPrice && $bestPrice->discount_price <= $this->maxPrice;
         });
 
-        $filtered = $filtered->sortByDesc(function ($business) {
-            return $business->avg_rating ?? 0;
+        $filtered = $filtered->sort(function ($a, $b) {
+            $affA = (int) ($a->is_affiliate ?? 0);
+            $affB = (int) ($b->is_affiliate ?? 0);
+            if ($affA !== $affB) {
+                return $affB <=> $affA;
+            }
+            $rateA = $a->resolveSortRating();
+            $rateB = $b->resolveSortRating();
+            if ($rateA !== $rateB) {
+                return $rateB <=> $rateA;
+            }
+            $cntA = (int) $a->approved_reviews_count;
+            $cntB = (int) $b->approved_reviews_count;
+            if ($cntA !== $cntB) {
+                return $cntB <=> $cntA;
+            }
+            return (int) $a->id <=> (int) $b->id;
         })->values();
 
         // Count results

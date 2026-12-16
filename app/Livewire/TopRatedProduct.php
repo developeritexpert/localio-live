@@ -408,12 +408,14 @@ class TopRatedProduct extends Component
                     ->whereHas('translations', fn($q) => $q->where('language_id', $this->lang_id))
                     ->whereIn('status', ['published', 'active'])
             ])
+            ->withCount(['reviews as approved_reviews_count' => function ($q) {
+                $q->whereIn('status', ['published', 'active']);
+            }])
             ->withAvg(['reviews as avg_rating' => function ($q) {
                 $q->whereIn('status', ['published', 'active']);
             }], 'rating')
             ->orderByDesc('is_affiliate')
-            ->orderByRaw('COALESCE(avg_rating, admin_rating, 0) DESC')
-            ->orderBy('id'); // Secondary sort for consistent pagination
+            ->orderBy('id'); // Secondary sort baseline before display_rating sort
 
         // Apply category filter if categorySlug is present
         if (!empty($this->categorySlug)) {
@@ -441,14 +443,9 @@ class TopRatedProduct extends Component
                     });
             });
         }
-        // Apply rating filter if selected
+        // Apply rating filter using the 10-review / admin_rating display rule
         if (!empty($this->selectedRatings)) {
-            $query->whereHas('reviews', function ($q) {
-                $q->select('business_id')
-                    ->whereIn('status', ['published', 'active'])
-                    ->groupBy('business_id')
-                    ->havingRaw('AVG(rating) >= ?', [min($this->selectedRatings)]);
-            });
+            Business::applyDisplayRatingFilter($query, (float) min($this->selectedRatings));
         }
 
         // Group selected options by filter ID for more accurate filtering
@@ -539,97 +536,113 @@ class TopRatedProduct extends Component
 
         $sortBy = $this->sortBy ?? 'highest_rated';
 
-        // When a non-default sort is active, precompute sort metrics and re-sort in PHP
-        if ($sortBy !== 'highest_rated') {
-            foreach ($filtered as $business) {
-                $activeReviews = $business->reviews;
-                $reviewCount = $activeReviews ? $activeReviews->count() : 0;
-                $avgRating = $reviewCount > 0 ? (float)$activeReviews->avg('rating') : (float)($business->admin_rating ?? 0.0);
-                $recRate = 0.0;
-                if ($reviewCount > 0) {
-                    $recCount = $activeReviews->where('recommend', 1)->count();
-                    $recRate = (float)(($recCount / $reviewCount) * 100);
-                }
-                $name = mb_strtolower(trim($business->translations->first()?->name ?? $business->name ?? ''));
-                $price = $getStartingPrice($business);
-
-                $business->sort_metric = [
-                    'is_affiliate' => (int)($business->is_affiliate ?? 0),
-                    'name'         => $name,
-                    'avg_rating'   => $avgRating,
-                    'review_count' => $reviewCount,
-                    'rec_rate'     => $recRate,
-                    'price'        => $price,
-                ];
+        // Compute sort metrics using effective display_rating (10-review / admin_rating rule) for all sort modes
+        foreach ($filtered as $business) {
+            $activeReviews = $business->reviews ? $business->reviews->whereIn('status', ['published', 'active']) : collect();
+            $reviewCount = (int) $business->approved_reviews_count;
+            $avgRating = $business->resolveSortRating();
+            $loadedCount = $activeReviews->count();
+            $recRate = 0.0;
+            if ($loadedCount > 0) {
+                $recCount = $activeReviews->where('recommend', 1)->count();
+                $recRate = (float)(($recCount / $loadedCount) * 100);
             }
+            $name = mb_strtolower(trim($business->translations->first()?->name ?? $business->name ?? ''));
+            $price = $getStartingPrice($business);
 
-            $filtered = $filtered->sort(function ($a, $b) use ($sortBy) {
-                $mA = $a->sort_metric;
-                $mB = $b->sort_metric;
-
-                switch ($sortBy) {
-                    case 'most_reviewed':
-                        if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
-                            return $mB['is_affiliate'] <=> $mA['is_affiliate'];
-                        }
-                        if ($mA['review_count'] !== $mB['review_count']) {
-                            return $mB['review_count'] <=> $mA['review_count'];
-                        }
-                        return $mB['avg_rating'] <=> $mA['avg_rating'];
-
-                    case 'most_recommended':
-                        if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
-                            return $mB['is_affiliate'] <=> $mA['is_affiliate'];
-                        }
-                        if ($mA['rec_rate'] !== $mB['rec_rate']) {
-                            return $mB['rec_rate'] <=> $mA['rec_rate'];
-                        }
-                        return $mB['avg_rating'] <=> $mA['avg_rating'];
-
-                    case 'price_low_high':
-                        if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
-                            return $mB['is_affiliate'] <=> $mA['is_affiliate'];
-                        }
-                        $pA = is_null($mA['price']) ? PHP_INT_MAX : $mA['price'];
-                        $pB = is_null($mB['price']) ? PHP_INT_MAX : $mB['price'];
-                        if ($pA !== $pB) {
-                            return $pA <=> $pB;
-                        }
-                        return $mB['avg_rating'] <=> $mA['avg_rating'];
-
-                    case 'price_high_low':
-                        if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
-                            return $mB['is_affiliate'] <=> $mA['is_affiliate'];
-                        }
-                        $pA = is_null($mA['price']) ? -1 : $mA['price'];
-                        $pB = is_null($mB['price']) ? -1 : $mB['price'];
-                        if ($pA !== $pB) {
-                            return $pB <=> $pA;
-                        }
-                        return $mB['avg_rating'] <=> $mA['avg_rating'];
-
-                    case 'name_a_z':
-                        return strcmp($mA['name'], $mB['name']);
-
-                    case 'name_z_a':
-                        return strcmp($mB['name'], $mA['name']);
-
-                    default:
-                        if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
-                            return $mB['is_affiliate'] <=> $mA['is_affiliate'];
-                        }
-                        if ($mA['avg_rating'] !== $mB['avg_rating']) {
-                            return $mB['avg_rating'] <=> $mA['avg_rating'];
-                        }
-                        return $mB['review_count'] <=> $mA['review_count'];
-                }
-            })->values();
+            $business->sort_metric = [
+                'id'           => (int) $business->id,
+                'is_affiliate' => (int)($business->is_affiliate ?? 0),
+                'name'         => $name,
+                'avg_rating'   => $avgRating,
+                'review_count' => $reviewCount,
+                'rec_rate'     => $recRate,
+                'price'        => $price,
+            ];
         }
+
+        $filtered = $filtered->sort(function ($a, $b) use ($sortBy) {
+            $mA = $a->sort_metric;
+            $mB = $b->sort_metric;
+
+            switch ($sortBy) {
+                case 'most_reviewed':
+                    if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
+                        return $mB['is_affiliate'] <=> $mA['is_affiliate'];
+                    }
+                    if ($mA['review_count'] !== $mB['review_count']) {
+                        return $mB['review_count'] <=> $mA['review_count'];
+                    }
+                    if ($mA['avg_rating'] !== $mB['avg_rating']) {
+                        return $mB['avg_rating'] <=> $mA['avg_rating'];
+                    }
+                    return $mA['id'] <=> $mB['id'];
+
+                case 'most_recommended':
+                    if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
+                        return $mB['is_affiliate'] <=> $mA['is_affiliate'];
+                    }
+                    if ($mA['rec_rate'] !== $mB['rec_rate']) {
+                        return $mB['rec_rate'] <=> $mA['rec_rate'];
+                    }
+                    if ($mA['avg_rating'] !== $mB['avg_rating']) {
+                        return $mB['avg_rating'] <=> $mA['avg_rating'];
+                    }
+                    return $mA['id'] <=> $mB['id'];
+
+                case 'price_low_high':
+                    if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
+                        return $mB['is_affiliate'] <=> $mA['is_affiliate'];
+                    }
+                    $pA = is_null($mA['price']) ? PHP_INT_MAX : $mA['price'];
+                    $pB = is_null($mB['price']) ? PHP_INT_MAX : $mB['price'];
+                    if ($pA !== $pB) {
+                        return $pA <=> $pB;
+                    }
+                    if ($mA['avg_rating'] !== $mB['avg_rating']) {
+                        return $mB['avg_rating'] <=> $mA['avg_rating'];
+                    }
+                    return $mA['id'] <=> $mB['id'];
+
+                case 'price_high_low':
+                    if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
+                        return $mB['is_affiliate'] <=> $mA['is_affiliate'];
+                    }
+                    $pA = is_null($mA['price']) ? -1 : $mA['price'];
+                    $pB = is_null($mB['price']) ? -1 : $mB['price'];
+                    if ($pA !== $pB) {
+                        return $pB <=> $pA;
+                    }
+                    if ($mA['avg_rating'] !== $mB['avg_rating']) {
+                        return $mB['avg_rating'] <=> $mA['avg_rating'];
+                    }
+                    return $mA['id'] <=> $mB['id'];
+
+                case 'name_a_z':
+                    return strcmp($mA['name'], $mB['name']);
+
+                case 'name_z_a':
+                    return strcmp($mB['name'], $mA['name']);
+
+                case 'highest_rated':
+                default:
+                    if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
+                        return $mB['is_affiliate'] <=> $mA['is_affiliate'];
+                    }
+                    if ($mA['avg_rating'] !== $mB['avg_rating']) {
+                        return $mB['avg_rating'] <=> $mA['avg_rating'];
+                    }
+                    if ($mA['review_count'] !== $mB['review_count']) {
+                        return $mB['review_count'] <=> $mA['review_count'];
+                    }
+                    return $mA['id'] <=> $mB['id'];
+            }
+        })->values();
 
         // Update rating breakdown counts based on filtered results
         $this->ratingCounts = [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 => 0];
         foreach ($filtered as $bItem) {
-            $r = (float)($bItem->avg_rating ?? $bItem->admin_rating ?? 0);
+            $r = (float)($bItem->display_rating ?? 0);
             if ($r > 0) {
                 foreach ([5, 4, 3, 2, 1] as $star) {
                     if ($r >= $star) {
