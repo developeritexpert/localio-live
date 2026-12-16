@@ -34,6 +34,7 @@ class Business extends Model
         'admin_rating',
         'screenshot_categories',
         'screenshot_display_category',
+        'admin_business_url',
         'is_claimed',
         'website',
     ];

@@ -123,6 +123,7 @@ class BusinessEdit extends Component
     public $languages_supported = 1;
     public $support_options = '';
     public $permanent_url = '';
+    public $admin_business_url = '';
     public $status = 0;
     public $meta_title = '';
     public $meta_description = '';
@@ -1384,6 +1385,7 @@ class BusinessEdit extends Component
         $this->service_guide_html = $translation->service_guide_html ?? '';
         $this->comparison_fit_summary = $translation->comparison_fit_summary ?? '';
         $this->permanent_url = $business->permanent_url ?? '';
+        $this->admin_business_url = $business->admin_business_url ?? '';
         $this->slug = $translation->slug ?? '';
         $this->isSlugCustomized = !empty($this->slug) && !empty($this->name) && $this->slug !== Str::slug($this->name);
         $this->is_affiliate_partner = $business->is_affiliate ? 1 : 0;
@@ -2040,6 +2042,7 @@ class BusinessEdit extends Component
             'affiliate_partner' => 'nullable|string|max:191',
             'countryIsAffiliate' => 'boolean',
             'affiliate_link' => 'nullable|url|max:191',
+            'admin_business_url' => ['nullable', 'string', 'max:500', 'url', 'regex:/^https?:\/\//i'],
             'icon_file' => 'nullable|mimes:png,svg|max:2048',
             'image_file' => 'nullable|mimes:jpg,png,svg|max:2048',
             'active_all_countries' => 'required|boolean',
@@ -2118,6 +2121,15 @@ class BusinessEdit extends Component
     protected function validateForm()
     {
         return $this->validate($this->getValidationRules());
+    }
+
+    /**
+     * Trim optional internal admin business URL to null when empty.
+     */
+    protected function normalizeOptionalAdminBusinessUrl(): ?string
+    {
+        $url = trim((string) ($this->admin_business_url ?? ''));
+        return $url !== '' ? $url : null;
     }
 
     // Method to check if a field has an error and was touched
@@ -2199,6 +2211,7 @@ class BusinessEdit extends Component
             'created_by' => auth()->id(),
             'year_found' => $this->year_found,
             'permanent_url' => $this->permanent_url,
+            'admin_business_url' => $this->normalizeOptionalAdminBusinessUrl(),
             'status' => $finalStatus,
             'admin_rating' => ($this->admin_rating !== '' && $this->admin_rating !== null) ? $this->admin_rating : null,
             'pro_cons_intro' => $this->pro_cons_intro,
@@ -2322,6 +2335,7 @@ class BusinessEdit extends Component
             'languages_supported' => $this->languages_supported,
             'year_found' => $this->year_found,
             'permanent_url' => $this->permanent_url,
+            'admin_business_url' => $this->normalizeOptionalAdminBusinessUrl(),
             'status' => $finalStatus,
             'admin_rating' => ($this->admin_rating !== '' && $this->admin_rating !== null) ? $this->admin_rating : null,
             'pro_cons_intro' => $this->pro_cons_intro,
@@ -2763,6 +2777,7 @@ class BusinessEdit extends Component
             'languages_supported',
             'support_options',
             'permanent_url',
+            'admin_business_url',
             'meta_title',
             'meta_description',
             'selected_category',

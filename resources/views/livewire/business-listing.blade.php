@@ -58,10 +58,23 @@
                         @foreach ($businesses as $business)
                             <tr class="nk-tb-item">
                                 <td class="nk-tb-col">
+                                    @php
+                                        $businessName = $business->translations->first()?->name ?? 'N/A';
+                                        $internalBusinessUrl = trim((string) ($business->admin_business_url ?? ''));
+                                        $hasInternalBusinessUrl = $internalBusinessUrl !== '' && preg_match('#^https?://#i', $internalBusinessUrl);
+                                    @endphp
                                     <div class="user-card">
                                         <div class="user-info">
-                                            <span
-                                                class="tb-lead">{{ $business->translations->first()?->name ?? 'N/A' }}</span>
+                                            @if ($hasInternalBusinessUrl)
+                                                <a href="{{ $internalBusinessUrl }}"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    class="tb-lead text-decoration-underline"
+                                                    style="text-decoration: underline !important;"
+                                                    title="{{ $internalBusinessUrl }}">{{ $businessName }}</a>
+                                            @else
+                                                <span class="tb-lead">{{ $businessName }}</span>
+                                            @endif
                                         </div>
                                     </div>
                                 </td>

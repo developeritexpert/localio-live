@@ -250,7 +250,20 @@
                                         <div class="d-flex align-items-center gap-2">
                                             <span class="status-dot {{ $isLive ? 'bg-success' : 'bg-danger' }}" title="{{ $isLive ? 'Live' : 'Offline' }}"></span>
                                             <div>
-                                                <span class="fw-medium text-dark">{{ $name }}</span>
+                                                @php
+                                                    $internalAdminUrl = trim((string) ($business->admin_business_url ?? ''));
+                                                    $hasInternalAdminUrl = $internalAdminUrl !== '' && preg_match('#^https?://#i', $internalAdminUrl);
+                                                @endphp
+                                                @if($hasInternalAdminUrl)
+                                                    <a href="{{ $internalAdminUrl }}"
+                                                       target="_blank"
+                                                       rel="noopener noreferrer"
+                                                       class="fw-medium text-dark text-decoration-underline"
+                                                       style="text-decoration: underline !important;"
+                                                       title="{{ $internalAdminUrl }}">{{ $name }}</a>
+                                                @else
+                                                    <span class="fw-medium text-dark">{{ $name }}</span>
+                                                @endif
                                                 @if(!empty($business->permanent_url))
                                                     <div>
                                                         <a href="{{ $business->permanent_url }}" target="_blank" rel="noopener noreferrer" class="text-soft small text-truncate d-inline-block" style="max-width: 220px; font-size: 11px;" title="{{ $business->permanent_url }}">
@@ -683,7 +696,7 @@ function insertSampleJson() {
 
                     <div class="alert alert-light border mt-3 py-2 px-3 small text-muted">
                         <div class="d-flex justify-content-between align-items-center mb-1">
-                            <span><em class="icon ni ni-info-fill text-info me-1"></em> <strong>Required keys:</strong> <code>name</code> (or <code>business_name</code>) and <code>url</code> (or <code>business_url</code>).</span>
+                            <span><em class="icon ni ni-info-fill text-info me-1"></em> <strong>Required keys:</strong> <code>name</code> (or <code>business_name</code>) and <code>url</code> (or <code>business_url</code>). Optional: <code>admin_business_url</code> (internal only, won’t be published).</span>
                             <a href="{{ route('content-gen.download-categories') }}" class="btn btn-xs btn-outline-primary" target="_blank" title="Download all Category & Subcategory IDs as JSON">
                                 <em class="icon ni ni-download me-1"></em> Categories & IDs JSON
                             </a>

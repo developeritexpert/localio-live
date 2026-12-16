@@ -468,14 +468,16 @@ class ContentGenerationController extends Controller
 
                 // Flexible name and URL resolution (safely coerce scalars so invalid types never abort import)
                 $rawName = $item['business'] ?? $item['name'] ?? $item['business_name'] ?? $item['Business name'] ?? $item['businessName'] ?? $item['title'] ?? $item['company'] ?? $item['company_name'] ?? '';
-                $rawUrl  = $item['url'] ?? $item['business_url'] ?? $item['Business URL'] ?? $item['businessUrl'] ?? $item['website'] ?? $item['website_url'] ?? $item['domain'] ?? $item['link'] ?? '';
+                $rawUrl      = $item['url'] ?? $item['business_url'] ?? $item['Business URL'] ?? $item['businessUrl'] ?? $item['website'] ?? $item['website_url'] ?? $item['domain'] ?? $item['link'] ?? '';
+                $rawAdminUrl = $item['admin_business_url'] ?? ($item['internal_business_url'] ?? ($item['internal_url'] ?? ($item['admin_url'] ?? null)));
 
                 $name = (is_string($rawName) || is_numeric($rawName)) ? trim((string)$rawName) : '';
                 if (mb_strlen($name) > 191) {
                     $name = mb_substr($name, 0, 191);
                 }
                 // Invalid/malformed URLs become null rather than rejecting the business (can be fixed later by business batch)
-                $url = $this->sanitizeBusinessUrl($rawUrl);
+                $url         = $this->sanitizeBusinessUrl($rawUrl);
+                $adminBizUrl = $this->sanitizeBusinessUrl($rawAdminUrl, 500);
 
                 // Resolve primary category or primary subcategory from JSON item (invalid IDs resolve to null without rejecting)
                 $assignedCategory = null;
@@ -553,6 +555,9 @@ class ContentGenerationController extends Controller
                     if (!empty($url) && !$this->isUrlOwnedByOtherBusiness($url, $business->id)) {
                         $business->permanent_url = $url;
                     }
+                    if (!empty($adminBizUrl)) {
+                        $business->admin_business_url = $adminBizUrl;
+                    }
                     // Update category/subcategory if valid category provided in JSON
                     if ($assignedCategory) {
                         $business->category_id = $assignedCategory;
@@ -586,6 +591,7 @@ class ContentGenerationController extends Controller
 
                     $business = Business::create([
                         'permanent_url'        => $url ?: null,
+                        'admin_business_url'   => $adminBizUrl ?: null,
                         'affiliate_link'       => $affLinkInitial ?: null,
                         'status'               => 0, // Inactive / Draft until content is added
                         'created_by'           => auth()->id() ?? 1,
@@ -657,7 +663,7 @@ class ContentGenerationController extends Controller
      * Returns null for missing, placeholder, malformed, or unrecoverable URLs
      * so invalid URLs never reject an import or trigger DB length errors.
      */
-    private function sanitizeBusinessUrl(mixed $rawUrl): ?string
+    private function sanitizeBusinessUrl(mixed $rawUrl, int $maxLength = 191): ?string
     {
         if (!is_string($rawUrl)) {
             return null;
@@ -710,16 +716,16 @@ class ContentGenerationController extends Controller
             return null;
         }
 
-        // Enforce businesses.permanent_url VARCHAR(191) column limit
-        if (strlen($url) > 191) {
+        // Enforce column limit (191 for permanent_url, 500 for admin_business_url)
+        if (strlen($url) > $maxLength) {
             $scheme = strtolower($parts['scheme'] ?? 'https');
             $port   = !empty($parts['port']) ? ':' . $parts['port'] : '';
             $path   = $parts['path'] ?? '';
             $trimmed = $scheme . '://' . $parts['host'] . $port . $path;
-            if (strlen($trimmed) > 191) {
+            if (strlen($trimmed) > $maxLength) {
                 $trimmed = $scheme . '://' . $parts['host'] . $port;
             }
-            if (strlen($trimmed) > 191) {
+            if (strlen($trimmed) > $maxLength) {
                 return null;
             }
             $url = $trimmed;
@@ -4676,8 +4682,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             $rawBizId = $bData['business_id'] ?? ($bData['id'] ?? null);
             $rawName  = $bData['business_name'] ?? ($bData['name'] ?? '');
             $bizName  = (is_string($rawName) || is_numeric($rawName)) ? trim((string)$rawName) : '';
-            $rawUrl   = $bData['business_url'] ?? ($bData['url'] ?? ($bData['permanent_url'] ?? ($bData['website'] ?? ($bData['website_url'] ?? ''))));
-            $bizUrl   = $this->sanitizeBusinessUrl($rawUrl);
+            $rawUrl      = $bData['business_url'] ?? ($bData['url'] ?? ($bData['permanent_url'] ?? ($bData['website'] ?? ($bData['website_url'] ?? ''))));
+            $bizUrl      = $this->sanitizeBusinessUrl($rawUrl);
+            $rawAdminUrl = $bData['admin_business_url'] ?? ($bData['internal_business_url'] ?? ($bData['internal_url'] ?? ($bData['admin_url'] ?? null)));
+            $adminBizUrl = $this->sanitizeBusinessUrl($rawAdminUrl, 500);
 
             $biz = null;
 
@@ -4756,6 +4764,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                     $isAffInitial = (!empty($affLinkInitial) || !empty($bData['is_affiliate'])) ? 1 : 0;
                     $biz = Business::create([
                         'permanent_url'        => $bizUrl ?: null,
+                        'admin_business_url'   => $adminBizUrl ?: null,
                         'affiliate_link'       => $affLinkInitial ?: null,
                         'status'               => 0,
                         'created_by'           => auth()->id() ?? 1,
@@ -4785,6 +4794,12 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             // Automatically fix/update permanent_url on existing businesses when batch provides a valid URL
             if (!empty($bizUrl)) {
                 $this->updateBusinessUrlFromBatch($biz, $bizUrl);
+            }
+
+            // Optionally update internal-only admin Business URL if provided in batch JSON
+            if (!empty($adminBizUrl) && $biz->admin_business_url !== $adminBizUrl) {
+                $biz->admin_business_url = $adminBizUrl;
+                $biz->save();
             }
 
             // Order fields so 'categories' is processed first to set category_id before pros_cons & features!
@@ -5105,6 +5120,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                     "business_id"         => 101,
                     "business_name"       => "HostGator",
                     "business_url"        => "https://www.hostgator.com",
+                    "admin_business_url"  => "https://www.hostgator.com",
                     "short_description"   => "Leading web hosting provider offering shared, VPS, and dedicated servers with unmetered bandwidth.",
                     "long_description"    => "HostGator is a global provider of web hosting and related services. Founded in a Florida dorm room, it has grown into a world-leading provider of Shared, Reseller, VPS, and Dedicated web hosting.",
                     "usps"                => [

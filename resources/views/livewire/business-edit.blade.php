@@ -1721,6 +1721,42 @@
 
             </div>
 
+            <!-- Business URL (Internal Only) -->
+            <div class="card card-bordered mb-4">
+                <div class="card-inner">
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <div>
+                            <h5 class="title">
+                                Business URL
+                            </h5>
+                            <p class="text-soft small mb-0">
+                                This URL is optional and won’t be published.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label" for="adminBusinessUrl">
+                            Business URL
+                        </label>
+                        <div class="form-control-wrap">
+                            <input
+                                type="url"
+                                id="adminBusinessUrl"
+                                class="form-control @error('admin_business_url') is-invalid @enderror"
+                                wire:model="admin_business_url"
+                                placeholder="https://example.com">
+                        </div>
+                        @error('admin_business_url')
+                            <div class="text-danger small mt-1">{{ $message }}</div>
+                        @enderror
+                        <div class="form-note">
+                            This URL is optional and won’t be published.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
         </div>
 </div>
 
