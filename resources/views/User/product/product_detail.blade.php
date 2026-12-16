@@ -1317,29 +1317,51 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                             @push('styles')
                             <style>
+                                .feature-tabs-scroll-shell {
+                                    position: relative;
+                                    margin-bottom: 20px;
+                                }
                                 #featureTabList {
                                     display: flex !important;
+                                    flex-wrap: nowrap !important;
                                     align-items: center !important;
                                     gap: 24px !important;
+                                    width: 100%;
+                                    overflow-x: auto !important;
+                                    overflow-y: hidden !important;
+                                    scroll-behavior: smooth;
+                                    scrollbar-width: none !important;
+                                    -ms-overflow-style: none !important;
                                     border-bottom: 1px solid #e2e8f0 !important;
                                     padding-bottom: 0 !important;
-                                    margin-bottom: 20px !important;
+                                    margin-bottom: 0 !important;
+                                }
+                                #featureTabList::-webkit-scrollbar {
+                                    display: none !important;
+                                }
+                                #featureTabList.has-scroll-right {
+                                    padding-right: 40px !important;
+                                }
+                                #featureTabList.has-scroll-left {
+                                    padding-left: 40px !important;
                                 }
                                 #featureTabList .nav-item {
                                     margin: 0 !important;
                                     padding: 0 !important;
+                                    flex-shrink: 0 !important;
                                 }
                                 #featureTabList .feature-tab-link {
                                     font-size: 14px !important;
                                     font-weight: 500 !important;
                                     padding: 10px 0 !important;
+                                    white-space: nowrap !important;
                                     border: none !important;
                                     border-radius: 0 !important;
                                     background: transparent !important;
                                     position: relative !important;
                                     color: #64748b !important;
                                     border-bottom: 2px solid transparent !important;
-                                    margin-bottom: -1px !important;
+                                    margin-bottom: 0 !important;
                                     cursor: pointer !important;
                                     text-decoration: none !important;
                                     box-shadow: none !important;
@@ -1362,25 +1384,117 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     box-shadow: none !important;
                                     outline: none !important;
                                 }
+                                .feature-tabs-scroll-btn {
+                                    position: absolute;
+                                    top: 0;
+                                    bottom: 1px;
+                                    z-index: 2;
+                                    border: none;
+                                    padding: 0;
+                                    width: 44px;
+                                    display: none;
+                                    align-items: center;
+                                    cursor: pointer;
+                                    color: #002347;
+                                    transition: color 0.15s ease;
+                                }
+                                .feature-tabs-scroll-btn.is-visible {
+                                    display: flex;
+                                }
+                                .feature-tabs-scroll-btn:hover {
+                                    color: #214787;
+                                }
+                                .feature-tabs-scroll-next {
+                                    right: 0;
+                                    justify-content: flex-end;
+                                    padding-right: 2px;
+                                    background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, #ffffff 55%);
+                                }
+                                .feature-tabs-scroll-prev {
+                                    left: 0;
+                                    justify-content: flex-start;
+                                    padding-left: 2px;
+                                    background: linear-gradient(270deg, rgba(255, 255, 255, 0) 0%, #ffffff 55%);
+                                }
                             </style>
                             @endpush
                             <div class="features-tabs-wrapper mt-3">
                                 @if(count($featuresByGroup) > 0)
-                                <ul class="nav feature-nav-tabs mb-3 d-flex flex-wrap" id="featureTabList" role="tablist">
-                                    <li class="nav-item" role="presentation">
-                                        <button class="feature-tab-link active" id="tab-feat-key" data-bs-toggle="tab" data-bs-target="#pane-feat-key" type="button" role="tab" aria-selected="true">
-                                            Key features
-                                        </button>
-                                    </li>
-                                    @foreach($featuresByGroup as $grpName => $grpItems)
-                                    @php $grpSlug = 'feat-grp-' . Str::slug($grpName); @endphp
-                                    <li class="nav-item" role="presentation">
-                                        <button class="feature-tab-link" id="tab-{{ $grpSlug }}" data-bs-toggle="tab" data-bs-target="#pane-{{ $grpSlug }}" type="button" role="tab" aria-selected="false">
-                                            {{ $grpName }}
-                                        </button>
-                                    </li>
-                                    @endforeach
-                                </ul>
+                                <div class="feature-tabs-scroll-shell" id="featureTabsScrollShell">
+                                    <button type="button" class="feature-tabs-scroll-btn feature-tabs-scroll-prev" id="featureTabsPrevBtn" aria-label="Scroll feature categories left">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <polyline points="15 18 9 12 15 6"></polyline>
+                                        </svg>
+                                    </button>
+                                    <ul class="nav feature-nav-tabs" id="featureTabList" role="tablist">
+                                        <li class="nav-item" role="presentation">
+                                            <button class="feature-tab-link active" id="tab-feat-key" data-bs-toggle="tab" data-bs-target="#pane-feat-key" type="button" role="tab" aria-selected="true">
+                                                Key features
+                                            </button>
+                                        </li>
+                                        @foreach($featuresByGroup as $grpName => $grpItems)
+                                        @php $grpSlug = 'feat-grp-' . Str::slug($grpName); @endphp
+                                        <li class="nav-item" role="presentation">
+                                            <button class="feature-tab-link" id="tab-{{ $grpSlug }}" data-bs-toggle="tab" data-bs-target="#pane-{{ $grpSlug }}" type="button" role="tab" aria-selected="false">
+                                                {{ $grpName }}
+                                            </button>
+                                        </li>
+                                        @endforeach
+                                    </ul>
+                                    <button type="button" class="feature-tabs-scroll-btn feature-tabs-scroll-next" id="featureTabsNextBtn" aria-label="Scroll feature categories right">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <polyline points="9 18 15 12 9 6"></polyline>
+                                        </svg>
+                                    </button>
+                                </div>
+                                @push('scripts')
+                                <script>
+                                    (function () {
+                                        function initFeatureTabsScroll() {
+                                            const list = document.getElementById('featureTabList');
+                                            const prevBtn = document.getElementById('featureTabsPrevBtn');
+                                            const nextBtn = document.getElementById('featureTabsNextBtn');
+                                            if (!list || !prevBtn || !nextBtn) return;
+
+                                            const updateButtons = () => {
+                                                const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
+                                                const hasOverflow = maxScroll > 2;
+                                                const showLeft = hasOverflow && list.scrollLeft > 2;
+                                                const showRight = hasOverflow && (list.scrollLeft < maxScroll - 2);
+
+                                                prevBtn.classList.toggle('is-visible', showLeft);
+                                                nextBtn.classList.toggle('is-visible', showRight);
+                                                list.classList.toggle('has-scroll-left', showLeft);
+                                                list.classList.toggle('has-scroll-right', showRight);
+                                            };
+
+                                            nextBtn.addEventListener('click', function () {
+                                                list.scrollBy({ left: Math.max(180, list.clientWidth * 0.6), behavior: 'smooth' });
+                                            });
+                                            prevBtn.addEventListener('click', function () {
+                                                list.scrollBy({ left: -Math.max(180, list.clientWidth * 0.6), behavior: 'smooth' });
+                                            });
+
+                                            list.addEventListener('scroll', updateButtons, { passive: true });
+                                            window.addEventListener('resize', updateButtons);
+                                            if (typeof ResizeObserver !== 'undefined') {
+                                                new ResizeObserver(updateButtons).observe(list);
+                                            }
+                                            if (document.fonts && document.fonts.ready) {
+                                                document.fonts.ready.then(updateButtons);
+                                            }
+                                            setTimeout(updateButtons, 150);
+                                            updateButtons();
+                                        }
+
+                                        if (document.readyState === 'loading') {
+                                            document.addEventListener('DOMContentLoaded', initFeatureTabsScroll);
+                                        } else {
+                                            initFeatureTabsScroll();
+                                        }
+                                    })();
+                                </script>
+                                @endpush
 
                                 <div class="tab-content" id="featureTabContent">
                                     {{-- Key Features Pane --}}

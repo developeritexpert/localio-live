@@ -78,20 +78,45 @@
     list-style: none;
 }
 
+.feature-tabs-scroll-shell {
+    position: relative;
+    margin-bottom: 20px;
+}
+
 .features-tabs-wrapper .feature-nav-tabs,
 #featureTabList {
     display: flex !important;
+    flex-wrap: nowrap !important;
     align-items: center !important;
     gap: 24px !important;
+    width: 100%;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scroll-behavior: smooth;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
     border-bottom: 1px solid #e2e8f0 !important;
     padding-bottom: 0 !important;
-    margin-bottom: 20px !important;
+    margin-bottom: 0 !important;
+}
+
+#featureTabList::-webkit-scrollbar {
+    display: none !important;
+}
+
+#featureTabList.has-scroll-right {
+    padding-right: 40px !important;
+}
+
+#featureTabList.has-scroll-left {
+    padding-left: 40px !important;
 }
 
 .features-tabs-wrapper .feature-nav-tabs .nav-item,
 #featureTabList .nav-item {
     margin: 0 !important;
     padding: 0 !important;
+    flex-shrink: 0 !important;
 }
 
 .features-tabs-wrapper .feature-nav-tabs .feature-tab-link,
@@ -99,19 +124,52 @@
     font-size: 14px !important;
     font-weight: 500 !important;
     padding: 10px 0 !important;
+    white-space: nowrap !important;
     border: none !important;
     border-radius: 0 !important;
     background: transparent !important;
     position: relative !important;
     color: #64748b !important;
     border-bottom: 2px solid transparent !important;
-    margin-bottom: -1px !important;
+    margin-bottom: 0 !important;
     cursor: pointer !important;
     text-decoration: none !important;
     box-shadow: none !important;
     outline: none !important;
     width: auto !important;
     transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.feature-tabs-scroll-btn {
+    position: absolute;
+    top: 0;
+    bottom: 1px;
+    z-index: 2;
+    border: none;
+    padding: 0;
+    width: 44px;
+    display: none;
+    align-items: center;
+    cursor: pointer;
+    color: #002347;
+}
+
+.feature-tabs-scroll-btn.is-visible {
+    display: flex;
+}
+
+.feature-tabs-scroll-next {
+    right: 0;
+    justify-content: flex-end;
+    padding-right: 2px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, #ffffff 55%);
+}
+
+.feature-tabs-scroll-prev {
+    left: 0;
+    justify-content: flex-start;
+    padding-left: 2px;
+    background: linear-gradient(270deg, rgba(255, 255, 255, 0) 0%, #ffffff 55%);
 }
 
 .features-tabs-wrapper .feature-nav-tabs .feature-tab-link:hover,
