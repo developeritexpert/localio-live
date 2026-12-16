@@ -434,4 +434,50 @@ public function imageMedia()
             'option_4' => $option4,
         ];
     }
+
+    /**
+     * Load active categories marked as important for the frontend header navigation.
+     */
+    public static function getHeaderImportantCategories(int $langId)
+    {
+        return static::where('status', 1)
+            ->whereHas('translation', function ($query) use ($langId) {
+                $query->where('lang_id', $langId)
+                    ->where('is_important', 1)
+                    ->where('status', 1)
+                    ->whereNotNull('slug')
+                    ->where('slug', '!=', '')
+                    ->whereNotNull('name')
+                    ->where('name', '!=', '');
+            })
+            ->with([
+                'translation' => function ($query) use ($langId) {
+                    $query->where('lang_id', $langId)
+                        ->where('is_important', 1)
+                        ->where('status', 1);
+                },
+                'targetCategory.translation' => function ($query) use ($langId) {
+                    $query->where('lang_id', $langId)
+                        ->where('status', 1);
+                },
+                'media',
+            ])
+            ->orderBy('id', 'asc')
+            ->get();
+    }
+
+    /**
+     * Clear the cached header/sidebar layout data so category updates reflect immediately.
+     */
+    public static function clearHeaderLayoutCache(?int $langId = null): void
+    {
+        if ($langId !== null) {
+            \Illuminate\Support\Facades\Cache::forget("layout_head_v1_{$langId}");
+            return;
+        }
+
+        foreach (Language::pluck('id') as $lid) {
+            \Illuminate\Support\Facades\Cache::forget("layout_head_v1_{$lid}");
+        }
+    }
 }

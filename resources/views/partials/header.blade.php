@@ -104,15 +104,7 @@
                         $lang_id = $lang_id ?? getCurrentLanguageID();
 
                         if (!isset($categories)) {
-                            $categories = Category::whereHas('translation', function ($query) use ($lang_id) {
-                                $query->where('lang_id', $lang_id)
-                                    ->where('is_important', 1);
-                            })
-                            ->with(['translation' => function ($query) use ($lang_id) {
-                                $query->where('lang_id', $lang_id);
-                            }])
-                            ->with('media')
-                            ->get();
+                            $categories = Category::getHeaderImportantCategories((int) $lang_id);
                         }
 
                         if (!isset($sidebarCategories)) {
@@ -155,14 +147,22 @@
                                             href="{{ route('top-rated-product', ['locale' => session('lang_code', 'en-us')]) }}">{{ $headerContent['top_rated'] ?? 'Top rated' }}</a>
                                     </li>
                                     @foreach($categories as $category)
+                                    @php
+                                        $effectiveCategory = ($category->target_category_id && $category->targetCategory) ? $category->targetCategory : $category;
+                                        $headerCategoryTrans = $effectiveCategory->translation ?? $category->translation;
+                                        $headerCategoryName = $category->translation->name ?? ($headerCategoryTrans->name ?? null);
+                                        $headerCategorySlug = $headerCategoryTrans->slug ?? null;
+                                    @endphp
+                                    @if($headerCategoryTrans && !empty($headerCategorySlug) && !empty($headerCategoryName))
                                     <li class="menu-item">
                                         <a href="{{ route('category.detail', [
                                                     'locale' => app()->getLocale(),
-                                                    'slug' => $category->translation->slug
+                                                    'slug' => $headerCategorySlug
                                                 ]) }}">
-                                            {{ $category->translation->name }}
+                                            {{ $headerCategoryName }}
                                         </a>
                                     </li>
+                                    @endif
                                     @endforeach
 
 
@@ -344,10 +344,13 @@
                             @if(isset($categories) && count($categories) > 0)
                                 @foreach($categories as $cat)
                                 @php
-                                    $catSlug = $cat->translation->slug ?? $cat->slug ?? '';
-                                    $catName = $cat->translation->name ?? $cat->name ?? '';
-                                    $isCatActive = request()->is('*' . $catSlug . '*') || (request()->segment(2) === $catSlug) || (request()->segment(3) === $catSlug);
+                                    $effectiveCat = ($cat->target_category_id && $cat->targetCategory) ? $cat->targetCategory : $cat;
+                                    $effectiveTrans = $effectiveCat->translation ?? $cat->translation;
+                                    $catSlug = $effectiveTrans->slug ?? $cat->slug ?? '';
+                                    $catName = $cat->translation->name ?? $effectiveTrans->name ?? $cat->name ?? '';
+                                    $isCatActive = !empty($catSlug) && (request()->is('*' . $catSlug . '*') || (request()->segment(2) === $catSlug) || (request()->segment(3) === $catSlug));
                                 @endphp
+                                @if(!empty($catSlug) && !empty($catName))
                                 <a href="{{ route('category.detail', [
                                             'locale' => app()->getLocale(),
                                             'slug' => $catSlug
@@ -355,6 +358,7 @@
                                    class="mobile-cat-nav-link {{ $isCatActive ? 'active' : '' }}">
                                     {{ $catName }}
                                 </a>
+                                @endif
                                 @endforeach
                             @endif
                         </div>
