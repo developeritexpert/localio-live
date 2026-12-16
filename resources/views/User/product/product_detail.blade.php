@@ -882,108 +882,114 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                         @php
                             $bTransGuide = $business->translations->where('lang_id', getCurrentLanguageID())->first() ?? $business->translations->first();
                             $serviceGuideHtml = $bTransGuide->service_guide_html ?? null;
+                            $serviceGuideItems = !empty($serviceGuideHtml)
+                                ? \App\Services\ContentTemplateService::parseServiceGuideItems($serviceGuideHtml)
+                                : [];
                         @endphp
-                        @if(!empty($serviceGuideHtml))
+                        @if(!empty($serviceGuideItems))
                         <div class="col-lg-12 mt-4 mb-4 service-guide-section">
                             @push('styles')
                             <style>
-                                .service-guide-box {
-                                    border: 1px solid #eef2f6;
-                                    border-radius: 12px;
-                                    background-color: #ffffff;
-                                    box-shadow: 0 2px 10px rgba(0, 35, 71, 0.04);
-                                    padding: 24px 28px;
-                                }
-                                .service-guide-box .service-guide-title {
+                                .service-guide-section .service-guide-title {
                                     color: #002347;
                                     font-weight: 700;
                                     font-size: 20px;
                                     line-height: 1.35;
-                                    margin-bottom: 20px;
+                                    margin-bottom: 6px;
                                     display: flex;
                                     align-items: center;
                                     gap: 10px;
                                 }
-                                .service-guide-box .service-guide-title .service-guide-compass-icon {
+                                .service-guide-section .service-guide-title .service-guide-compass-icon {
                                     width: 22px;
                                     height: 22px;
                                     flex-shrink: 0;
                                     color: var(--color-primary-blue, #214787);
                                 }
-                                .service-guide-content h3{
-                                    font-size:18px !important;
-                                    }
-                                @media (max-width: 576px) {
-                                    .service-guide-box .service-guide-title {
-                                        align-items: flex-start;
-                                    }
-                                    .service-guide-box .service-guide-title .service-guide-compass-icon {
-                                        margin-top: 3px;
-                                    }
-                                    .service-guide-content h3{
-                                    font-size:16px !important;
-                                    }
+                                .service-guide-grid {
+                                    display: grid;
+                                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                                    gap: 16px;
                                 }
-                                
-                                .service-guide-content h3 {
+                                .service-guide-card {
+                                    border: 1px solid #eef2f6;
+                                    border-radius: 12px;
+                                    background-color: #ffffff;
+                                    box-shadow: 0 2px 10px rgba(0, 35, 71, 0.04);
+                                    padding: 20px 22px;
+                                    height: 100%;
+                                }
+                                .service-guide-card h3 {
                                     color: #002347;
-                                    font-size: 15px;
+                                    font-size: 16.5px !important;
                                     font-weight: 700 !important;
                                     line-height: 1.4;
-                                    margin-top: 18px;
-                                    margin-bottom: 6px;
+                                    margin-top: 0;
+                                    margin-bottom: 8px;
                                 }
-                                .service-guide-content > *:first-child,
-                                .service-guide-content > h3:first-child {
-                                    margin-top: 0 !important;
-                                    border-top: none !important;
-                                    padding-top: 0 !important;
-                                }
-                                .service-guide-content h3:not(:first-child) {
-                                    border-top: 1px solid #f1f5f9;
-                                    padding-top: 18px;
-                                    margin-top: 18px;
-                                }
-                                .service-guide-content p {
+                                .service-guide-card p {
                                     color: #002347;
-                                    font-size: 16px;
+                                    font-size: 14.5px;
                                     line-height: 1.55;
                                     margin-bottom: 0;
                                 }
-                                .service-guide-content p + p {
+                                .service-guide-card p + p {
                                     margin-top: 8px;
                                 }
-                                
+                                @media (max-width: 767.98px) {
+                                    .service-guide-grid {
+                                        grid-template-columns: 1fr;
+                                        gap: 14px;
+                                    }
+                                    .service-guide-section .service-guide-title {
+                                        align-items: flex-start;
+                                    }
+                                    .service-guide-section .service-guide-title .service-guide-compass-icon {
+                                        margin-top: 3px;
+                                    }
+                                    .service-guide-card h3 {
+                                        font-size: 15.5px !important;
+                                    }
+                                }
                             </style>
                             @endpush
-                            <div class="service-guide-box">
-                                @php
-                                    $bizGuideFallback = 'Which ' . ($business->translations->first()->name ?? $business->name ?? '') . ' service fits your needs?';
-                                    $resolvedGuide = \App\Services\ContentTemplateService::resolveBusinessSection(
-                                        $business,
-                                        'profile_service_guide',
-                                        getCurrentLanguageID()
-                                    );
-                                    $finalGuideH2 = !empty($resolvedGuide['headline']) 
-                                        ? $resolvedGuide['headline'] 
-                                        : $bizGuideFallback;
-                                    $finalGuideSubtext = !empty($resolvedGuide['subtext']) ? $resolvedGuide['subtext'] : '';
-                                @endphp
-                                <h2 class="service-guide-title mb-2">
-                                    <svg class="service-guide-compass-icon" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#214787" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <circle cx="12" cy="12" r="10" stroke="#214787" stroke-width="2.2" fill="none"></circle>
-                                        <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" fill="#214787" stroke="#214787" stroke-width="1"></polygon>
-                                    </svg>
-                                    <span>{!! \App\Services\ContentTemplateService::cleanHeading($finalGuideH2) !!}</span>
-                                </h2>
-                                @if(!empty($finalGuideSubtext))
-                                <div class="service-guide-subtext mb-3" style="color: #475569; font-size: 14.5px; line-height: 1.6;">
-                                    {!! \App\Services\ContentTemplateService::formatDescriptionText($finalGuideSubtext) !!}
+                            @php
+                                $bizGuideFallback = 'Which ' . ($business->translations->first()->name ?? $business->name ?? '') . ' service fits your needs?';
+                                $resolvedGuide = \App\Services\ContentTemplateService::resolveBusinessSection(
+                                    $business,
+                                    'profile_service_guide',
+                                    getCurrentLanguageID()
+                                );
+                                $finalGuideH2 = !empty($resolvedGuide['headline'])
+                                    ? $resolvedGuide['headline']
+                                    : $bizGuideFallback;
+                                $finalGuideSubtext = !empty($resolvedGuide['subtext']) ? $resolvedGuide['subtext'] : '';
+                            @endphp
+                            <h2 class="service-guide-title mb-2">
+                                <svg class="service-guide-compass-icon" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#214787" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <circle cx="12" cy="12" r="10" stroke="#214787" stroke-width="2.2" fill="none"></circle>
+                                    <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" fill="#214787" stroke="#214787" stroke-width="1"></polygon>
+                                </svg>
+                                <span>{!! \App\Services\ContentTemplateService::cleanHeading($finalGuideH2) !!}</span>
+                            </h2>
+                            @if(!empty($finalGuideSubtext))
+                            <div class="service-guide-subtext mb-3" style="color: #475569; font-size: 14.5px; line-height: 1.6;">
+                                {!! \App\Services\ContentTemplateService::formatDescriptionText($finalGuideSubtext) !!}
+                            </div>
+                            @endif
+                            <div class="service-guide-grid">
+                                @foreach($serviceGuideItems as $guideItem)
+                                <div class="service-guide-card">
+                                    @if(!empty($guideItem['heading']))
+                                        <h3>{!! $guideItem['heading'] !!}</h3>
+                                    @endif
+                                    @if(!empty($guideItem['body']))
+                                        <div class="service-guide-card-body">
+                                            {!! $guideItem['body'] !!}
+                                        </div>
+                                    @endif
                                 </div>
-                                @endif
-                                <div class="service-guide-content">
-                                    {!! \App\Services\ContentTemplateService::formatServiceGuide($serviceGuideHtml) !!}
-                                </div>
+                                @endforeach
                             </div>
                         </div>
                         @endif
