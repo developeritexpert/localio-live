@@ -2084,6 +2084,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                                                 <div class="row g-3" data-aos="fade-up" data-aos-duration="1000">
                                                     @forelse($peerComparisons as $peer)
+                                                    @if(!$peer->should_show_rating) @continue @endif
                                                     @php
                                                     $peerName = $peer->translations->first()->name ?? 'Business';
                                                     $peerRating = $peer->display_rating;
@@ -2189,7 +2190,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                                         </div>
 
-                                        <div class="crm_sec revie_left_rgt_sec" id="section14" style="overflow: visible !important; background-color:#fdfdfd;">
+                                        <div class="crm_sec revie_left_rgt_sec d-none" id="section14" style="overflow: visible !important; background-color:#fdfdfd;">
                                             <div class="container">
                                                 @push('styles')
                                                 <style>

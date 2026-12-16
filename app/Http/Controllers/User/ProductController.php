@@ -301,8 +301,9 @@ class ProductController extends Controller
                 ->get()
             : collect();
 
-        $peerComparisons = !empty($bizCategoryIds)
-            ? Business::where(function ($q) use ($bizCategoryIds) {
+        $peerComparisons = collect();
+        if (!empty($bizCategoryIds)) {
+            $peerQuery = Business::where(function ($q) use ($bizCategoryIds) {
                     $q->whereIn('category_id', $bizCategoryIds)
                       ->orWhereHas('subCategories', function ($subQ) use ($bizCategoryIds) {
                           $subQ->whereIn('categories.id', $bizCategoryIds);
@@ -323,14 +324,20 @@ class ProductController extends Controller
                     'translations' => fn($q) => $q->where('lang_id', $lang_id),
                     'reviews' => fn($q) => $q->whereIn('status', ['published', 'active']),
                 ])
-                ->withCount([
-                    'reviews as average_rating' => function ($query) {
-                        $query->select(DB::raw('coalesce(avg(rating),0)'));
+                ->withAvg([
+                    'reviews as avg_rating' => function ($query) {
+                        $query->whereIn('status', ['published', 'active']);
                     }
-                ])
+                ], 'rating');
+
+            Business::applyDisplayRatingFilter($peerQuery, 0.01);
+
+            $peerComparisons = $peerQuery
                 ->limit(4)
                 ->get()
-            : collect();
+                ->filter(fn($peer) => $peer->should_show_rating)
+                ->values();
+        }
         $link = $business->websites->first()->website_url ?? $business->affiliate_link ?? $business->permanent_url ?? '#';
         $reviews = Review::where('business_id', $business->id)->get();
 
