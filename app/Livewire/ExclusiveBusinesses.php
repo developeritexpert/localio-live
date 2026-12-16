@@ -30,18 +30,20 @@ class ExclusiveBusinesses extends Component
     public $perPage = 4;
     public $page = 1;
 
-    // Configure URL parameters to match CategoryPage
+    // Configure URL parameters - page is now path-based
     protected $queryString = [
         'selectedOptions' => ['except' => []],
         'searchTerm' => ['except' => ''],
         'selectedRatings' => ['except' => []],
         'minPrice' => ['except' => 0],
         'maxPrice' => ['except' => 10000],
-        'page' => ['except' => 1],
     ];
 
-    public function mount()
+    public function mount($initialPage = 1)
     {
+        $routePage = request()->route('page');
+        $resolvedPage = is_numeric($initialPage) && (int) $initialPage > 1 ? (int) $initialPage : (is_numeric($routePage) ? (int) $routePage : 1);
+        $this->page = max(1, $resolvedPage);
         $this->lang_id = getCurrentLanguageID();
 
         // Build filters from products that actually have offers (same as getProductsProperty logic)
@@ -68,6 +70,10 @@ class ExclusiveBusinesses extends Component
         $this->dispatch('set-price-range', [
             'maxPrice' => $this->maxPriceValue
         ]);
+
+        if ($this->page > 1) {
+            $this->setPage($this->page);
+        }
     }
     protected function buildFiltersFromOfferedProducts()
     {
@@ -201,7 +207,9 @@ class ExclusiveBusinesses extends Component
     {
         if ($this->page > 1) {
             $this->page--;
-            $this->setPage($this->page); // Add this line
+            unset($this->products);
+            $this->setPage($this->page);
+            $this->dispatchPaginationUrl();
             $this->dispatch('scroll-to-middle');
         }
     }
@@ -211,21 +219,50 @@ class ExclusiveBusinesses extends Component
         $totalPages = ceil($this->productsCount / $this->perPage);
         if ($this->page < $totalPages) {
             $this->page++;
-            $this->setPage($this->page); // Add this line
+            unset($this->products);
+            $this->setPage($this->page);
+            $this->dispatchPaginationUrl();
             $this->dispatch('scroll-to-middle');
         }
     }
 
     public function gotoPage($page)
     {
-        $this->page = $page;
-        $this->setPage($this->page); // Add this line
+        $this->page = max(1, (int) $page);
+        unset($this->products);
+        $this->setPage($this->page);
+        $this->dispatchPaginationUrl();
         $this->dispatch('scroll-to-middle');
     }
 
     private function resetPage()
     {
+        $this->page = 1;
+        unset($this->products);
+        $this->setPage(1);
+        $this->dispatchPaginationUrl();
         $this->dispatch('scroll-to-middle');
+    }
+
+    public function dispatchPaginationUrl()
+    {
+        $this->dispatch('update-pagination-url', url: $this->getCleanUrl($this->page));
+    }
+
+    public function getCleanUrl($page)
+    {
+        $locale = getCurrentLocale() ?: app()->getLocale();
+        $basePath = '/' . $locale . '/Exclusive-Businesses-Deals';
+        $url = ((int) $page > 1) ? $basePath . '/' . (int) $page : $basePath;
+
+        $queryParams = [];
+        if (!empty($this->selectedRatings)) $queryParams['selectedRatings'] = $this->selectedRatings;
+        if (!empty($this->selectedOptions)) $queryParams['selectedOptions'] = $this->selectedOptions;
+        if ($this->searchTerm !== '') $queryParams['searchTerm'] = $this->searchTerm;
+        if ($this->minPrice != 0) $queryParams['minPrice'] = $this->minPrice;
+        if ($this->maxPrice != $this->maxPriceValue) $queryParams['maxPrice'] = $this->maxPrice;
+
+        return empty($queryParams) ? $url : $url . '?' . http_build_query($queryParams);
     }
     // public function calculateRatingCounts()
     // {

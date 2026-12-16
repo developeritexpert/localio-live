@@ -117,5 +117,5 @@
     </div>
 </section>
 
-@livewire('business-alternatives', ['businessId' => $business->id, 'hasUpperHeader' => true])
+@livewire('business-alternatives', ['businessId' => $business->id, 'hasUpperHeader' => true, 'initialPage' => $page ?? 1])
 @endsection

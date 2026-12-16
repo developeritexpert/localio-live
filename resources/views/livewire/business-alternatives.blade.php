@@ -2,37 +2,25 @@
     @include('User.partials.business_detail_styles')
 @php
     $lang_id = getCurrentLanguageID();
-    $bCategoryIds = array_filter(array_unique(array_merge(
-        [$business->category_id],
-        $business->category && $business->category->parent_id === null ? \App\Models\Category::where('parent_id', $business->category_id)->pluck('id')->toArray() : [],
-        $business->subCategories ? $business->subCategories->pluck('id')->toArray() : []
-    )));
+    $isFirstAltPage = ((int) ($products->currentPage() ?? ($this->page ?? 1))) === 1;
+    $affiliatedTableBusinesses = collect();
+    $tableRowsList = collect();
 
-    // 2. Fetch 10 affiliated businesses for tables
-    if (isset($topAffiliatedBusinesses) && $topAffiliatedBusinesses->count() > 0) {
-        $affiliatedTableBusinesses = $topAffiliatedBusinesses;
-    } else {
-        $affiliatedTableBusinesses = \App\Models\Business::where('is_affiliate', 1)
-            ->where('id', '!=', $business->id)
-            ->where('status', 1)
-            ->whereIn('category_id', $bCategoryIds)
-            ->with([
-                'translations' => fn($q) => $q->where('lang_id', $lang_id),
-                'reviews' => fn($q) => $q->whereIn('status', ['published', 'active']),
-                'category.ratingCriteria',
-                'proCons'
-            ])
-            ->get()
-            ->sortByDesc(function($b) {
-                return $b->display_rating ?? 0;
-            })
-            ->take(10);
+    if ($isFirstAltPage) {
+        $bCategoryIds = array_filter(array_unique(array_merge(
+            [$business->category_id],
+            $business->category && $business->category->parent_id === null ? \App\Models\Category::where('parent_id', $business->category_id)->pluck('id')->toArray() : [],
+            $business->subCategories ? $business->subCategories->pluck('id')->toArray() : []
+        )));
 
-        if ($affiliatedTableBusinesses->count() < 10) {
-            $moreAff = \App\Models\Business::where('is_affiliate', 1)
+        // 2. Fetch 10 affiliated businesses for tables (Page 1 only)
+        if (isset($topAffiliatedBusinesses) && $topAffiliatedBusinesses->count() > 0) {
+            $affiliatedTableBusinesses = $topAffiliatedBusinesses;
+        } else {
+            $affiliatedTableBusinesses = \App\Models\Business::where('is_affiliate', 1)
                 ->where('id', '!=', $business->id)
-                ->whereNotIn('id', $affiliatedTableBusinesses->pluck('id'))
                 ->where('status', 1)
+                ->whereIn('category_id', $bCategoryIds)
                 ->with([
                     'translations' => fn($q) => $q->where('lang_id', $lang_id),
                     'reviews' => fn($q) => $q->whereIn('status', ['published', 'active']),
@@ -43,20 +31,37 @@
                 ->sortByDesc(function($b) {
                     return $b->display_rating ?? 0;
                 })
-                ->take(10 - $affiliatedTableBusinesses->count());
+                ->take(10);
 
-            $affiliatedTableBusinesses = $affiliatedTableBusinesses->merge($moreAff);
+            if ($affiliatedTableBusinesses->count() < 10) {
+                $moreAff = \App\Models\Business::where('is_affiliate', 1)
+                    ->where('id', '!=', $business->id)
+                    ->whereNotIn('id', $affiliatedTableBusinesses->pluck('id'))
+                    ->where('status', 1)
+                    ->with([
+                        'translations' => fn($q) => $q->where('lang_id', $lang_id),
+                        'reviews' => fn($q) => $q->whereIn('status', ['published', 'active']),
+                        'category.ratingCriteria',
+                        'proCons'
+                    ])
+                    ->get()
+                    ->sortByDesc(function($b) {
+                        return $b->display_rating ?? 0;
+                    })
+                    ->take(10 - $affiliatedTableBusinesses->count());
+
+                $affiliatedTableBusinesses = $affiliatedTableBusinesses->merge($moreAff);
+            }
         }
-        // ONLY affiliated businesses allowed
+
+        $affiliatedTableBusinesses = $affiliatedTableBusinesses->where('is_affiliate', 1);
+
+        // In these tables show ONLY affiliated businesses
+        $tableRowsList = collect($business && $business->is_affiliate ? [$business] : [])
+            ->merge($affiliatedTableBusinesses)
+            ->filter(fn($b) => (int)($b->is_affiliate ?? 0) === 1)
+            ->unique('id');
     }
-
-    $affiliatedTableBusinesses = $affiliatedTableBusinesses->where('is_affiliate', 1);
-
-    // In these tables show ONLY affiliated businesses
-    $tableRowsList = collect($business && $business->is_affiliate ? [$business] : [])
-        ->merge($affiliatedTableBusinesses)
-        ->filter(fn($b) => (int)($b->is_affiliate ?? 0) === 1)
-        ->unique('id');
 @endphp
 
 
@@ -1195,6 +1200,7 @@
         <livewire:compare-bar />
     </section>
 
+    @if(($products->currentPage() ?? ($page ?? 1)) == 1)
     <!-- Top 10 Businesses with Details (Exact design matching category page) -->
     @php
         $detailedBusinesses = (isset($topAffiliatedBusinesses) && count($topAffiliatedBusinesses) > 0 
@@ -1521,6 +1527,7 @@
         </div> --}}
         <x-news-letter-subscription/>
     </div>
+    @endif
     <script src="https://cdn.jsdelivr.net/npm/nouislider@15.7.0/dist/nouislider.min.js"></script>
     <script>
         function initPriceSlider() {
@@ -1609,7 +1616,10 @@
         });
         // Update browser URL when pagination changes
         window.addEventListener('update-pagination-url', function(event) {
-            window.history.pushState(null, '', event.detail.url);
+            var nextUrl = (event && event.detail && (event.detail.url || (Array.isArray(event.detail) && event.detail[0] && event.detail[0].url))) || null;
+            if (nextUrl) {
+                window.history.pushState(null, '', nextUrl);
+            }
         });
     </script>
 

@@ -67,17 +67,19 @@ class CategoryPage extends Component
     ];
 
     public $feature_slug = null;
+    public $parent_slug = null;
     public $locked_feature_id = null;
     public $locked_feature_name = '';
     public $locked_feature_obj = null;
     public $selectedFeatures = [];
     protected $memoizedAvailableFeatures = null;
 
-    public function mount($slug, $initialPage = 1, $feature_slug = null)
+    public function mount($slug, $initialPage = 1, $feature_slug = null, $parent_slug = null)
     {
         $this->slug = $slug;
+        $this->parent_slug = $parent_slug;
         $this->feature_slug = $feature_slug;
-        $this->page = (int) $initialPage;
+        $this->page = max(1, (int) $initialPage);
         $seg1 = strtolower(trim((string) request()->segment(1)));
         $this->locale = !empty($seg1) ? $seg1 : (getCurrentLocale() ?: app()->getLocale() ?: 'en-us');
         $this->lang_id = getCurrentLanguageID();
@@ -505,8 +507,6 @@ class CategoryPage extends Component
                     $q->where('lang_id', $this->lang_id)->orWhere('lang_id', 1);
                 },
                 'websites:id,business_id,is_affiliate',
-                'limitedFeatures.translations' => fn($q) => $q->where('lang_id', $this->lang_id),
-                'proCons',
                 'products' => function ($pq) {
                     $pq->with(['prices' => fn($p) => $p->orderBy('price')])
                         ->where(function ($query) {
@@ -768,6 +768,12 @@ class CategoryPage extends Component
             $this->page = $currentPage;
         }
         $paginated = $filtered->forPage($currentPage, $perPage)->values();
+        if ($paginated->isNotEmpty()) {
+            $paginated->load([
+                'limitedFeatures.translations' => fn($q) => $q->where('lang_id', $this->lang_id),
+                'proCons',
+            ]);
+        }
 
         return $this->memoizedProducts = new \Illuminate\Pagination\LengthAwarePaginator(
             $paginated,
@@ -1013,6 +1019,7 @@ class CategoryPage extends Component
         if ($this->page > 1) {
             $this->page--;
             $this->memoizedProducts = null;
+            unset($this->products);
             $this->setPage($this->page);
             $this->dispatchPaginationUrl();
             $this->dispatch('scroll-to-middle');
@@ -1026,6 +1033,7 @@ class CategoryPage extends Component
         if ($this->page < $totalPages) {
             $this->page++;
             $this->memoizedProducts = null;
+            unset($this->products);
             $this->setPage($this->page);
             $this->dispatchPaginationUrl();
             $this->dispatch('scroll-to-middle');
@@ -1036,9 +1044,19 @@ class CategoryPage extends Component
     {
         $this->page = max(1, (int) $page);
         $this->memoizedProducts = null;
+        unset($this->products);
         $this->setPage($this->page);
         $this->dispatchPaginationUrl();
         $this->dispatch('scroll-to-middle');
+    }
+
+    public function resetPage($pageName = 'page')
+    {
+        $this->page = 1;
+        $this->memoizedProducts = null;
+        unset($this->products);
+        $this->setPage(1, $pageName);
+        $this->dispatchPaginationUrl();
     }
 
     public function dispatchPaginationUrl()
@@ -1051,17 +1069,13 @@ class CategoryPage extends Component
         $locale = !empty($this->locale) ? $this->locale : (getCurrentLocale() ?: app()->getLocale());
 
         if (!empty($this->feature_slug)) {
-            if ($page > 1) {
-                $url = '/' . $locale . '/' . $this->slug . '/' . $this->feature_slug . '/' . $page;
-            } else {
-                $url = '/' . $locale . '/' . $this->slug . '/' . $this->feature_slug;
-            }
+            $basePath = !empty($this->parent_slug)
+                ? '/' . $locale . '/' . $this->parent_slug . '/' . $this->slug . '/' . $this->feature_slug
+                : '/' . $locale . '/' . $this->slug . '/' . $this->feature_slug;
+            $url = $page > 1 ? $basePath . '/' . $page : $basePath;
         } else {
-            if ($page > 1) {
-                $url = '/' . $locale . '/' . $this->slug . '/' . $page;
-            } else {
-                $url = '/' . $locale . '/' . $this->slug;
-            }
+            $basePath = '/' . $locale . '/' . $this->slug;
+            $url = $page > 1 ? $basePath . '/' . $page : $basePath;
         }
 
         // Append filter query params
@@ -1568,22 +1582,28 @@ public function getFeatureDescriptionProperty()
 
     public function render()
     {
-        $topAffiliatedBusinesses = \App\Models\Business::with(['reviews', 'category.ratingCriteria', 'proCons'])
-        ->withAvg(['reviews as average_rating' => function ($q) {
-            $q->whereIn('status', ['published', 'active']);
-        }], 'rating')
-        ->where('category_id', $this->category->id)
-        ->frontendVisible($this->lang_id)
-        ->where('is_affiliate', 1)
-        ->where(function ($query) {
-            $query->where('active_all_countries', 1)
-                ->orWhereHas('countries', function ($cq) {
-                    $cq->where('country_id', $this->country_id);
-                });
-        })
-        ->orderByDesc('average_rating')
-        ->take(10)
-        ->get();
+        $products = $this->products;
+        $isFirstPage = ((int) ($products->currentPage() ?? ($this->page ?? 1))) === 1;
+
+        $topAffiliatedBusinesses = collect();
+        if ($isFirstPage) {
+            $topAffiliatedBusinesses = \App\Models\Business::with(['reviews', 'category.ratingCriteria', 'proCons'])
+                ->withAvg(['reviews as average_rating' => function ($q) {
+                    $q->whereIn('status', ['published', 'active']);
+                }], 'rating')
+                ->where('category_id', $this->category->id)
+                ->frontendVisible($this->lang_id)
+                ->where('is_affiliate', 1)
+                ->where(function ($query) {
+                    $query->where('active_all_countries', 1)
+                        ->orWhereHas('countries', function ($cq) {
+                            $cq->where('country_id', $this->country_id);
+                        });
+                })
+                ->orderByDesc('average_rating')
+                ->take(10)
+                ->get();
+        }
 
         if ($this->locked_feature_id && (!$this->locked_feature_obj || !$this->locked_feature_obj->relationLoaded('translations'))) {
             $this->locked_feature_obj = \App\Models\Feature::with(['translations' => function($q) {
@@ -1595,7 +1615,7 @@ public function getFeatureDescriptionProperty()
 
         return view($viewName, [
             'category' => $this->category,
-            'products' => $this->products,
+            'products' => $products,
             'sortBy' => $this->sortBy,
             'showSortDropdown' => $this->showSortDropdown,
             'lang_id' => $this->lang_id ?: getCurrentLanguageID(),
@@ -1604,13 +1624,13 @@ public function getFeatureDescriptionProperty()
             'lockedFeatureName' => $this->locked_feature_name,
             'lockedFeatureObj' => $this->locked_feature_obj,
             'featureDescription' => $this->featureDescription,
-            'textSections' => $this->textSections,
-            'popularComparisons' => $this->popularComparisons,
-            'exploreSubcategories' => $this->exploreSubcategories,
-            'popularBusinesses' => $this->popularBusinesses,
-            'faqs' => $this->faqs,
+            'textSections' => $isFirstPage ? $this->textSections : collect(),
+            'popularComparisons' => $isFirstPage ? $this->popularComparisons : collect(),
+            'exploreSubcategories' => $isFirstPage ? $this->exploreSubcategories : ['title' => '', 'items' => collect()],
+            'popularBusinesses' => $isFirstPage ? $this->popularBusinesses : collect(),
+            'faqs' => $isFirstPage ? $this->faqs : [],
             'topAffiliatedBusinesses' => $topAffiliatedBusinesses,
-            'allSearchableBusinesses' => $this->allSearchableBusinesses,
+            'allSearchableBusinesses' => $isFirstPage ? $this->allSearchableBusinesses : [],
             'isParentCategory' => $this->isParentCategory,
             'subCategories' => $this->subCategories,
             'filters' => $this->filters,

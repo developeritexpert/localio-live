@@ -1128,18 +1128,22 @@
                                 if ($endPage - $startPage + 1 < $maxVisible) { $startPage=max(1, $endPage - $maxVisible
                                     + 1); } $showLeftDots=$startPage> 2;
                                     $showRightDots = $endPage < $lastPage - 1; @endphp @if ($lastPage> 1)
-                                        <div class="btn-pages" wire:loading.class="opacity-50">
+                                        <div class="btn-pages">
                                             {{-- Previous Button (only if there's a previous page) --}}
                                             @if ($currentPage > 1)
-                                            <button type="button" wire:click="previousPage" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage" class="pagination-btn pagination-arrow">
+                                            <a href="{{ $this->getCleanUrl($currentPage - 1) }}"
+                                                aria-label="Previous page"
+                                                wire:click.prevent="previousPage"
+                                                class="pagination-btn pagination-arrow">
                                                 <i class="fa-solid fa-chevron-left"></i>
-                                            </button>
+                                            </a>
                                             @endif
 
                                             {{-- First Page --}}
                                             @if ($startPage > 1)
-                                            <button type="button" wire:click="gotoPage(1)" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage"
-                                                class="pagination-btn {{ $currentPage == 1 ? 'active' : '' }}">1</button>
+                                            <a href="{{ $this->getCleanUrl(1) }}"
+                                                wire:click.prevent="gotoPage(1)"
+                                                class="pagination-btn {{ $currentPage == 1 ? 'active' : '' }}">1</a>
 
                                             @if ($showLeftDots)
                                             <span class="pagination-dots">...</span>
@@ -1147,28 +1151,33 @@
                                             @endif
 
                                             {{-- Page Numbers --}}
-                                            @for ($page = $startPage; $page <= $endPage; $page++) <button
-                                                type="button" wire:click="gotoPage({{ $page }})" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage"
+                                            @for ($page = $startPage; $page <= $endPage; $page++)
+                                            <a href="{{ $this->getCleanUrl($page) }}"
+                                                wire:click.prevent="gotoPage({{ $page }})"
                                                 class="pagination-btn {{ $currentPage == $page ? 'active' : '' }}">
-                                                {{ $page }}</button>
-                                                @endfor
+                                                {{ $page }}</a>
+                                            @endfor
 
-                                                {{-- Last Page --}}
-                                                @if ($endPage < $lastPage) @if ($showRightDots) <span
-                                                    class="pagination-dots">...</span>
-                                                    @endif
+                                            {{-- Last Page --}}
+                                            @if ($endPage < $lastPage)
+                                                @if ($showRightDots)
+                                                <span class="pagination-dots">...</span>
+                                                @endif
 
-                                                    <button type="button" wire:click="gotoPage({{ $lastPage }})" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage"
-                                                        class="pagination-btn {{ $currentPage == $lastPage ? 'active' : '' }}">{{ $lastPage }}</button>
-                                                    @endif
+                                                <a href="{{ $this->getCleanUrl($lastPage) }}"
+                                                    wire:click.prevent="gotoPage({{ $lastPage }})"
+                                                    class="pagination-btn {{ $currentPage == $lastPage ? 'active' : '' }}">{{ $lastPage }}</a>
+                                            @endif
 
-                                                    {{-- Next Button (only if there's a next page) --}}
-                                                    @if ($currentPage < $lastPage) <button type="button" wire:click="nextPage" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage"
-                                                        class="pagination-btn pagination-arrow next">
-                                                        <i class="fa-solid fa-chevron-right"></i>
-                                                        </button>
-                                                        @endif
-                                            <span wire:loading wire:target="previousPage,nextPage,gotoPage" class="ms-2 small text-muted align-self-center">Loading...</span>
+                                            {{-- Next Button (only if there's a next page) --}}
+                                            @if ($currentPage < $lastPage)
+                                            <a href="{{ $this->getCleanUrl($currentPage + 1) }}"
+                                                aria-label="Next page"
+                                                wire:click.prevent="nextPage"
+                                                class="pagination-btn pagination-arrow next">
+                                                <i class="fa-solid fa-chevron-right"></i>
+                                            </a>
+                                            @endif
                                         </div>
                                         @endif
 
@@ -1255,6 +1264,7 @@
             </div>
             <livewire:compare-bar :category-id="$category->id" />
         </section>
+        @if(($products->currentPage() ?? ($page ?? 1)) == 1)
         <!-- Remaining sections stay the same -->
         
 
@@ -2419,6 +2429,7 @@
         <div class="subs_sec light ">
             <x-news-letter-subscription />
         </div>
+        @endif
 <script src="https://cdn.jsdelivr.net/npm/nouislider@15.7.0/dist/nouislider.min.js"></script>
 <script>
 function initPriceSlider() {

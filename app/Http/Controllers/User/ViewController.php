@@ -898,8 +898,9 @@ class ViewController extends Controller
         ));
     }
 
-    public function businessAlternatives(Request $request, $locale, $business_slug, $alternatives_slug)
+    public function businessAlternatives(Request $request, $locale, $business_slug, $alternatives_slug = 'alternatives', $page = 1)
     {
+        $page = max(1, (int) $page);
         $lang_id = getCurrentLanguageID();
 
         $businessTranslation = BusinessTranslation::where('slug', $business_slug)
@@ -920,7 +921,7 @@ class ViewController extends Controller
                 'translations',
             ])->firstOrFail();
 
-        return view('User.product.business_alternatives', compact('business'));
+        return view('User.product.business_alternatives', compact('business', 'page'));
     }
 
     public function writeReviewPage(Request $request, $locale)

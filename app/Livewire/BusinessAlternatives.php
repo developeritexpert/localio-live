@@ -44,10 +44,12 @@ class BusinessAlternatives extends Component
         'maxPrice' => ['except' => 10000],
     ];
 
-    public function mount($businessId, $initialPage = 1)
+    public function mount($businessId, $initialPage = null)
     {
         $this->businessId = $businessId;
-        $this->page = (int) $initialPage;
+        $routePage = request()->route('page');
+        $resolvedPage = $initialPage !== null ? (int) $initialPage : (is_numeric($routePage) ? (int) $routePage : 1);
+        $this->page = max(1, $resolvedPage);
         $this->lang_id = getCurrentLanguageID();
 
         $this->business = Business::with([
@@ -210,6 +212,7 @@ class BusinessAlternatives extends Component
     {
         if ($this->page > 1) {
             $this->page--;
+            unset($this->products);
             $this->setPage($this->page);
             $this->dispatchPaginationUrl();
             $this->dispatch('scroll-to-middle');
@@ -221,6 +224,7 @@ class BusinessAlternatives extends Component
         $totalPages = ceil($this->productsCount / $this->perPage);
         if ($this->page < $totalPages) {
             $this->page++;
+            unset($this->products);
             $this->setPage($this->page);
             $this->dispatchPaginationUrl();
             $this->dispatch('scroll-to-middle');
@@ -229,7 +233,8 @@ class BusinessAlternatives extends Component
 
     public function gotoPage($page)
     {
-        $this->page = $page;
+        $this->page = max(1, (int) $page);
+        unset($this->products);
         $this->setPage($this->page);
         $this->dispatchPaginationUrl();
         $this->dispatch('scroll-to-middle');
@@ -238,6 +243,8 @@ class BusinessAlternatives extends Component
     private function resetPage()
     {
         $this->page = 1;
+        unset($this->products);
+        $this->setPage(1);
         $this->dispatchPaginationUrl();
         $this->dispatch('scroll-to-middle');
     }
@@ -254,7 +261,8 @@ class BusinessAlternatives extends Component
         $expectedAlternativesSlug = !empty($languageObj->alternatives_slug) ? $languageObj->alternatives_slug : 'alternatives';
         $businessSlug = $this->business->translations->first()?->slug ?? $this->business->slug ?? '';
 
-        $url = '/' . $locale . '/' . $businessSlug . '/' . $expectedAlternativesSlug;
+        $basePath = '/' . $locale . '/' . $businessSlug . '/' . $expectedAlternativesSlug;
+        $url = ((int) $page > 1) ? $basePath . '/' . (int) $page : $basePath;
 
         $queryParams = [];
         if (!empty($this->selectedRatings)) $queryParams['selectedRatings'] = $this->selectedRatings;
@@ -408,9 +416,62 @@ class BusinessAlternatives extends Component
         return $topBusinesses->where('is_affiliate', 1);
     }
 
-        public function getProductsProperty()
+    protected function getTopAffiliatedBusinessIds(): array
     {
-        $tableBizIds = $this->topAffiliatedBusinesses->pluck('id')->toArray();
+        if ($this->page <= 1) {
+            return $this->topAffiliatedBusinesses->pluck('id')->toArray();
+        }
+
+        $categoryIds = [$this->business->category_id];
+        if ($this->business->category && $this->business->category->parent_id === null) {
+            $childCatIds = Category::where('parent_id', $this->business->category_id)->pluck('id')->toArray();
+            $categoryIds = array_merge($categoryIds, $childCatIds);
+        } elseif ($this->business->category && $this->business->category->parent_id !== null) {
+            $categoryIds[] = $this->business->category->parent_id;
+        }
+        $subCatIds = $this->business->subCategories ? $this->business->subCategories->pluck('id')->toArray() : [];
+        $allTargetCategoryIds = array_values(array_unique(array_filter(array_merge($categoryIds, $subCatIds))));
+
+        $topIds = Business::select('id', 'admin_rating', 'is_affiliate')
+            ->where('is_affiliate', 1)
+            ->where('id', '!=', $this->businessId)
+            ->frontendVisible($this->lang_id)
+            ->where(function ($q) use ($allTargetCategoryIds) {
+                $q->whereIn('category_id', $allTargetCategoryIds)
+                  ->orWhereHas('subCategories', function ($subQ) use ($allTargetCategoryIds) {
+                      $subQ->whereIn('categories.id', $allTargetCategoryIds);
+                  });
+            })
+            ->withCount(['reviews as active_reviews_count' => fn($q) => $q->whereIn('status', ['published', 'active'])])
+            ->withAvg(['reviews as average_rating' => fn($q) => $q->whereIn('status', ['published', 'active'])], 'rating')
+            ->get()
+            ->sortByDesc(fn($b) => $b->display_rating ?? 0.0)
+            ->take(10)
+            ->pluck('id')
+            ->toArray();
+
+        if (count($topIds) < 10) {
+            $moreIds = Business::select('id', 'admin_rating', 'is_affiliate')
+                ->where('is_affiliate', 1)
+                ->where('id', '!=', $this->businessId)
+                ->when(!empty($topIds), fn($q) => $q->whereNotIn('id', $topIds))
+                ->frontendVisible($this->lang_id)
+                ->withCount(['reviews as active_reviews_count' => fn($q) => $q->whereIn('status', ['published', 'active'])])
+                ->withAvg(['reviews as average_rating' => fn($q) => $q->whereIn('status', ['published', 'active'])], 'rating')
+                ->get()
+                ->sortByDesc(fn($b) => $b->display_rating ?? 0.0)
+                ->take(10 - count($topIds))
+                ->pluck('id')
+                ->toArray();
+            $topIds = array_merge($topIds, $moreIds);
+        }
+
+        return $topIds;
+    }
+
+    public function getProductsProperty()
+    {
+        $tableBizIds = $this->getTopAffiliatedBusinessIds();
 
         $query = Business::whereHas('translations', function ($q) {
             $q->where('lang_id', $this->lang_id);
@@ -453,7 +514,6 @@ class BusinessAlternatives extends Component
                                     });
                             });
                     }),
-                'limitedFeatures.translations' => fn($q) => $q->where('lang_id', $this->lang_id),
                 'reviews' => fn($q) => $q->with('translations')
                     ->whereHas('translations', fn($q) => $q->where('language_id', $this->lang_id))
                     ->whereIn('status', ['published', 'active'])
@@ -572,6 +632,11 @@ class BusinessAlternatives extends Component
         }
 
         $paginated = $filtered->forPage($currentPage, $this->perPage)->values();
+        if ($paginated->isNotEmpty()) {
+            $paginated->load([
+                'limitedFeatures.translations' => fn($q) => $q->where('lang_id', $this->lang_id),
+            ]);
+        }
 
         $paginator = new \Illuminate\Pagination\LengthAwarePaginator(
             $paginated,
@@ -739,13 +804,16 @@ class BusinessAlternatives extends Component
 
     public function render()
     {
+        $products = $this->products;
+        $isFirstPage = ((int) ($products->currentPage() ?? ($this->page ?? 1))) === 1;
+
         return view('livewire.business-alternatives', [
             'business' => $this->business,
             'businessName' => $this->businessName,
-            'products' => $this->products,
+            'products' => $products,
             'filters' => $this->filters,
             'lang_id' => $this->lang_id,
-            'topAffiliatedBusinesses' => $this->topAffiliatedBusinesses,
+            'topAffiliatedBusinesses' => $isFirstPage ? $this->topAffiliatedBusinesses : collect(),
         ]);
     }
 }

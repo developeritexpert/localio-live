@@ -793,11 +793,19 @@ Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically'
     Route::get('/user/{id}/{slug?}', [UserController::class, 'profile'])->name('user.profile');
     Route::get('/reviewer/{id}', [UserController::class, 'legacyProfileRedirect'])->name('user.profile.legacy');
 
+    // Business Alternatives numeric pagination route (must precede generic /{slug}/{feature_slug}/{page})
+    Route::get('/{business_slug}/{alternatives_slug}/{page}', [ViewController::class, 'businessAlternatives'])
+        ->where(['alternatives_slug' => 'alternatives', 'page' => '[0-9]+'])
+        ->name('business.alternatives.page');
+
     Route::get('/{slug}/{feature_slug}/{page}', [CategoryController::class, 'categoryFeaturePage'])
         ->where('page', '[0-9]+')
         ->name('category.feature.page');
 
-    // 3-Segment Subcategory Feature Detail Route
+    // 3-Segment Subcategory Feature Detail Route (+ pagination)
+    Route::get('/{category_slug}/{subcategory_slug}/{feature_slug}/{page}', [CategoryController::class, 'subCategoryFeatureDetail'])
+        ->where('page', '[0-9]+')
+        ->name('category.subcategory.feature.page');
     Route::get('/{category_slug}/{subcategory_slug}/{feature_slug}', [CategoryController::class, 'subCategoryFeatureDetail'])->name('category.subcategory.feature');
     
 
@@ -817,6 +825,7 @@ Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically'
     Route::get('/top-rated-products/{any?}', function ($locale, $any = null) {
         return redirect()->to('/' . $locale . '/top-rated' . ($any ? '/' . $any : ''), 301);
     })->where('any', '.*');
+    Route::get('/Exclusive-Businesses-Deals/{page}', [ProductController::class, 'ExclusiveBusinessDeals'])->where('page', '[0-9]+')->name('exclusive-business-deals.page');
     Route::get('/Exclusive-Businesses-Deals', [ProductController::class, 'ExclusiveBusinessDeals'])->name('exclusive-business-deals');
     Route::get('/product-comparison', [ProductController::class, 'productComparison'])->name('product-comparison');
     Route::get('/{business_slug}/comparisons', [ProductController::class, 'allBusinessComparisons'])->name('business.all_comparisons');

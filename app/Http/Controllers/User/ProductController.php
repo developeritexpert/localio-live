@@ -666,8 +666,9 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
         });
         return view('User.product.top_rated_product', compact('category', 'page', 'topProductContents'));
     }
-    public function ExclusiveBusinessDeals(){
-        return view('User.product.exclusive_business_deals');
+    public function ExclusiveBusinessDeals($locale = null, $page = 1){
+        $page = max(1, (int) $page);
+        return view('User.product.exclusive_business_deals', compact('page'));
     }
     public function productComparison()
     {

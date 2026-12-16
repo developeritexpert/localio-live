@@ -36,5 +36,5 @@
 
 @section('content')
 
-@livewire('category-page', ['slug' => $slug, 'feature_slug' => $feature_slug ?? null, 'initialPage' => $page ?? 1], key('category-'.$slug.'-'.($feature_slug ?? 'all')))
+@livewire('category-page', ['slug' => $slug, 'parent_slug' => $parent_slug ?? null, 'feature_slug' => $feature_slug ?? null, 'initialPage' => $page ?? 1], key('category-'.$slug.'-'.($feature_slug ?? 'all')))
 @endsection

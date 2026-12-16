@@ -1191,15 +1191,18 @@ class TopRatedProduct extends Component
 
     public function render()
     {
+        $products = $this->products;
+        $isFirstPage = ((int) ($products->currentPage() ?? ($this->page ?? 1))) === 1;
+
         return view('livewire.top-rated-product', [
-            'products' => $this->products,
+            'products' => $products,
             'filters' => $this->filters,
             'sortBy' => $this->sortBy,
             'showSortDropdown' => $this->showSortDropdown,
             'lang_id' => getCurrentLanguageID(),
-            'exploreCategories' => $this->exploreCategories,
-            'textSections' => $this->textSections,
-            'faqs' => $this->faqs,
+            'exploreCategories' => $isFirstPage ? $this->exploreCategories : collect(),
+            'textSections' => $isFirstPage ? $this->textSections : collect(),
+            'faqs' => $isFirstPage ? $this->faqs : [],
             'topProductContents' => $this->topProductContents,
         ]);
     }
