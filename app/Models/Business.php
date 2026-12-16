@@ -89,7 +89,8 @@ class Business extends Model
     }
     public function subCategories()
     {
-        return $this->belongsToMany(Category::class, 'business_sub_category', 'business_id', 'category_id');
+        return $this->belongsToMany(Category::class, 'business_sub_category', 'business_id', 'category_id')
+            ->whereNotNull('categories.parent_id');
     }
     public function products()
     {

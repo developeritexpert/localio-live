@@ -1220,9 +1220,11 @@ class BusinessEdit extends Component
 
         $business = Business::with(['translations', 'languages', 'countries', 'websites', 'pricingOptions', 'features', 'usps', 'proCons', 'offerings', 'subCategories'])->findOrFail($id);
 
-        // Set the selected category and subcategories first so related pro/cons can be loaded
+        // Set the selected category and subcategories first so related pro/cons can be loaded (only true subcategories)
         $this->selected_category = $business->category_id ?? null;
-        $this->selected_sub_categories = $business->subCategories ? $business->subCategories->pluck('id')->toArray() : [];
+        $this->selected_sub_categories = $business->subCategories
+            ? $business->subCategories->filter(fn($sc) => !empty($sc->parent_id))->pluck('id')->toArray()
+            : [];
 
         // Load existing USPs into the form slots (pad to 5 empty slots)
         $existingUsps = $business->usps->pluck('text')->toArray();
@@ -2416,10 +2418,15 @@ class BusinessEdit extends Component
         $business->countries()->sync((int)$this->active_all_countries === 1 ? [] : ($this->selectedCountries ?? []));
 
 
-        // Sync secondary categories & sub-categories across all selected categories
+        // Sync secondary sub-categories only (parent categories are not allowed as secondary categories)
         $validSubCategoryIds = [];
         if (!empty($this->selected_sub_categories)) {
-            $validSubCategoryIds = \App\Models\Category::whereIn('id', $this->selected_sub_categories)->pluck('id')->toArray();
+            $query = \App\Models\Category::whereIn('id', $this->selected_sub_categories)
+                ->whereNotNull('parent_id');
+            if (!empty($this->selected_category)) {
+                $query->where('id', '!=', (int) $this->selected_category);
+            }
+            $validSubCategoryIds = $query->pluck('id')->toArray();
         }
         $business->subCategories()->sync($validSubCategoryIds);
 

@@ -558,13 +558,9 @@ class ContentGenerationController extends Controller
                     if (!empty($adminBizUrl)) {
                         $business->admin_business_url = $adminBizUrl;
                     }
-                    // Update category/subcategory if valid category provided in JSON
+                    // Update category/subcategory if valid category provided in JSON (never auto-attach parent as secondary)
                     if ($assignedCategory) {
                         $business->category_id = $assignedCategory;
-                        $catObj = Category::find($assignedCategory);
-                        if ($catObj && !empty($catObj->parent_id)) {
-                            $business->subCategories()->syncWithoutDetaching([$catObj->parent_id, $assignedCategory]);
-                        }
                     }
                     $business->save();
 
@@ -599,13 +595,6 @@ class ContentGenerationController extends Controller
                         'active_all_countries' => 1,
                         'category_id'          => $assignedCategory,
                     ]);
-
-                    if ($assignedCategory) {
-                        $catObj = Category::find($assignedCategory);
-                        if ($catObj && !empty($catObj->parent_id)) {
-                            $business->subCategories()->syncWithoutDetaching([$catObj->parent_id, $assignedCategory]);
-                        }
-                    }
 
                     BusinessTranslation::create([
                         'business_id' => $business->id,
@@ -5161,7 +5150,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                     "categories"          => [
                         "primary_category_id"    => 11,
                         "primary_subcategory_id" => null,
-                        "category_ids"           => [11, 30],
+                        "category_ids"           => [11],
                         "subcategory_ids"        => [19, 20, 23, 32, 33, 50]
                     ],
                     "active_countries"    => [
@@ -5265,21 +5254,11 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
             if (!empty($rawPrimarySub) && ($cid = $resolveCatId($rawPrimarySub))) {
                 $primaryCatId = $cid;
-                // If a parent category was also provided, add it to secondary
-                if (!empty($rawPrimaryCat) && ($pCid = $resolveCatId($rawPrimaryCat)) && $pCid !== $primaryCatId) {
-                    $secondaryCatIds[] = $pCid;
-                }
             } elseif (!empty($rawPrimaryCat) && ($cid = $resolveCatId($rawPrimaryCat))) {
                 $primaryCatId = $cid;
             }
 
-            // Also check parent_category_id / parent_category_name if provided
-            $rawParentCat = $catData['parent_category_id'] ?? ($catData['parent_category_name'] ?? ($catData['parent_category'] ?? null));
-            if (!empty($rawParentCat) && ($pCid = $resolveCatId($rawParentCat)) && $pCid !== $primaryCatId) {
-                $secondaryCatIds[] = $pCid;
-            }
-
-            // category_ids
+            // category_ids (primary fallback only; secondary entries must still be true subcategories)
             $cIds = $catData['category_ids'] ?? [];
             if (!empty($cIds)) {
                 if (!is_array($cIds)) $cIds = [$cIds];
@@ -5295,8 +5274,8 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 }
             }
 
-            // subcategory_ids / subcategories
-            $subs = $catData['subcategory_ids'] ?? ($catData['subcategories'] ?? []);
+            // subcategory_ids / subcategories / secondary_categories
+            $subs = $catData['subcategory_ids'] ?? ($catData['subcategories'] ?? ($catData['secondary_category_ids'] ?? ($catData['secondary_categories'] ?? [])));
             if (!empty($subs)) {
                 if (!is_array($subs)) $subs = [$subs];
                 foreach ($subs as $sub) {
@@ -5355,25 +5334,29 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
         if ($primaryCatId) {
             $business->update(['category_id' => $primaryCatId]);
-
-            // If the primary category is a subcategory (has a parent_id),
-            // automatically ensure the parent category is included in the pivot table
-            $catRecord = Category::find($primaryCatId);
-            if ($catRecord && !empty($catRecord->parent_id)) {
-                $secondaryCatIds[] = (int)$catRecord->parent_id;
-            }
         }
 
-        // Clean sync without accumulating old categories!
+        // Secondary categories can ONLY be true subcategories (parent_id IS NOT NULL).
+        // Any wrong parent categories in JSON are automatically ignored/hidden.
         $allPivotIds = array_values(array_unique(array_filter(array_merge($secondaryCatIds, $subCatIds))));
         if ($primaryCatId) {
             $allPivotIds = array_values(array_diff($allPivotIds, [$primaryCatId]));
+        }
+        if (!empty($allPivotIds)) {
+            $allPivotIds = Category::whereIn('id', $allPivotIds)
+                ->whereNotNull('parent_id')
+                ->pluck('id')
+                ->map(fn($id) => (int) $id)
+                ->values()
+                ->all();
         }
 
         $explicitSecondaryGiven = is_array($catData) && (
             isset($catData['subcategory_ids']) || 
             isset($catData['category_ids']) || 
             isset($catData['subcategories']) || 
+            isset($catData['secondary_category_ids']) || 
+            isset($catData['secondary_categories']) || 
             array_is_list($catData)
         );
 

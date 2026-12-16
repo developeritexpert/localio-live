@@ -100,7 +100,11 @@
                                     <div class="user-card">
                                         <div class="user-info">
                                             @php
-                                                $secondaryCats = $business->subCategories->map(fn($sc) => $sc->translations?->name ?? $sc->name)->filter()->values();
+                                                $secondaryCats = $business->subCategories
+                                                    ->filter(fn($sc) => !empty($sc->parent_id))
+                                                    ->map(fn($sc) => $sc->translations?->name ?? $sc->name)
+                                                    ->filter()
+                                                    ->values();
                                             @endphp
                                             <span class="tb-lead" style="font-weight: 500; font-size: 13px;">
                                                 {{ $secondaryCats->isNotEmpty() ? $secondaryCats->join(', ') : 'N/A' }}

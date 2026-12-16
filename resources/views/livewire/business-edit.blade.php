@@ -957,7 +957,7 @@
                                 ])->find($selected_category) : null;
                                 $selectedMainCategoryId = $selectedCategoryModel ? ($selectedCategoryModel->parent_id ?: $selectedCategoryModel->id) : null;
 
-                                $subCategories = $allPrimaryCategories;
+                                $subCategories = $allPrimaryCategories->filter(fn($cat) => !empty($cat->parent_id))->values();
 @endphp
                                 <hr class="my-3">
                                 <div class="form-group mt-3">
@@ -1080,7 +1080,7 @@
                                     <div class="row mb-2">
                                         <div class="col-md-12">
                                             <div class="input-group">
-                                                <input type="text" x-model="search" class="form-control" placeholder="Search all categories and sub-categories...">
+                                                <input type="text" x-model="search" class="form-control" placeholder="Search sub-categories...">
                                                 <div class="input-group-append">
                                                     <button class="btn btn-outline-primary btn-sm d-none" @click="selectAll({{ json_encode($allSubCatIds) }})" type="button">
                                                         Select All
