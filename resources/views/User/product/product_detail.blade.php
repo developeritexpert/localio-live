@@ -576,7 +576,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 <div class="col-md-6">
                                     <div class="card card-bordered h-100" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
                                         <div class="card-body">
-                                            <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">Pros</p>
+                                            <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">{{ static_text('pros_label') ?: 'Pros' }}</p>
+                                            @if($hasAggregatedPros)
                                             <ul class="list-unstyled mb-0">
                                                 @foreach($aggregatedPros as $pro)
                                                 @php $proDesc = !empty($pro->description) ? $pro->description : 'Explanation and details regarding ' . $pro->text . '.'; @endphp
@@ -595,6 +596,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                 </li>
                                                 @endforeach
                                             </ul>
+                                            @else
+                                            <p class="text-muted mb-0" style="font-size: 14px;">{{ static_text('no_recurring_pros') ?: 'No recurring pros.' }}</p>
+                                            @endif
                                         </div>
                                     </div>
                                 </div>
@@ -603,7 +607,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 <div class="col-md-6">
                                     <div class="card card-bordered h-100" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
                                         <div class="card-body">
-                                            <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">Cons</p>
+                                            <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">{{ static_text('cons_label') ?: 'Cons' }}</p>
+                                            @if($hasAggregatedCons)
                                             <ul class="list-unstyled mb-0">
                                                 @foreach($aggregatedCons as $con)
                                                 @php $conDesc = !empty($con->description) ? $con->description : 'Explanation and details regarding ' . $con->text . '.'; @endphp
@@ -622,6 +627,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                 </li>
                                                 @endforeach
                                             </ul>
+                                            @else
+                                            <p class="text-muted mb-0" style="font-size: 14px;">{{ static_text('no_recurring_cons') ?: 'No recurring cons.' }}</p>
+                                            @endif
                                         </div>
                                     </div>
                                 </div>
@@ -648,7 +656,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     <div class="tab-pane fade show active" id="pros-content" role="tabpanel" aria-labelledby="pros-tab">
                                         <div class="card card-bordered h-100" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
                                             <div class="card-body">
-                                                <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">Pros</p>
+                                                <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">{{ static_text('pros_label') ?: 'Pros' }}</p>
+                                                @if($hasAggregatedPros)
                                                 <ul class="list-unstyled mb-0">
                                                     @foreach($aggregatedPros as $pro)
                                                     @php $proDesc = !empty($pro->description) ? $pro->description : 'Explanation and details regarding ' . $pro->text . '.'; @endphp
@@ -667,6 +676,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                     </li>
                                                     @endforeach
                                                 </ul>
+                                                @else
+                                                <p class="text-muted mb-0" style="font-size: 14px;">{{ static_text('no_recurring_pros') ?: 'No recurring pros.' }}</p>
+                                                @endif
                                             </div>
                                         </div>
                                     </div>
@@ -675,7 +687,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     <div class="tab-pane fade" id="cons-content" role="tabpanel" aria-labelledby="cons-tab">
                                         <div class="card card-bordered h-100" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
                                             <div class="card-body">
-                                                <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">Cons</p>
+                                                <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">{{ static_text('cons_label') ?: 'Cons' }}</p>
+                                                @if($hasAggregatedCons)
                                                 <ul class="list-unstyled mb-0">
                                                     @foreach($aggregatedCons as $con)
                                                     @php $conDesc = !empty($con->description) ? $con->description : 'Explanation and details regarding ' . $con->text . '.'; @endphp
@@ -694,6 +707,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                     </li>
                                                     @endforeach
                                                 </ul>
+                                                @else
+                                                <p class="text-muted mb-0" style="font-size: 14px;">{{ static_text('no_recurring_cons') ?: 'No recurring cons.' }}</p>
+                                                @endif
                                             </div>
                                         </div>
                                     </div>
@@ -3262,7 +3278,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                 <a href="#top" class="sticky-nav-item active" data-target="top">
                                                     <span>Overview</span>
                                                 </a>
-                                                @if (isset($aggregatedPros) && isset($aggregatedCons) && count($aggregatedPros) > 0 && count($aggregatedCons) > 0)
+                                                @if ((isset($aggregatedPros) && count($aggregatedPros) > 0) || (isset($aggregatedCons) && count($aggregatedCons) > 0))
                                                 <a href="#section-pros-cons" class="sticky-nav-item" data-target="section-pros-cons">
                                                     <span>Pros & cons</span>
                                                 </a>
@@ -3332,7 +3348,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                             </button>
                                             <ul class="dropdown-menu msbn-dropdown-menu w-100" aria-labelledby="msbnCurrentSection" style="border-radius: 8px; box-shadow: 0 -4px 12px rgba(0,0,0,0.1); border: 1px solid #e2e8f0; margin-bottom: 10px; min-width: 100%;">
                                                 <li><a class="dropdown-item msbn-item active" href="#top" data-target="section1">{{ static_text('tab_overview') ?: 'Overview' }}</a></li>
-                                                @if (isset($aggregatedPros) && isset($aggregatedCons) && count($aggregatedPros) > 0 && count($aggregatedCons) > 0)
+                                                @if ((isset($aggregatedPros) && count($aggregatedPros) > 0) || (isset($aggregatedCons) && count($aggregatedCons) > 0))
                                                 <li><a class="dropdown-item msbn-item" href="#section-pros-cons" data-target="section-pros-cons">{{ static_text('tab_pros_cons') ?: 'Pros & cons' }}</a></li>
                                                 @endif
                                                 @if (!empty($hasServicesSection))

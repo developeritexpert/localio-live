@@ -1213,68 +1213,11 @@
                                         $topPros = collect();
                                         $topCons = collect();
 
-                                        if ($bizRevCount >= 10) {
-                                            $aggregatedProCons = \Illuminate\Support\Facades\DB::table('review_pro_cons')
-                                                ->join('reviews', 'review_pro_cons.review_id', '=', 'reviews.id')
-                                                ->join('category_pro_cons', 'review_pro_cons.category_pro_con_id', '=', 'category_pro_cons.id')
-                                                ->where('reviews.business_id', $biz->id)
-                                                ->whereIn('reviews.status', ['published', 'active'])
-                                                ->select('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text', \Illuminate\Support\Facades\DB::raw('COUNT(review_pro_cons.review_id) as reviews_count'))
-                                                ->groupBy('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text')
-                                                ->orderByDesc('reviews_count')
-                                                ->get();
-
-                                            $topPros = $aggregatedProCons->where('type', 'pro')->values()->take(5);
-                                            $topCons = $aggregatedProCons->where('type', 'con')->values()->take(5);
-
-                                            if ($topPros->isEmpty() && $topCons->isEmpty() && $biz->proCons && $biz->proCons->isNotEmpty()) {
-                                                $topPros = $biz->proCons->where('type', 'pro')->map(function($item) {
-                                                    return (object)[
-                                                        'id'            => $item->id,
-                                                        'type'          => 'pro',
-                                                        'text'          => $item->text,
-                                                        'reviews_count' => null,
-                                                    ];
-                                                })->values()->take(5);
-
-                                                $topCons = $biz->proCons->where('type', 'con')->map(function($item) {
-                                                    return (object)[
-                                                        'id'            => $item->id,
-                                                        'type'          => 'con',
-                                                        'text'          => $item->text,
-                                                        'reviews_count' => null,
-                                                    ];
-                                                })->values()->take(5);
-                                            }
-                                        } else {
-                                            // When < 10 reviews: ONLY show manually added pros and cons (from business_pro_cons) ordered by weight DESC
-                                            if ($biz->proCons && $biz->proCons->isNotEmpty()) {
-                                                $biz->loadMissing(['proCons.categoryProCon']);
-                                                $topPros = $biz->proCons->where('type', 'pro')->sortByDesc(fn($item) => $item->weight ?? 5)->map(function($item) {
-                                                    return (object)[
-                                                        'id'            => $item->id,
-                                                        'type'          => 'pro',
-                                                        'text'          => $item->text,
-                                                        'description'   => !empty($item->description) ? $item->description : optional($item->categoryProCon)->description,
-                                                        'weight'        => $item->weight ?? 5,
-                                                        'reviews_count' => null,
-                                                    ];
-                                                })->values()->take(5);
-
-                                                $topCons = $biz->proCons->where('type', 'con')->sortByDesc(fn($item) => $item->weight ?? 5)->map(function($item) {
-                                                    return (object)[
-                                                        'id'            => $item->id,
-                                                        'type'          => 'con',
-                                                        'text'          => $item->text,
-                                                        'description'   => !empty($item->description) ? $item->description : optional($item->categoryProCon)->description,
-                                                        'weight'        => $item->weight ?? 5,
-                                                        'reviews_count' => null,
-                                                    ];
-                                                })->values()->take(5);
-                                            }
-                                        }
+                                        $resolvedListingProsCons = $biz->resolveDisplayProsCons($bizRevCount, false);
+                                        $topPros = $resolvedListingProsCons['pros']->take(5);
+                                        $topCons = $resolvedListingProsCons['cons']->take(5);
                                     @endphp
-                                    @if($topPros->isNotEmpty() && $topCons->isNotEmpty())
+                                    @if($topPros->isNotEmpty() || $topCons->isNotEmpty())
                                     <div class="col-lg-12 mt-2 mb-4 pros-cons-wrapper mt-4">
                                         <div class="pros-cons-header mb-3">
                                             <h3 style="margin-bottom: 8px;">
@@ -1286,7 +1229,8 @@
                                             <div class="col-md-6">
                                                 <div class="card card-bordered h-100" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
                                                     <div class="card-body">
-                                                        <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">Pros</p>
+                                                        <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">{{ static_text('pros_label') ?: 'Pros' }}</p>
+                                                        @if($topPros->isNotEmpty())
                                                         <ul class="list-unstyled mb-0">
                                                             @foreach($topPros as $pro)
                                                             <li class="d-flex align-items-start mb-2">
@@ -1299,13 +1243,17 @@
                                                             </li>
                                                             @endforeach
                                                         </ul>
+                                                        @else
+                                                        <p class="text-muted mb-0" style="font-size: 14px;">{{ static_text('no_recurring_pros') ?: 'No recurring pros.' }}</p>
+                                                        @endif
                                                     </div>
                                                 </div>
                                             </div>
                                             <div class="col-md-6">
                                                 <div class="card card-bordered h-100" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
                                                     <div class="card-body">
-                                                        <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">Cons</p>
+                                                        <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">{{ static_text('cons_label') ?: 'Cons' }}</p>
+                                                        @if($topCons->isNotEmpty())
                                                         <ul class="list-unstyled mb-0">
                                                             @foreach($topCons as $con)
                                                             <li class="d-flex align-items-start mb-2">
@@ -1318,6 +1266,9 @@
                                                             </li>
                                                             @endforeach
                                                         </ul>
+                                                        @else
+                                                        <p class="text-muted mb-0" style="font-size: 14px;">{{ static_text('no_recurring_cons') ?: 'No recurring cons.' }}</p>
+                                                        @endif
                                                     </div>
                                                 </div>
                                             </div>
@@ -1570,42 +1521,9 @@
                                                     : $biz->reviews()->whereIn('status', ['published', 'active'])->get();
                                                 $bReviewCount = $bReviews->count();
 
-                                                if ($bReviewCount >= 10) {
-                                                    $topPro = \Illuminate\Support\Facades\DB::table('review_pro_cons')
-                                                        ->join('reviews', 'review_pro_cons.review_id', '=', 'reviews.id')
-                                                        ->join('category_pro_cons', 'review_pro_cons.category_pro_con_id', '=', 'category_pro_cons.id')
-                                                        ->where('reviews.business_id', $biz->id)
-                                                        ->whereIn('reviews.status', ['published', 'active'])
-                                                        ->where('category_pro_cons.type', 'pro')
-                                                        ->select('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text', \Illuminate\Support\Facades\DB::raw('COUNT(review_pro_cons.review_id) as reviews_count'))
-                                                        ->groupBy('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text')
-                                                        ->orderByDesc('reviews_count')
-                                                        ->first();
-        
-                                                    $topCon = \Illuminate\Support\Facades\DB::table('review_pro_cons')
-                                                        ->join('reviews', 'review_pro_cons.review_id', '=', 'reviews.id')
-                                                        ->join('category_pro_cons', 'review_pro_cons.category_pro_con_id', '=', 'category_pro_cons.id')
-                                                        ->where('reviews.business_id', $biz->id)
-                                                        ->whereIn('reviews.status', ['published', 'active'])
-                                                        ->where('category_pro_cons.type', 'con')
-                                                        ->select('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text', \Illuminate\Support\Facades\DB::raw('COUNT(review_pro_cons.review_id) as reviews_count'))
-                                                        ->groupBy('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text')
-                                                        ->orderByDesc('reviews_count')
-                                                        ->first();
-                                                } else {
-                                                    $manPro = $biz->proCons ? $biz->proCons->where('type', 'pro')->first() : null;
-                                                    $manCon = $biz->proCons ? $biz->proCons->where('type', 'con')->first() : null;
-
-                                                    $topPro = $manPro ? (object)[
-                                                        'text' => $manPro->text,
-                                                        'reviews_count' => null,
-                                                    ] : null;
-
-                                                    $topCon = $manCon ? (object)[
-                                                        'text' => $manCon->text,
-                                                        'reviews_count' => null,
-                                                    ] : null;
-                                                }
+                                                $resolvedTopProsCons = $biz->resolveDisplayProsCons($bReviewCount, false);
+                                                $topPro = $resolvedTopProsCons['pros']->first();
+                                                $topCon = $resolvedTopProsCons['cons']->first();
                                             @endphp
                                         <tr style="border-bottom: 1px solid #f1f5f9; {{ $loop->first ? 'background-color: #f8fafc;' : '' }}">
                                             <td style="padding: 14px 18px; font-weight: 500; color: #002347;">

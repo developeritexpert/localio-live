@@ -744,42 +744,14 @@ class BusinessEdit extends Component
 
     public function updatedSelectedSubCategories($value)
     {
-        // When secondary categories or sub-categories are checked/unchecked, refresh pros & cons options
+        // Pros & cons are strictly determined by the primary category (or its parent); secondary categories do not change options.
         $this->loadCategoryProCons($this->selected_category);
     }
 
     public function loadCategoryProCons($categoryId = null)
     {
         $categoryId = $categoryId ?: $this->selected_category;
-
-        $categoryIds = [];
-        if ($categoryId) {
-            $categoryIds[] = (int)$categoryId;
-            $category = \App\Models\Category::find($categoryId);
-            if ($category) {
-                if ($category->parent_id) {
-                    $categoryIds[] = (int)$category->parent_id;
-                }
-                $childIds = \App\Models\Category::where('parent_id', $category->id)->pluck('id')->map(fn($id) => (int)$id)->toArray();
-                $categoryIds = array_merge($categoryIds, $childIds);
-            }
-        }
-
-        if (!empty($this->selected_sub_categories)) {
-            foreach ($this->selected_sub_categories as $subId) {
-                $categoryIds[] = (int)$subId;
-                $subCat = \App\Models\Category::find($subId);
-                if ($subCat) {
-                    if ($subCat->parent_id) {
-                        $categoryIds[] = (int)$subCat->parent_id;
-                    }
-                    $childIds = \App\Models\Category::where('parent_id', $subCat->id)->pluck('id')->map(fn($id) => (int)$id)->toArray();
-                    $categoryIds = array_merge($categoryIds, $childIds);
-                }
-            }
-        }
-
-        $categoryIds = array_values(array_unique(array_filter($categoryIds)));
+        $categoryIds = \App\Models\Business::resolveAllowedProConCategoryIds($categoryId ? (int)$categoryId : null);
 
         if (empty($categoryIds)) {
             $this->availableCategoryPros = [];
@@ -1238,7 +1210,8 @@ class BusinessEdit extends Component
             $this->loadCategoryProCons($this->selected_category);
         }
 
-        // Load existing Pros (linking to category_pro_con_id) ordered by weight DESC
+        // Load existing Pros (restricted strictly to primary/parent category options) ordered by weight DESC
+        $allowedProIds = collect($this->availableCategoryPros)->pluck('id')->map(fn($v) => (int)$v)->all();
         $this->businessPros = $business->proCons->where('type', 'pro')->sortByDesc(fn($pc) => $pc->weight ?? 5)->map(function($pc) {
             $catId = $pc->category_pro_con_id;
             if (!$catId && !empty($pc->text)) {
@@ -1255,9 +1228,11 @@ class BusinessEdit extends Component
                 'description'         => $pc->description ?? '',
                 'weight'              => $pc->weight ?? 5,
             ];
-        })->values()->toArray();
+        })->filter(fn($item) => !empty($item['category_pro_con_id']) && in_array((int)$item['category_pro_con_id'], $allowedProIds, true))
+          ->values()->toArray();
 
-        // Load existing Cons (linking to category_pro_con_id) ordered by weight DESC
+        // Load existing Cons (restricted strictly to primary/parent category options) ordered by weight DESC
+        $allowedConIds = collect($this->availableCategoryCons)->pluck('id')->map(fn($v) => (int)$v)->all();
         $this->businessCons = $business->proCons->where('type', 'con')->sortByDesc(fn($pc) => $pc->weight ?? 5)->map(function($pc) {
             $catId = $pc->category_pro_con_id;
             if (!$catId && !empty($pc->text)) {
@@ -1274,7 +1249,8 @@ class BusinessEdit extends Component
                 'description'         => $pc->description ?? '',
                 'weight'              => $pc->weight ?? 5,
             ];
-        })->values()->toArray();
+        })->filter(fn($item) => !empty($item['category_pro_con_id']) && in_array((int)$item['category_pro_con_id'], $allowedConIds, true))
+          ->values()->toArray();
 
         $this->pro_cons_intro = $business->pro_cons_intro ?? '';
         $this->pro_cons_summary = $business->pro_cons_summary ?? '';
@@ -1616,62 +1592,60 @@ class BusinessEdit extends Component
     public function saveProsCons($businessId)
     {
         \App\Models\BusinessProCon::where('business_id', $businessId)->delete();
+        $allowedCategoryIds = \App\Models\Business::resolveAllowedProConCategoryIds($this->selected_category ? (int)$this->selected_category : null);
+        if (empty($allowedCategoryIds)) {
+            return;
+        }
+
+        $validById = \App\Models\CategoryProCon::whereIn('category_id', $allowedCategoryIds)
+            ->where('status', 1)
+            ->get()
+            ->keyBy('id');
+
         $proConsToInsert = [];
         foreach ($this->businessPros as $pro) {
             $catProConId = !empty($pro['category_pro_con_id']) ? (int)$pro['category_pro_con_id'] : null;
-            $text = trim($pro['text'] ?? '');
+            $matchedModel = $catProConId ? $validById->get($catProConId) : null;
+            if (!$matchedModel || $matchedModel->type !== 'pro') {
+                continue;
+            }
             $desc = trim($pro['description'] ?? '');
-            if (!$text && $catProConId) {
-                $found = collect($this->availableCategoryPros)->firstWhere('id', $catProConId);
-                $text = $found['text'] ?? '';
-                if (!$text) {
-                    $text = \App\Models\CategoryProCon::where('id', $catProConId)->value('text') ?? '';
-                }
-                if (!$desc && $found && !empty($found['description'])) {
-                    $desc = $found['description'];
-                }
+            if ($desc === '' && !empty($matchedModel->description)) {
+                $desc = $matchedModel->description;
             }
             $weight = (isset($pro['weight']) && $pro['weight'] !== '') ? max(1, min(10, (int)$pro['weight'])) : 5;
-            if (!empty($text)) {
-                $proConsToInsert[] = [
-                    'business_id'         => $businessId,
-                    'category_pro_con_id' => $catProConId,
-                    'type'                => 'pro',
-                    'text'                => $text,
-                    'description'         => $desc ?: null,
-                    'weight'              => $weight,
-                    'created_at'          => now(),
-                    'updated_at'          => now(),
-                ];
-            }
+            $proConsToInsert[] = [
+                'business_id'         => $businessId,
+                'category_pro_con_id' => $matchedModel->id,
+                'type'                => 'pro',
+                'text'                => $matchedModel->text,
+                'description'         => $desc ?: null,
+                'weight'              => $weight,
+                'created_at'          => now(),
+                'updated_at'          => now(),
+            ];
         }
         foreach ($this->businessCons as $con) {
             $catProConId = !empty($con['category_pro_con_id']) ? (int)$con['category_pro_con_id'] : null;
-            $text = trim($con['text'] ?? '');
+            $matchedModel = $catProConId ? $validById->get($catProConId) : null;
+            if (!$matchedModel || $matchedModel->type !== 'con') {
+                continue;
+            }
             $desc = trim($con['description'] ?? '');
-            if (!$text && $catProConId) {
-                $found = collect($this->availableCategoryCons)->firstWhere('id', $catProConId);
-                $text = $found['text'] ?? '';
-                if (!$text) {
-                    $text = \App\Models\CategoryProCon::where('id', $catProConId)->value('text') ?? '';
-                }
-                if (!$desc && $found && !empty($found['description'])) {
-                    $desc = $found['description'];
-                }
+            if ($desc === '' && !empty($matchedModel->description)) {
+                $desc = $matchedModel->description;
             }
             $weight = (isset($con['weight']) && $con['weight'] !== '') ? max(1, min(10, (int)$con['weight'])) : 5;
-            if (!empty($text)) {
-                $proConsToInsert[] = [
-                    'business_id'         => $businessId,
-                    'category_pro_con_id' => $catProConId,
-                    'type'                => 'con',
-                    'text'                => $text,
-                    'description'         => $desc ?: null,
-                    'weight'              => $weight,
-                    'created_at'          => now(),
-                    'updated_at'          => now(),
-                ];
-            }
+            $proConsToInsert[] = [
+                'business_id'         => $businessId,
+                'category_pro_con_id' => $matchedModel->id,
+                'type'                => 'con',
+                'text'                => $matchedModel->text,
+                'description'         => $desc ?: null,
+                'weight'              => $weight,
+                'created_at'          => now(),
+                'updated_at'          => now(),
+            ];
         }
         if (!empty($proConsToInsert)) {
             \App\Models\BusinessProCon::insert($proConsToInsert);
@@ -1861,6 +1835,7 @@ class BusinessEdit extends Component
             $items = [$data];
         }
 
+        $this->loadCategoryProCons($this->selected_category);
         $newPros = [];
         $newCons = [];
 
@@ -1870,10 +1845,14 @@ class BusinessEdit extends Component
             $text = trim($item['text'] ?? ($item['name'] ?? ''));
             $desc = trim($item['description'] ?? ($item['desc'] ?? ''));
             $weight = (isset($item['weight']) && $item['weight'] !== '') ? max(1, min(10, (int)$item['weight'])) : 5;
-            $catId = $item['category_pro_con_id'] ?? ($item['id'] ?? null);
+            $rawCatId = $item['category_pro_con_id'] ?? ($item['id'] ?? null);
 
             $availableList = ($type === 'con') ? $this->availableCategoryCons : $this->availableCategoryPros;
-            if (!$catId && !empty($text)) {
+            $matched = null;
+            if ($rawCatId) {
+                $matched = collect($availableList)->firstWhere('id', (int)$rawCatId);
+            }
+            if (!$matched && !empty($text)) {
                 $matched = collect($availableList)->first(function($opt) use ($text, $item) {
                     if (strcasecmp($opt['text'], $text) === 0) return true;
                     if (!empty($item['aliases']) && is_array($item['aliases'])) {
@@ -1883,17 +1862,20 @@ class BusinessEdit extends Component
                     }
                     return false;
                 });
-                if ($matched) {
-                    $catId = $matched['id'];
-                    if (empty($desc) && !empty($matched['description'])) {
-                        $desc = $matched['description'];
-                    }
-                }
+            }
+
+            // Skip / hide any item from JSON that does not belong to this business's primary/parent category.
+            if (!$matched) {
+                continue;
+            }
+
+            if (empty($desc) && !empty($matched['description'])) {
+                $desc = $matched['description'];
             }
 
             $entry = [
-                'category_pro_con_id' => $catId ?: '',
-                'text'                => $text,
+                'category_pro_con_id' => $matched['id'],
+                'text'                => $matched['text'],
                 'description'         => $desc,
                 'weight'              => $weight,
             ];
@@ -2659,23 +2641,49 @@ class BusinessEdit extends Component
             $populated++;
         }
 
-        // --- Pros (each non-empty line = one pro) ---
+        // --- Pros (each non-empty line = one pro matching primary/parent category) ---
         if (array_key_exists('pros', $sections) && $sections['pros'] !== '') {
+            $this->loadCategoryProCons($this->selected_category);
             $lines = array_values(array_filter(
                 array_map('trim', explode(PHP_EOL, $sections['pros'])),
                 fn($l) => $l !== ''
             ));
-            $this->businessPros = array_map(fn($t) => ['text' => $t], $lines);
+            $mappedPros = [];
+            foreach ($lines as $line) {
+                $matched = collect($this->availableCategoryPros)->first(fn($opt) => strcasecmp($opt['text'], $line) === 0);
+                if ($matched) {
+                    $mappedPros[] = [
+                        'category_pro_con_id' => $matched['id'],
+                        'text'                => $matched['text'],
+                        'description'         => $matched['description'] ?? '',
+                        'weight'              => 5,
+                    ];
+                }
+            }
+            $this->businessPros = $mappedPros;
             $populated++;
         }
 
-        // --- Cons (each non-empty line = one con) ---
+        // --- Cons (each non-empty line = one con matching primary/parent category) ---
         if (array_key_exists('cons', $sections) && $sections['cons'] !== '') {
+            $this->loadCategoryProCons($this->selected_category);
             $lines = array_values(array_filter(
                 array_map('trim', explode(PHP_EOL, $sections['cons'])),
                 fn($l) => $l !== ''
             ));
-            $this->businessCons = array_map(fn($t) => ['text' => $t], $lines);
+            $mappedCons = [];
+            foreach ($lines as $line) {
+                $matched = collect($this->availableCategoryCons)->first(fn($opt) => strcasecmp($opt['text'], $line) === 0);
+                if ($matched) {
+                    $mappedCons[] = [
+                        'category_pro_con_id' => $matched['id'],
+                        'text'                => $matched['text'],
+                        'description'         => $matched['description'] ?? '',
+                        'weight'              => 5,
+                    ];
+                }
+            }
+            $this->businessCons = $mappedCons;
             $populated++;
         }
 

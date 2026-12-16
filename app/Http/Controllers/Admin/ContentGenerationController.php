@@ -2066,29 +2066,13 @@ class ContentGenerationController extends Controller
             $subcategoryName = $business->subCategories->pluck('name')->filter()->implode(', ');
 
             // Contextual pros/cons list for pros_cons field (includes IDs for strict selection)
-            $availableProsStr = "- [ID: 1] High reliability\n- [ID: 2] Good value for money\n- [ID: 3] Affordable pricing\n- [ID: 4] Easy to use interface\n- [ID: 5] 24/7 expert customer support\n- [ID: 6] Fast performance\n- [ID: 7] Comprehensive features";
-            $availableConsStr = "- [ID: 8] Steep learning curve\n- [ID: 9] Limited advanced features\n- [ID: 10] Hidden additional fees\n- [ID: 11] Unclear pricing\n- [ID: 12] Occasional support delays";
-            $parentCatIds = [];
-            if ($business->category && !empty($business->category->parent_id)) {
-                $parentCatIds[] = (int)$business->category->parent_id;
-            }
-            if ($business->subCategories) {
-                foreach ($business->subCategories as $sc) {
-                    if (!empty($sc->parent_id)) {
-                        $parentCatIds[] = (int)$sc->parent_id;
-                    }
-                }
-            }
-            $allBusinessCatIds = array_values(array_unique(array_filter(array_merge(
-                [$business->category_id],
-                $parentCatIds,
-                $business->subCategories ? $business->subCategories->pluck('id')->toArray() : []
-            ))));
-            if (!empty($allBusinessCatIds)) {
-                $catProCons = \App\Models\CategoryProCon::whereIn('category_id', $allBusinessCatIds)->where('status', 1)->get();
-                if ($catProCons->isEmpty()) {
-                    $catProCons = \App\Models\CategoryProCon::where('status', 1)->take(30)->get();
-                }
+            $allowedProConCatIds = $business->getAllowedProConCategoryIds();
+            $availableProsStr = 'None available';
+            $availableConsStr = 'None available';
+            if (!empty($allowedProConCatIds)) {
+                $catProCons = \App\Models\CategoryProCon::whereIn('category_id', $allowedProConCatIds)
+                    ->where('status', 1)
+                    ->get();
                 $prosList = $catProCons->where('type', 'pro')->map(fn($p) => "[ID: {$p->id}] {$p->text}")->filter()->values()->toArray();
                 $consList = $catProCons->where('type', 'con')->map(fn($c) => "[ID: {$c->id}] {$c->text}")->filter()->values()->toArray();
                 if (!empty($prosList)) $availableProsStr = "- " . implode("\n- ", $prosList);
@@ -5373,23 +5357,18 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
     {
         $businessId = $business->id;
 
-        // Gather all category IDs the business belongs to (including parent categories)
-        $parentCatIds = [];
-        if ($business->category && !empty($business->category->parent_id)) {
-            $parentCatIds[] = (int)$business->category->parent_id;
-        }
-        if ($business->subCategories) {
-            foreach ($business->subCategories as $sc) {
-                if (!empty($sc->parent_id)) {
-                    $parentCatIds[] = (int)$sc->parent_id;
-                }
+        // Restrict pros & cons strictly to the business's primary category (or its parent if subcategory).
+        // Secondary subcategories and unrelated categories are excluded; wrong-category JSON items are skipped/hidden.
+        $allowedCategoryIds = $business->getAllowedProConCategoryIds();
+        if (empty($allowedCategoryIds)) {
+            if (\App\Models\BusinessProCon::where('business_id', $businessId)->exists()) {
+                \App\Models\BusinessProCon::where('business_id', $businessId)->delete();
+                $business->pro_cons_intro = '';
+                $business->pro_cons_summary = '';
+                $business->save();
             }
+            return 0;
         }
-        $allCategoryIds = array_values(array_unique(array_filter(array_merge(
-            [$business->category_id],
-            $parentCatIds,
-            $business->subCategories ? $business->subCategories->pluck('id')->toArray() : []
-        ))));
 
         $rawItems = [];
         if (isset($data['pros_cons']) && is_array($data['pros_cons'])) {
@@ -5416,12 +5395,13 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             $rawCons = $data['con_ids'] ?? ($data['cons'] ?? []);
         }
 
-        $normalizeList = function($items, $defaultType) use ($allCategoryIds) {
+        $normalizeList = function($items, $defaultType) use ($allowedCategoryIds) {
             if (!is_array($items)) {
                 $items = array_filter(array_map('trim', explode("\n", (string)$items)));
             }
 
             $results = [];
+            $seenIds = [];
             foreach ($items as $item) {
                 $id = null;
                 $text = null;
@@ -5447,31 +5427,19 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
                 $found = null;
                 if ($id) {
-                    $query = \App\Models\CategoryProCon::where('id', (int)$id)->where('type', $defaultType)->where('status', 1);
-                    if (!empty($allCategoryIds)) {
-                        $found = (clone $query)->whereIn('category_id', $allCategoryIds)->first();
-                    }
-                    if (!$found) {
-                        $found = $query->first();
-                    }
+                    $found = \App\Models\CategoryProCon::where('id', (int)$id)
+                        ->whereIn('category_id', $allowedCategoryIds)
+                        ->where('type', $defaultType)
+                        ->where('status', 1)
+                        ->first();
                 }
 
                 if (!$found && !empty($text)) {
                     $cleanText = trim($text);
-                    $query = \App\Models\CategoryProCon::where('type', $defaultType)->where('status', 1);
-                    if (!empty($allCategoryIds)) {
-                        $found = (clone $query)->whereIn('category_id', $allCategoryIds)
-                            ->where(function($q) use ($cleanText, $aliases) {
-                                $q->whereRaw('LOWER(text) = ?', [strtolower($cleanText)])
-                                  ->orWhereJsonContains('aliases', $cleanText);
-                                foreach ($aliases as $al) {
-                                    $q->orWhereRaw('LOWER(text) = ?', [strtolower($al)])
-                                      ->orWhereJsonContains('aliases', $al);
-                                }
-                            })->first();
-                    }
-                    if (!$found) {
-                        $found = $query->where(function($q) use ($cleanText, $aliases) {
+                    $found = \App\Models\CategoryProCon::whereIn('category_id', $allowedCategoryIds)
+                        ->where('type', $defaultType)
+                        ->where('status', 1)
+                        ->where(function($q) use ($cleanText, $aliases) {
                             $q->whereRaw('LOWER(text) = ?', [strtolower($cleanText)])
                               ->orWhereJsonContains('aliases', $cleanText);
                             foreach ($aliases as $al) {
@@ -5479,11 +5447,11 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                                   ->orWhereJsonContains('aliases', $al);
                             }
                         })->first();
-                    }
                 }
 
-                // Strictly only accept and persist pros/cons that exist in the database!
-                if ($found) {
+                // Strictly only accept and persist pros/cons belonging to primary/parent category.
+                if ($found && !in_array((int)$found->id, $seenIds, true)) {
+                    $seenIds[] = (int)$found->id;
                     $finalDesc = !empty($description) ? $description : ($found->description ?: null);
                     $results[] = [
                         'category_pro_con_id' => $found->id,

@@ -126,6 +126,155 @@ class Business extends Model
     {
         return $this->hasMany(BusinessProCon::class);
     }
+
+    /**
+     * Resolve category IDs allowed for pros & cons from a primary category ID.
+     * Includes only the primary category and (when primary is a subcategory) its parent category.
+     */
+    public static function resolveAllowedProConCategoryIds(?int $primaryCategoryId): array
+    {
+        if (empty($primaryCategoryId)) {
+            return [];
+        }
+
+        $category = Category::select(['id', 'parent_id'])->find((int) $primaryCategoryId);
+        if (!$category) {
+            return [(int) $primaryCategoryId];
+        }
+
+        return array_values(array_unique(array_filter([
+            (int) $category->id,
+            $category->parent_id ? (int) $category->parent_id : null,
+        ])));
+    }
+
+    /**
+     * Category IDs from which this business's pros & cons may come (primary category + its parent).
+     * Secondary subcategories and unrelated parent categories are always excluded.
+     */
+    public function getAllowedProConCategoryIds(): array
+    {
+        if (empty($this->category_id)) {
+            return [];
+        }
+
+        if ($this->relationLoaded('category') && $this->category) {
+            return array_values(array_unique(array_filter([
+                (int) $this->category->id,
+                $this->category->parent_id ? (int) $this->category->parent_id : null,
+            ])));
+        }
+
+        return self::resolveAllowedProConCategoryIds((int) $this->category_id);
+    }
+
+    /**
+     * Return manual BusinessProCon items restricted to this business's primary/parent category.
+     */
+    public function getAllowedProCons(?string $type = null)
+    {
+        $allowedCatIds = $this->getAllowedProConCategoryIds();
+        if (empty($allowedCatIds)) {
+            return collect();
+        }
+
+        $this->loadMissing(['proCons.categoryProCon']);
+
+        return $this->proCons->filter(function ($item) use ($allowedCatIds, $type) {
+            if ($type !== null && $item->type !== $type) {
+                return false;
+            }
+            if (!$item->categoryProCon || !(bool) $item->categoryProCon->status) {
+                return false;
+            }
+            return in_array((int) $item->categoryProCon->category_id, $allowedCatIds, true);
+        })->sortByDesc(fn($item) => $item->weight ?? 5)->values();
+    }
+
+    /**
+     * Aggregated user-submitted pros & cons from published/active reviews restricted to allowed categories.
+     */
+    public function getAggregatedReviewProCons()
+    {
+        $allowedCatIds = $this->getAllowedProConCategoryIds();
+        if (empty($allowedCatIds)) {
+            return collect();
+        }
+
+        return \Illuminate\Support\Facades\DB::table('review_pro_cons')
+            ->join('reviews', 'review_pro_cons.review_id', '=', 'reviews.id')
+            ->join('category_pro_cons', 'review_pro_cons.category_pro_con_id', '=', 'category_pro_cons.id')
+            ->where('reviews.business_id', $this->id)
+            ->whereIn('reviews.status', ['published', 'active'])
+            ->where('category_pro_cons.status', 1)
+            ->whereIn('category_pro_cons.category_id', $allowedCatIds)
+            ->select(
+                'category_pro_cons.id',
+                'category_pro_cons.type',
+                'category_pro_cons.text',
+                'category_pro_cons.description',
+                \Illuminate\Support\Facades\DB::raw('COUNT(review_pro_cons.review_id) as review_count'),
+                \Illuminate\Support\Facades\DB::raw('COUNT(review_pro_cons.review_id) as reviews_count')
+            )
+            ->groupBy('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text', 'category_pro_cons.description')
+            ->orderByDesc('review_count')
+            ->get();
+    }
+
+    /**
+     * Resolve display pros & cons respecting the 10-review threshold and primary/parent category restriction.
+     *
+     * @return array{pros: \Illuminate\Support\Collection, cons: \Illuminate\Support\Collection, aggregated: \Illuminate\Support\Collection}
+     */
+    public function resolveDisplayProsCons(?int $approvedReviewCount = null, bool $includeFallbackReviewCount = false): array
+    {
+        $reviewCount = $approvedReviewCount ?? (int) $this->approved_reviews_count;
+        $aggregated = $this->getAggregatedReviewProCons();
+
+        $mapManual = function ($items, ?int $fallbackCount = null) {
+            return $items->map(function ($item) use ($fallbackCount) {
+                $obj = (object) [
+                    'id'          => $item->id,
+                    'type'        => $item->type,
+                    'text'        => $item->text,
+                    'description' => !empty($item->description) ? $item->description : optional($item->categoryProCon)->description,
+                    'weight'      => $item->weight ?? 5,
+                ];
+                if ($fallbackCount !== null) {
+                    $obj->review_count = $fallbackCount;
+                    $obj->reviews_count = $fallbackCount;
+                }
+                return $obj;
+            })->values();
+        };
+
+        if ($reviewCount < 10) {
+            return [
+                'pros'       => $mapManual($this->getAllowedProCons('pro')),
+                'cons'       => $mapManual($this->getAllowedProCons('con')),
+                'aggregated' => $aggregated,
+            ];
+        }
+
+        $pros = $aggregated->where('type', 'pro')->values();
+        $cons = $aggregated->where('type', 'con')->values();
+
+        if ($aggregated->isEmpty()) {
+            $fallbackCount = $includeFallbackReviewCount ? 1 : null;
+            $allowedPros = $this->getAllowedProCons('pro');
+            $allowedCons = $this->getAllowedProCons('con');
+            if ($allowedPros->isNotEmpty() || $allowedCons->isNotEmpty()) {
+                $pros = $mapManual($allowedPros, $fallbackCount);
+                $cons = $mapManual($allowedCons, $fallbackCount);
+            }
+        }
+
+        return [
+            'pros'       => $pros,
+            'cons'       => $cons,
+            'aggregated' => $aggregated,
+        ];
+    }
     public function offerings()
     {
         return $this->hasMany(BusinessOffering::class);

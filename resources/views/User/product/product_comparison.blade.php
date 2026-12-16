@@ -804,69 +804,9 @@
                                 ? $b->reviews->whereIn('status', ['published', 'active'])->count()
                                 : ($b->approved_reviews_count ?? 0);
 
-                            if ($bRevCount < 10) {
-                                // Less than 10 reviews: ONLY show manually added pros and cons (from business_pro_cons)
-                                $manualProsCons = $b->relationLoaded('proCons') ? $b->proCons : ($b->proCons ?? collect());
-                                $pros = $manualProsCons->where('type', 'pro')->sortByDesc(fn($item) => $item->weight ?? 5)->map(function($item) {
-                                    return (object)[
-                                        'id'           => $item->id,
-                                        'type'         => 'pro',
-                                        'text'         => $item->text,
-                                        'description'  => !empty($item->description) ? $item->description : optional($item->categoryProCon)->description,
-                                        'weight'       => $item->weight ?? 5,
-                                        'review_count' => null,
-                                    ];
-                                })->values();
-
-                                $cons = $manualProsCons->where('type', 'con')->sortByDesc(fn($item) => $item->weight ?? 5)->map(function($item) {
-                                    return (object)[
-                                        'id'           => $item->id,
-                                        'type'         => 'con',
-                                        'text'         => $item->text,
-                                        'description'  => !empty($item->description) ? $item->description : optional($item->categoryProCon)->description,
-                                        'weight'       => $item->weight ?? 5,
-                                        'review_count' => null,
-                                    ];
-                                })->values();
-                            } else {
-                                // 10 or more reviews: show aggregated pros & cons from user reviews
-                                $proCons = \Illuminate\Support\Facades\DB::table('review_pro_cons')
-                                    ->join('reviews', 'review_pro_cons.review_id', '=', 'reviews.id')
-                                    ->join('category_pro_cons', 'review_pro_cons.category_pro_con_id', '=', 'category_pro_cons.id')
-                                    ->where('reviews.business_id', $b->id)
-                                    ->whereIn('reviews.status', ['published', 'active'])
-                                    ->select('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text', 'category_pro_cons.description', \Illuminate\Support\Facades\DB::raw('COUNT(review_pro_cons.review_id) as review_count'))
-                                    ->groupBy('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text', 'category_pro_cons.description')
-                                    ->orderByDesc('review_count')
-                                    ->get();
-
-                                $pros = $proCons->where('type', 'pro')->values();
-                                $cons = $proCons->where('type', 'con')->values();
-
-                                // Fallback: If business has >= 10 reviews but no user-submitted pro/cons exist yet
-                                if ($pros->isEmpty() && $cons->isEmpty()) {
-                                    $manualProsCons = $b->relationLoaded('proCons') ? $b->proCons : ($b->proCons ?? collect());
-                                    if ($manualProsCons->isNotEmpty()) {
-                                        $pros = $manualProsCons->where('type', 'pro')->map(function($item) {
-                                            return (object)[
-                                                'id'           => $item->id,
-                                                'type'         => 'pro',
-                                                'text'         => $item->text,
-                                                'review_count' => null,
-                                            ];
-                                        })->values();
-
-                                        $cons = $manualProsCons->where('type', 'con')->map(function($item) {
-                                            return (object)[
-                                                'id'           => $item->id,
-                                                'type'         => 'con',
-                                                'text'         => $item->text,
-                                                'review_count' => null,
-                                            ];
-                                        })->values();
-                                    }
-                                }
-                            }
+                            $resolvedComparisonProsCons = $b->resolveDisplayProsCons($bRevCount, false);
+                            $pros = $resolvedComparisonProsCons['pros'];
+                            $cons = $resolvedComparisonProsCons['cons'];
 
                             if ($pros->count() > 0 || $cons->count() > 0) {
                                 $businessesWithProCons->put($b->id, [
