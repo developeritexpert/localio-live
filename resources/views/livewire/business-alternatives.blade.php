@@ -882,7 +882,7 @@
                                                                 <div class="auto-choice-hd" style="border: none; padding: 0; margin-bottom: 0;">
                                                                     <div class="inn_sl_hed" style="width: 100%;">
                                                                         <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations()->first()->slug]) }}">
-                                                                            <div class="sli_img choice_img top-product-logo">
+                                                                            <div class="top-product-logo">
                                                                                 <x-business-logo :business="$item" />
                                                                             </div>
                                                                         </a>
