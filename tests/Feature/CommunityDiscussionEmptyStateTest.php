@@ -96,4 +96,55 @@ class CommunityDiscussionEmptyStateTest extends TestCase
         $this->assertStringContainsString('id="previewDiscussionsList"', $html);
         $this->assertStringNotContainsString('<div class="card p-4 p-md-5 text-center discussion-empty-card"', $html);
     }
+
+    public function test_standalone_business_discussions_page_zero_and_active_states(): void
+    {
+        $admin = User::where('user_type', 'admin')->first() ?? User::first();
+        $cat = Category::create(['status' => 1, 'is_parent' => 1]);
+        CategoryTranslation::create([
+            'category_id' => $cat->id,
+            'lang_id'     => 1,
+            'name'        => 'Standalone Disc Cat',
+            'slug'        => 'standalone-disc-cat-' . uniqid(),
+        ]);
+
+        $slug = 'standalone-disc-biz-' . uniqid();
+        $biz = Business::create([
+            'status'               => 1,
+            'created_by'           => $admin->id,
+            'active_all_countries' => 1,
+            'category_id'          => $cat->id,
+        ]);
+        BusinessTranslation::create([
+            'business_id' => $biz->id,
+            'lang_id'     => 1,
+            'name'        => 'StandaloneDiscBiz',
+            'slug'        => $slug,
+            'description' => '<p>Overview</p>',
+        ]);
+        $biz->languages()->sync([1]);
+
+        $resp0 = $this->get('/en-us/' . $slug . '/discussions');
+        $resp0->assertStatus(200);
+        $html0 = $resp0->getContent();
+        $this->assertStringContainsString('discussion-empty-card', $html0);
+        $this->assertStringContainsString('Be the first to start a discussion!', $html0);
+        $this->assertStringNotContainsString('(0)', strip_tags(preg_replace('/.*?<h1[^>]*>(.*?)<\/h1>.*/s', '$1', $html0)));
+        $this->assertStringNotContainsString('discussion-composer-card', $html0);
+
+        $disc = BusinessDiscussion::create([
+            'business_id' => $biz->id,
+            'user_id'     => $admin->id,
+            'title'       => 'Standalone first question?',
+            'content'     => 'Testing active feed.',
+            'status'      => 'active',
+        ]);
+
+        $resp1 = $this->get('/en-us/' . $slug . '/discussions');
+        $resp1->assertStatus(200);
+        $html1 = $resp1->getContent();
+        $this->assertStringContainsString('discussion-composer-card', $html1);
+        $this->assertStringContainsString('id="discussion-' . $disc->id . '"', $html1);
+        $this->assertStringNotContainsString('discussion-empty-card', $html1);
+    }
 }

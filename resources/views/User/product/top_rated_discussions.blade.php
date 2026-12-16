@@ -80,7 +80,7 @@
                         <div>
                             <div class="an_lkd d-flex align-items-center gap-2 flex-wrap">
                                 <h1 style="margin: 0; color: #1e3050; line-height: 1.2;">
-                                    {{ $mainHeadline }}
+                                    {{ $totalDiscs < 1 ? trim(preg_replace('/\s*\(\s*0\s*\)/', '', (string) $mainHeadline)) : $mainHeadline }}
                                 </h1>
                             </div>
 
@@ -109,6 +109,7 @@
         <!-- Left Column: Discussion Feed -->
         <div class="col-lg-8">
 
+            @if(!$discussions->isEmpty() || request()->filled('q'))
             <!-- Inline Post Prompt Card -->
             <div class="boxshadow_border bg-white p-3 mb-3 discussion-composer-card" style="border-radius: 14px; border: 1px solid #eef2f6;">
                 <div class="d-flex align-items-center gap-2">
@@ -125,6 +126,7 @@
                     </button>
                 </div>
             </div>
+            @endif
 
             <!-- Join the Conversation Header Block -->
             <div class="mb-3 pt-2 d-none">
@@ -138,9 +140,11 @@
 
             <!-- Discussions List Container -->
             <div id="discussionsFeedContainer">
-            @if($discussions->isEmpty())
+            @if($discussions->isEmpty() && !request()->filled('q'))
+                <x-discussion-empty-card promptPlaceholder="Ask questions or share something with other Localio users…" />
+            @elseif($discussions->isEmpty())
                 <div class="boxshadow_border bg-white text-center p-4 pb-5" style="border-radius: 16px; border: 1px dashed #cbd5e1;">
-                     <div class="d-flex align-items-center gap-2 pb-3 mb-3" style="font-size: 13.5px; color: #475569; font-weight: 500; border-bottom: 1px solid #f1f5f9;     flex-wrap: wrap;">
+                     <div class="d-flex align-items-center gap-2 pb-3 mb-3" style="font-size: 13.5px; color: #475569; font-weight: 500; border-bottom: 1px solid #f1f5f9; flex-wrap: wrap;">
                     <span><strong>{{ number_format($totalDiscs) }}</strong> {{ $totalDiscs == 1 ? 'discussion' : 'discussions' }}</span>
                     <span>&bull;</span>
                     <span><strong>{{ number_format($totalComments ?? 0) }}</strong> {{ ($totalComments ?? 0) == 1 ? 'comment' : 'comments' }}</span>
@@ -164,15 +168,7 @@
                         </select>
                     </div>
                 </div>
-
-                    <div style="width: 56px; height: 56px; margin: 0 auto 10px; border-radius: 50%; background: #f0f7ff; color: #214787; display: flex; align-items: center; justify-content: center; font-size: 24px;">
-                        <img src="{{ asset('front/img/discussions.svg') }}" alt="Discussions" style="width: 28px; height: 28px;">
-                    </div>
-                    <h3 style="font-weight: 700; color: #002347; font-size: 18px;" class="mb-2">No discussions yet.</h3>
-                    <p class="text-muted mb-3 d-none" style="font-size: 14px;">Be the first to start a conversation or ask a question about {{ $bName }}!</p>
-                    <button type="button" class="blue-btn btn btn-primary px-4 py-2 fw-semibold" @if(auth()->check()) data-bs-toggle="modal" data-bs-target="#newDiscussionModal" @else onclick="openLoginModal()" @endif style="border-radius: 8px; font-size: 13.5px;">
-                        <i class="fas fa-plus me-1"></i> {{ static_text('start_discussion_button') ?: 'Start a discussion' }} 
-                    </button>
+                    <p class="text-muted m-0">{{ static_text('no_discussions_match') ?: 'No discussions match your search.' }}</p>
                 </div>
             @else
                 @foreach($discussions as $disc)
