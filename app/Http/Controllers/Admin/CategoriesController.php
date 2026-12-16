@@ -847,6 +847,8 @@ class CategoriesController extends Controller
                 }
             }
 
+            Category::clearHeaderLayoutCache();
+
             return redirect()->route('categories')->with('success', 'Category saved successfully');
         } else {
             return redirect()->route('categories')->with('error', 'Failed to save the category.');
@@ -928,6 +930,8 @@ class CategoriesController extends Controller
             $category->delete();
 
             DB::commit();
+
+            Category::clearHeaderLayoutCache();
 
             return redirect()->route('categories')->with('success', 'Category deleted successfully. All associated businesses have been preserved.');
         } catch (\Exception $e) {
@@ -1191,6 +1195,8 @@ class CategoriesController extends Controller
             $categoryTranslation->status = (int) $request->status;
             $categoryTranslation->save();
         }
+
+        Category::clearHeaderLayoutCache((int) $request->lang_id);
 
         return response()->json([
             'success' => true,

@@ -804,69 +804,9 @@
                                 ? $b->reviews->whereIn('status', ['published', 'active'])->count()
                                 : ($b->approved_reviews_count ?? 0);
 
-                            if ($bRevCount < 10) {
-                                // Less than 10 reviews: ONLY show manually added pros and cons (from business_pro_cons)
-                                $manualProsCons = $b->relationLoaded('proCons') ? $b->proCons : ($b->proCons ?? collect());
-                                $pros = $manualProsCons->where('type', 'pro')->sortByDesc(fn($item) => $item->weight ?? 5)->map(function($item) {
-                                    return (object)[
-                                        'id'           => $item->id,
-                                        'type'         => 'pro',
-                                        'text'         => $item->text,
-                                        'description'  => !empty($item->description) ? $item->description : optional($item->categoryProCon)->description,
-                                        'weight'       => $item->weight ?? 5,
-                                        'review_count' => null,
-                                    ];
-                                })->values();
-
-                                $cons = $manualProsCons->where('type', 'con')->sortByDesc(fn($item) => $item->weight ?? 5)->map(function($item) {
-                                    return (object)[
-                                        'id'           => $item->id,
-                                        'type'         => 'con',
-                                        'text'         => $item->text,
-                                        'description'  => !empty($item->description) ? $item->description : optional($item->categoryProCon)->description,
-                                        'weight'       => $item->weight ?? 5,
-                                        'review_count' => null,
-                                    ];
-                                })->values();
-                            } else {
-                                // 10 or more reviews: show aggregated pros & cons from user reviews
-                                $proCons = \Illuminate\Support\Facades\DB::table('review_pro_cons')
-                                    ->join('reviews', 'review_pro_cons.review_id', '=', 'reviews.id')
-                                    ->join('category_pro_cons', 'review_pro_cons.category_pro_con_id', '=', 'category_pro_cons.id')
-                                    ->where('reviews.business_id', $b->id)
-                                    ->whereIn('reviews.status', ['published', 'active'])
-                                    ->select('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text', 'category_pro_cons.description', \Illuminate\Support\Facades\DB::raw('COUNT(review_pro_cons.review_id) as review_count'))
-                                    ->groupBy('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text', 'category_pro_cons.description')
-                                    ->orderByDesc('review_count')
-                                    ->get();
-
-                                $pros = $proCons->where('type', 'pro')->values();
-                                $cons = $proCons->where('type', 'con')->values();
-
-                                // Fallback: If business has >= 10 reviews but no user-submitted pro/cons exist yet
-                                if ($pros->isEmpty() && $cons->isEmpty()) {
-                                    $manualProsCons = $b->relationLoaded('proCons') ? $b->proCons : ($b->proCons ?? collect());
-                                    if ($manualProsCons->isNotEmpty()) {
-                                        $pros = $manualProsCons->where('type', 'pro')->map(function($item) {
-                                            return (object)[
-                                                'id'           => $item->id,
-                                                'type'         => 'pro',
-                                                'text'         => $item->text,
-                                                'review_count' => null,
-                                            ];
-                                        })->values();
-
-                                        $cons = $manualProsCons->where('type', 'con')->map(function($item) {
-                                            return (object)[
-                                                'id'           => $item->id,
-                                                'type'         => 'con',
-                                                'text'         => $item->text,
-                                                'review_count' => null,
-                                            ];
-                                        })->values();
-                                    }
-                                }
-                            }
+                            $resolvedComparisonProsCons = $b->resolveDisplayProsCons($bRevCount, false);
+                            $pros = $resolvedComparisonProsCons['pros'];
+                            $cons = $resolvedComparisonProsCons['cons'];
 
                             if ($pros->count() > 0 || $cons->count() > 0) {
                                 $businessesWithProCons->put($b->id, [
@@ -1810,49 +1750,57 @@
     </div>
 
     <script>
+        function submitAddToComparison(productId) {
+            if (!productId) return;
+            const addUrlTemplate = "{{ route('add-to-comparison', ['locale' => app()->getLocale(), 'productId' => '__PRODUCT_ID__']) }}";
+            const targetUrl = addUrlTemplate.replace('__PRODUCT_ID__', encodeURIComponent(productId));
+
+            fetch(targetUrl, {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    currentIds: @json($businesses->pluck('id')->toArray()),
+                    comparison_slug: '{{ $comparison_slug ?? "" }}'
+                })
+            })
+            .then(response => {
+                if (!response.ok) throw response;
+                return response.json();
+            })
+            .then(data => {
+                const redirectTarget = data.redirect || data.redirect_url;
+                if (redirectTarget) {
+                    window.location.href = redirectTarget;
+                } else {
+                    window.location.reload();
+                }
+            })
+            .catch(async err => {
+                let message = 'Could not add product to comparison.';
+                if (err && typeof err.json === 'function') {
+                    try {
+                        const errJson = await err.json();
+                        message = errJson.message || errJson.error || message;
+                    } catch (_) {}
+                }
+                if (typeof toastr !== 'undefined') {
+                    toastr.error(message);
+                } else {
+                    alert(message);
+                }
+            });
+        }
+
         document.addEventListener('DOMContentLoaded', function () {
             // Handle + click on alternatives to add to comparison
             document.querySelectorAll('.alt-add-to-comp-btn').forEach(btn => {
                 btn.addEventListener('click', function (e) {
                     e.preventDefault();
-                    const productId = this.getAttribute('data-id');
-                    if (!productId) return;
-
-                    fetch("{{ route('add-to-comparison', app()->getLocale()) }}/" + productId, {
-                        method: 'POST',
-                        headers: {
-                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
-                            'Accept': 'application/json',
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({
-                            currentIds: @json($businesses->pluck('id')->toArray())
-                        })
-                    })
-                    .then(response => {
-                        if (!response.ok) throw response;
-                        return response.json();
-                    })
-                    .then(data => {
-                        if (data.redirect_url) {
-                            window.location.href = data.redirect_url;
-                        } else {
-                            window.location.reload();
-                        }
-                    })
-                    .catch(err => {
-                        if (err.json) {
-                            err.json().then(errorData => {
-                                if (typeof toastr !== 'undefined') {
-                                    toastr.error(errorData.error || 'Failed to add business to comparison');
-                                } else {
-                                    alert(errorData.error || 'Failed to add business to comparison');
-                                }
-                            });
-                        } else {
-                            console.error('Error adding to comparison:', err);
-                        }
-                    });
+                    submitAddToComparison(this.getAttribute('data-id'));
                 });
             });
         });
@@ -1923,39 +1871,7 @@
             // Click to add product to comparison
             document.querySelectorAll('.add-comp-item-row').forEach(row => {
                 row.addEventListener('click', function() {
-                    const productId = this.getAttribute('data-id');
-                    if (!productId) return;
-
-                    fetch("{{ route('add-to-comparison', app()->getLocale()) }}/" + productId, {
-                        method: 'POST',
-                        headers: {
-                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
-                            'Accept': 'application/json',
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({
-                            currentIds: @json($businesses->pluck('id')->toArray())
-                        })
-                    })
-                    .then(response => {
-                        if (!response.ok) throw response;
-                        return response.json();
-                    })
-                    .then(data => {
-                        if (data.redirect) {
-                            window.location.href = data.redirect;
-                        } else {
-                            window.location.reload();
-                        }
-                    })
-                    .catch(async error => {
-                        let message = 'Could not add product to comparison.';
-                        try {
-                            const errJson = await error.json();
-                            message = errJson.message || message;
-                        } catch (_) {}
-                        alert(message);
-                    });
+                    submitAddToComparison(this.getAttribute('data-id'));
                 });
             });
 
@@ -1991,7 +1907,7 @@
                                 window.location.href = data.redirect;
                             } else {
                                 window.location.href =
-                                    "{{ route('product-comparison', app()->getLocale()) }}";
+                                    "{{ route('product-comparison', ['locale' => app()->getLocale()]) }}";
                             }
                         })
                         .catch(async error => {

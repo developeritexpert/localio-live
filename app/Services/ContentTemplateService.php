@@ -2832,6 +2832,59 @@ class ContentTemplateService
     }
 
     /**
+     * Split formatted service guide HTML into discrete [heading, body] card items at <h2>/<h3> boundaries.
+     *
+     * @return array<int, array{heading: string, body: string}>
+     */
+    public static function parseServiceGuideItems(?string $text): array
+    {
+        $formatted = self::formatServiceGuide($text);
+        if ($formatted === '') {
+            return [];
+        }
+
+        $parts = preg_split('/(<h[23]\b[^>]*>.*?<\/h[23]>)/is', $formatted, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY);
+        if (!is_array($parts)) {
+            return [['heading' => '', 'body' => $formatted]];
+        }
+
+        $items = [];
+        $current = null;
+
+        foreach ($parts as $part) {
+            $trimmed = trim($part);
+            if ($trimmed === '') {
+                continue;
+            }
+
+            if (preg_match('/^<h[23]\b[^>]*>(.*?)<\/h[23]>$/is', $trimmed, $m)) {
+                if ($current !== null && ($current['heading'] !== '' || $current['body'] !== '')) {
+                    $items[] = $current;
+                }
+                $current = [
+                    'heading' => trim($m[1]),
+                    'body'    => '',
+                ];
+            } else {
+                if ($current === null) {
+                    $current = [
+                        'heading' => '',
+                        'body'    => $trimmed,
+                    ];
+                } else {
+                    $current['body'] = trim($current['body'] . ($current['body'] !== '' ? "\n" : '') . $trimmed);
+                }
+            }
+        }
+
+        if ($current !== null && ($current['heading'] !== '' || $current['body'] !== '')) {
+            $items[] = $current;
+        }
+
+        return $items;
+    }
+
+    /**
      * Formats business overview / description text.
      * Converts single or multiple <br> tags and newlines into semantic <p>...</p> paragraphs,
      * ensuring proper visual paragraph spacing across all devices and browsers.

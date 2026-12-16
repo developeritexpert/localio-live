@@ -957,7 +957,7 @@
                                 ])->find($selected_category) : null;
                                 $selectedMainCategoryId = $selectedCategoryModel ? ($selectedCategoryModel->parent_id ?: $selectedCategoryModel->id) : null;
 
-                                $subCategories = $allPrimaryCategories;
+                                $subCategories = $allPrimaryCategories->filter(fn($cat) => !empty($cat->parent_id))->values();
 @endphp
                                 <hr class="my-3">
                                 <div class="form-group mt-3">
@@ -1080,7 +1080,7 @@
                                     <div class="row mb-2">
                                         <div class="col-md-12">
                                             <div class="input-group">
-                                                <input type="text" x-model="search" class="form-control" placeholder="Search all categories and sub-categories...">
+                                                <input type="text" x-model="search" class="form-control" placeholder="Search sub-categories...">
                                                 <div class="input-group-append">
                                                     <button class="btn btn-outline-primary btn-sm d-none" @click="selectAll({{ json_encode($allSubCatIds) }})" type="button">
                                                         Select All
@@ -1719,6 +1719,42 @@
 
                 </div>
 
+            </div>
+
+            <!-- Business URL (Internal Only) -->
+            <div class="card card-bordered mb-4">
+                <div class="card-inner">
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <div>
+                            <h5 class="title">
+                                Business URL
+                            </h5>
+                            <p class="text-soft small mb-0">
+                                This URL is optional and won’t be published.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label" for="adminBusinessUrl">
+                            Business URL
+                        </label>
+                        <div class="form-control-wrap">
+                            <input
+                                type="url"
+                                id="adminBusinessUrl"
+                                class="form-control @error('admin_business_url') is-invalid @enderror"
+                                wire:model="admin_business_url"
+                                placeholder="https://example.com">
+                        </div>
+                        @error('admin_business_url')
+                            <div class="text-danger small mt-1">{{ $message }}</div>
+                        @enderror
+                        <div class="form-note">
+                            This URL is optional and won’t be published.
+                        </div>
+                    </div>
+                </div>
             </div>
 
         </div>

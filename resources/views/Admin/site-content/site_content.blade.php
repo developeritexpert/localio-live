@@ -197,6 +197,8 @@
                                                     'recommended_by_users' => 'Recommended By Users Label',
                                                     'pros_label' => 'Pros Label',
                                                     'cons_label' => 'Cons Label',
+                                                    'no_recurring_pros' => 'No Recurring Pros Notice',
+                                                    'no_recurring_cons' => 'No Recurring Cons Notice',
                                                     'submit_your_review_heading' => 'Submit Your Review Heading',
                                                     'write_a_review_placeholder' => 'Write a Review Placeholder',
                                                     'submit_review_button' => 'Submit Review Button Text',

@@ -1005,18 +1005,22 @@
                                 if ($endPage - $startPage + 1 < $maxVisible) { $startPage=max(1, $endPage - $maxVisible
                                     + 1); } $showLeftDots=$startPage> 2;
                                     $showRightDots = $endPage < $lastPage - 1; @endphp @if ($lastPage> 1)
-                                        <div class="btn-pages" wire:loading.class="opacity-50">
+                                        <div class="btn-pages">
                                             {{-- Previous Button (only if there's a previous page) --}}
                                             @if ($currentPage > 1)
-                                            <button type="button" wire:click="previousPage" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage" class="pagination-btn pagination-arrow">
+                                            <a href="{{ $this->getCleanUrl($currentPage - 1) }}"
+                                                aria-label="Previous page"
+                                                wire:click.prevent="previousPage"
+                                                class="pagination-btn pagination-arrow">
                                                 <i class="fa-solid fa-chevron-left"></i>
-                                            </button>
+                                            </a>
                                             @endif
 
                                             {{-- First Page --}}
                                             @if ($startPage > 1)
-                                            <button type="button" wire:click="gotoPage(1)" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage"
-                                                class="pagination-btn {{ $currentPage == 1 ? 'active' : '' }}">1</button>
+                                            <a href="{{ $this->getCleanUrl(1) }}"
+                                                wire:click.prevent="gotoPage(1)"
+                                                class="pagination-btn {{ $currentPage == 1 ? 'active' : '' }}">1</a>
 
                                             @if ($showLeftDots)
                                             <span class="pagination-dots">...</span>
@@ -1024,28 +1028,33 @@
                                             @endif
 
                                             {{-- Page Numbers --}}
-                                            @for ($page = $startPage; $page <= $endPage; $page++) <button
-                                                type="button" wire:click="gotoPage({{ $page }})" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage"
+                                            @for ($page = $startPage; $page <= $endPage; $page++)
+                                            <a href="{{ $this->getCleanUrl($page) }}"
+                                                wire:click.prevent="gotoPage({{ $page }})"
                                                 class="pagination-btn {{ $currentPage == $page ? 'active' : '' }}">
-                                                {{ $page }}</button>
-                                                @endfor
+                                                {{ $page }}</a>
+                                            @endfor
 
-                                                {{-- Last Page --}}
-                                                @if ($endPage < $lastPage) @if ($showRightDots) <span
-                                                    class="pagination-dots">...</span>
-                                                    @endif
+                                            {{-- Last Page --}}
+                                            @if ($endPage < $lastPage)
+                                                @if ($showRightDots)
+                                                <span class="pagination-dots">...</span>
+                                                @endif
 
-                                                    <button type="button" wire:click="gotoPage({{ $lastPage }})" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage"
-                                                        class="pagination-btn {{ $currentPage == $lastPage ? 'active' : '' }}">{{ $lastPage }}</button>
-                                                    @endif
+                                                <a href="{{ $this->getCleanUrl($lastPage) }}"
+                                                    wire:click.prevent="gotoPage({{ $lastPage }})"
+                                                    class="pagination-btn {{ $currentPage == $lastPage ? 'active' : '' }}">{{ $lastPage }}</a>
+                                            @endif
 
-                                                    {{-- Next Button (only if there's a next page) --}}
-                                                    @if ($currentPage < $lastPage) <button type="button" wire:click="nextPage" wire:loading.attr="disabled" wire:target="previousPage,nextPage,gotoPage"
-                                                        class="pagination-btn pagination-arrow next">
-                                                        <i class="fa-solid fa-chevron-right"></i>
-                                                        </button>
-                                                        @endif
-                                            <span wire:loading wire:target="previousPage,nextPage,gotoPage" class="ms-2 small text-muted align-self-center">Loading...</span>
+                                            {{-- Next Button (only if there's a next page) --}}
+                                            @if ($currentPage < $lastPage)
+                                            <a href="{{ $this->getCleanUrl($currentPage + 1) }}"
+                                                aria-label="Next page"
+                                                wire:click.prevent="nextPage"
+                                                class="pagination-btn pagination-arrow next">
+                                                <i class="fa-solid fa-chevron-right"></i>
+                                            </a>
+                                            @endif
                                         </div>
                                         @endif
 
@@ -1115,6 +1124,7 @@
 </div>
 <livewire:compare-bar :category-id="$category->id" />
         </section>
+        @if(($products->currentPage() ?? ($page ?? 1)) == 1)
         <!-- Remaining sections stay the same -->
         
 
@@ -1203,68 +1213,11 @@
                                         $topPros = collect();
                                         $topCons = collect();
 
-                                        if ($bizRevCount >= 10) {
-                                            $aggregatedProCons = \Illuminate\Support\Facades\DB::table('review_pro_cons')
-                                                ->join('reviews', 'review_pro_cons.review_id', '=', 'reviews.id')
-                                                ->join('category_pro_cons', 'review_pro_cons.category_pro_con_id', '=', 'category_pro_cons.id')
-                                                ->where('reviews.business_id', $biz->id)
-                                                ->whereIn('reviews.status', ['published', 'active'])
-                                                ->select('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text', \Illuminate\Support\Facades\DB::raw('COUNT(review_pro_cons.review_id) as reviews_count'))
-                                                ->groupBy('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text')
-                                                ->orderByDesc('reviews_count')
-                                                ->get();
-
-                                            $topPros = $aggregatedProCons->where('type', 'pro')->values()->take(5);
-                                            $topCons = $aggregatedProCons->where('type', 'con')->values()->take(5);
-
-                                            if ($topPros->isEmpty() && $topCons->isEmpty() && $biz->proCons && $biz->proCons->isNotEmpty()) {
-                                                $topPros = $biz->proCons->where('type', 'pro')->map(function($item) {
-                                                    return (object)[
-                                                        'id'            => $item->id,
-                                                        'type'          => 'pro',
-                                                        'text'          => $item->text,
-                                                        'reviews_count' => null,
-                                                    ];
-                                                })->values()->take(5);
-
-                                                $topCons = $biz->proCons->where('type', 'con')->map(function($item) {
-                                                    return (object)[
-                                                        'id'            => $item->id,
-                                                        'type'          => 'con',
-                                                        'text'          => $item->text,
-                                                        'reviews_count' => null,
-                                                    ];
-                                                })->values()->take(5);
-                                            }
-                                        } else {
-                                            // When < 10 reviews: ONLY show manually added pros and cons (from business_pro_cons) ordered by weight DESC
-                                            if ($biz->proCons && $biz->proCons->isNotEmpty()) {
-                                                $biz->loadMissing(['proCons.categoryProCon']);
-                                                $topPros = $biz->proCons->where('type', 'pro')->sortByDesc(fn($item) => $item->weight ?? 5)->map(function($item) {
-                                                    return (object)[
-                                                        'id'            => $item->id,
-                                                        'type'          => 'pro',
-                                                        'text'          => $item->text,
-                                                        'description'   => !empty($item->description) ? $item->description : optional($item->categoryProCon)->description,
-                                                        'weight'        => $item->weight ?? 5,
-                                                        'reviews_count' => null,
-                                                    ];
-                                                })->values()->take(5);
-
-                                                $topCons = $biz->proCons->where('type', 'con')->sortByDesc(fn($item) => $item->weight ?? 5)->map(function($item) {
-                                                    return (object)[
-                                                        'id'            => $item->id,
-                                                        'type'          => 'con',
-                                                        'text'          => $item->text,
-                                                        'description'   => !empty($item->description) ? $item->description : optional($item->categoryProCon)->description,
-                                                        'weight'        => $item->weight ?? 5,
-                                                        'reviews_count' => null,
-                                                    ];
-                                                })->values()->take(5);
-                                            }
-                                        }
+                                        $resolvedListingProsCons = $biz->resolveDisplayProsCons($bizRevCount, false);
+                                        $topPros = $resolvedListingProsCons['pros']->take(5);
+                                        $topCons = $resolvedListingProsCons['cons']->take(5);
                                     @endphp
-                                    @if($topPros->isNotEmpty() && $topCons->isNotEmpty())
+                                    @if($topPros->isNotEmpty() || $topCons->isNotEmpty())
                                     <div class="col-lg-12 mt-2 mb-4 pros-cons-wrapper mt-4">
                                         <div class="pros-cons-header mb-3">
                                             <h3 style="margin-bottom: 8px;">
@@ -1276,7 +1229,8 @@
                                             <div class="col-md-6">
                                                 <div class="card card-bordered h-100" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
                                                     <div class="card-body">
-                                                        <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">Pros</p>
+                                                        <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">{{ static_text('pros_label') ?: 'Pros' }}</p>
+                                                        @if($topPros->isNotEmpty())
                                                         <ul class="list-unstyled mb-0">
                                                             @foreach($topPros as $pro)
                                                             <li class="d-flex align-items-start mb-2">
@@ -1289,13 +1243,17 @@
                                                             </li>
                                                             @endforeach
                                                         </ul>
+                                                        @else
+                                                        <p class="text-muted mb-0" style="font-size: 14px;">{{ static_text('no_recurring_pros') ?: 'No recurring pros.' }}</p>
+                                                        @endif
                                                     </div>
                                                 </div>
                                             </div>
                                             <div class="col-md-6">
                                                 <div class="card card-bordered h-100" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
                                                     <div class="card-body">
-                                                        <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">Cons</p>
+                                                        <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">{{ static_text('cons_label') ?: 'Cons' }}</p>
+                                                        @if($topCons->isNotEmpty())
                                                         <ul class="list-unstyled mb-0">
                                                             @foreach($topCons as $con)
                                                             <li class="d-flex align-items-start mb-2">
@@ -1308,6 +1266,9 @@
                                                             </li>
                                                             @endforeach
                                                         </ul>
+                                                        @else
+                                                        <p class="text-muted mb-0" style="font-size: 14px;">{{ static_text('no_recurring_cons') ?: 'No recurring cons.' }}</p>
+                                                        @endif
                                                     </div>
                                                 </div>
                                             </div>
@@ -1560,42 +1521,9 @@
                                                     : $biz->reviews()->whereIn('status', ['published', 'active'])->get();
                                                 $bReviewCount = $bReviews->count();
 
-                                                if ($bReviewCount >= 10) {
-                                                    $topPro = \Illuminate\Support\Facades\DB::table('review_pro_cons')
-                                                        ->join('reviews', 'review_pro_cons.review_id', '=', 'reviews.id')
-                                                        ->join('category_pro_cons', 'review_pro_cons.category_pro_con_id', '=', 'category_pro_cons.id')
-                                                        ->where('reviews.business_id', $biz->id)
-                                                        ->whereIn('reviews.status', ['published', 'active'])
-                                                        ->where('category_pro_cons.type', 'pro')
-                                                        ->select('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text', \Illuminate\Support\Facades\DB::raw('COUNT(review_pro_cons.review_id) as reviews_count'))
-                                                        ->groupBy('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text')
-                                                        ->orderByDesc('reviews_count')
-                                                        ->first();
-        
-                                                    $topCon = \Illuminate\Support\Facades\DB::table('review_pro_cons')
-                                                        ->join('reviews', 'review_pro_cons.review_id', '=', 'reviews.id')
-                                                        ->join('category_pro_cons', 'review_pro_cons.category_pro_con_id', '=', 'category_pro_cons.id')
-                                                        ->where('reviews.business_id', $biz->id)
-                                                        ->whereIn('reviews.status', ['published', 'active'])
-                                                        ->where('category_pro_cons.type', 'con')
-                                                        ->select('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text', \Illuminate\Support\Facades\DB::raw('COUNT(review_pro_cons.review_id) as reviews_count'))
-                                                        ->groupBy('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text')
-                                                        ->orderByDesc('reviews_count')
-                                                        ->first();
-                                                } else {
-                                                    $manPro = $biz->proCons ? $biz->proCons->where('type', 'pro')->first() : null;
-                                                    $manCon = $biz->proCons ? $biz->proCons->where('type', 'con')->first() : null;
-
-                                                    $topPro = $manPro ? (object)[
-                                                        'text' => $manPro->text,
-                                                        'reviews_count' => null,
-                                                    ] : null;
-
-                                                    $topCon = $manCon ? (object)[
-                                                        'text' => $manCon->text,
-                                                        'reviews_count' => null,
-                                                    ] : null;
-                                                }
+                                                $resolvedTopProsCons = $biz->resolveDisplayProsCons($bReviewCount, false);
+                                                $topPro = $resolvedTopProsCons['pros']->first();
+                                                $topCon = $resolvedTopProsCons['cons']->first();
                                             @endphp
                                         <tr style="border-bottom: 1px solid #f1f5f9; {{ $loop->first ? 'background-color: #f8fafc;' : '' }}">
                                             <td style="padding: 14px 18px; font-weight: 500; color: #002347;">
@@ -2295,6 +2223,7 @@
         <div class="subs_sec light ">
                 <x-news-letter-subscription />
         </div>
+        @endif
         <script src="https://cdn.jsdelivr.net/npm/nouislider@15.7.0/dist/nouislider.min.js"></script>
         <script>
         function initPriceSlider() {

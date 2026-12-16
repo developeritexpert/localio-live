@@ -285,6 +285,8 @@ class StaticContentController extends Controller
                     'recommended_by_users',
                     'pros_label',
                     'cons_label',
+                    'no_recurring_pros',
+                    'no_recurring_cons',
                     'submit_your_review_heading',
                     'write_a_review_placeholder',
                     'submit_review_button',

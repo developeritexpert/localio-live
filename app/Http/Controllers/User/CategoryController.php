@@ -90,7 +90,7 @@ class CategoryController extends Controller
          return $this->renderCategoryDetailView($lang_code, $slug, $page, $feature_slug);
      }
 
-     private function renderCategoryDetailView($lang_code, $slug, $page = null, $feature_slug = null){
+     private function renderCategoryDetailView($lang_code, $slug, $page = null, $feature_slug = null, $parent_slug = null){
        $matchedLang = Language::where('lang_code', $lang_code)->first();
        $lang_id = $matchedLang ? $matchedLang->id : getCurrentLanguageID();
        $category = Category::whereHas('translations', function ($query) use ($slug, $lang_id) {
@@ -100,6 +100,13 @@ class CategoryController extends Controller
        })->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)])->first();
 
        if (!$category) {
+           // Delegate localized /{business_slug}/{alternatives_slug}/{page} URLs if not a category
+           if (!empty($feature_slug) && (
+               $feature_slug === 'alternatives'
+               || Language::where('alternatives_slug', $feature_slug)->exists()
+           )) {
+               return app(ViewController::class)->businessAlternatives(request(), $lang_code, $slug, $feature_slug, $page ?? 1);
+           }
            abort(404);
        }
 
@@ -127,10 +134,10 @@ class CategoryController extends Controller
        $metaTitle = $resolvedMeta['title'];
        $metaDescription = $resolvedMeta['description'];
 
-       return view('User.category.category_detail', compact('slug', 'page', 'feature_slug', 'metaTitle', 'metaDescription'));
+       return view('User.category.category_detail', compact('slug', 'parent_slug', 'page', 'feature_slug', 'metaTitle', 'metaDescription'));
      }
 
-     public function subCategoryFeatureDetail($lang_code, $category_slug, $subcategory_slug, $feature_slug){
+     public function subCategoryFeatureDetail($lang_code, $category_slug, $subcategory_slug, $feature_slug, $page = 1){
        if ($category_slug === $subcategory_slug) {
            return redirect()->to('/' . $lang_code . '/' . $category_slug . '/' . $feature_slug, 301);
        }
@@ -186,8 +193,9 @@ class CategoryController extends Controller
 
        return view('User.category.category_detail', [
            'slug' => $subcategory_slug,
+           'parent_slug' => $category_slug,
            'feature_slug' => $feature_slug,
-           'page' => 1,
+           'page' => max(1, (int) $page),
            'metaTitle' => $metaTitle,
            'metaDescription' => $metaDescription,
        ]);

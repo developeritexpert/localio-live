@@ -72,13 +72,8 @@ class AddReview extends Component
             $this->businessName = $business->translations->first()->name ?? 'Business';
             $this->businessIcon = $business->icon_id;
 
+            $this->categoryIds = $business->getAllowedProConCategoryIds();
             $category = $business->category ?? \App\Models\Category::whereNull('parent_id')->orderBy('id')->first();
-
-            $this->categoryIds = array_values(array_filter(array_unique([
-                $business->category_id,
-                $category ? $category->parent_id : null,
-                $category ? $category->id : null,
-            ])));
 
             if ($category) {
                 $this->criteria = $category->getEffectiveRatingCriteria()->toArray();
@@ -115,8 +110,8 @@ class AddReview extends Component
             }
 
             $existingIds = $existingReview->selectedProCons()->pluck('category_pro_cons.id')->toArray();
-            $this->selectedPros = CategoryProCon::whereIn('id', $existingIds)->where('type', 'pro')->pluck('id')->toArray();
-            $this->selectedCons = CategoryProCon::whereIn('id', $existingIds)->where('type', 'con')->pluck('id')->toArray();
+            $this->selectedPros = $this->filterAllowedProConIds($existingIds, 'pro');
+            $this->selectedCons = $this->filterAllowedProConIds($existingIds, 'con');
         }
 
         $this->show = true;
@@ -128,6 +123,9 @@ class AddReview extends Component
         if (in_array($id, $this->selectedPros)) {
             $this->selectedPros = array_values(array_diff($this->selectedPros, [$id]));
         } else {
+            if (empty($this->filterAllowedProConIds([$id], 'pro'))) {
+                return;
+            }
             if (count($this->selectedPros) >= 5) {
                 $this->dispatch('alert', ['type' => 'error', 'message' => 'You can select up to 5 Pros maximum.']);
                 return;
@@ -143,6 +141,9 @@ class AddReview extends Component
         if (in_array($id, $this->selectedCons)) {
             $this->selectedCons = array_values(array_diff($this->selectedCons, [$id]));
         } else {
+            if (empty($this->filterAllowedProConIds([$id], 'con'))) {
+                return;
+            }
             if (count($this->selectedCons) >= 5) {
                 $this->dispatch('alert', ['type' => 'error', 'message' => 'You can select up to 5 Cons maximum.']);
                 return;
@@ -248,7 +249,7 @@ class AddReview extends Component
         if ($this->reviewId) {
             $reviewModel = Review::find($this->reviewId);
             if ($reviewModel) {
-                $selectedIds = array_merge($this->selectedPros, $this->selectedCons);
+                $selectedIds = $this->getValidatedSelectedProConIds();
                 $reviewModel->selectedProCons()->sync($selectedIds);
             }
         } else {
@@ -331,7 +332,7 @@ class AddReview extends Component
                     );
                 }
 
-                $selectedIds = array_merge($this->selectedPros, $this->selectedCons);
+                $selectedIds = $this->getValidatedSelectedProConIds();
                 $existingReview->selectedProCons()->sync($selectedIds);
 
                 // Invalidate existing translations because review content changed
@@ -378,7 +379,7 @@ class AddReview extends Component
             ]);
 
             // Sync selected pros and cons
-            $selectedIds = array_merge($this->selectedPros, $this->selectedCons);
+            $selectedIds = $this->getValidatedSelectedProConIds();
             $review->selectedProCons()->sync($selectedIds);
         });
 
@@ -535,20 +536,52 @@ class AddReview extends Component
         return $this->fetchProCons('con', $this->selectedCons, (string)$this->conSearch, $this->conLimit);
     }
 
+    protected function filterAllowedProConIds(array $ids, string $type): array
+    {
+        if (empty($this->categoryIds) || empty($ids)) {
+            return [];
+        }
+
+        return CategoryProCon::whereIn('id', array_map('intval', $ids))
+            ->whereIn('category_id', $this->categoryIds)
+            ->where('type', $type)
+            ->where('status', 1)
+            ->pluck('id')
+            ->map(fn($id) => (int) $id)
+            ->values()
+            ->toArray();
+    }
+
+    protected function getValidatedSelectedProConIds(): array
+    {
+        return array_values(array_unique(array_merge(
+            $this->filterAllowedProConIds($this->selectedPros, 'pro'),
+            $this->filterAllowedProConIds($this->selectedCons, 'con')
+        )));
+    }
+
     public function getSelectedProsModelsProperty()
     {
-        if (empty($this->selectedPros)) {
+        if (empty($this->selectedPros) || empty($this->categoryIds)) {
             return collect();
         }
-        return CategoryProCon::whereIn('id', $this->selectedPros)->get(['id', 'text']);
+        return CategoryProCon::whereIn('id', $this->selectedPros)
+            ->whereIn('category_id', $this->categoryIds)
+            ->where('type', 'pro')
+            ->where('status', 1)
+            ->get(['id', 'text']);
     }
 
     public function getSelectedConsModelsProperty()
     {
-        if (empty($this->selectedCons)) {
+        if (empty($this->selectedCons) || empty($this->categoryIds)) {
             return collect();
         }
-        return CategoryProCon::whereIn('id', $this->selectedCons)->get(['id', 'text']);
+        return CategoryProCon::whereIn('id', $this->selectedCons)
+            ->whereIn('category_id', $this->categoryIds)
+            ->where('type', 'con')
+            ->where('status', 1)
+            ->get(['id', 'text']);
     }
 
     public function render()

@@ -361,75 +361,11 @@ class ViewController extends Controller
             ->groupBy('rounded_rating')
             ->pluck('count', 'rounded_rating');
 
-        $totalReviews = $ratingsCount->sum();        // Aggregate User Selected Pros and Cons for this business from active reviews
-        $aggregatedProCons = \Illuminate\Support\Facades\DB::table('review_pro_cons')
-            ->join('reviews', 'review_pro_cons.review_id', '=', 'reviews.id')
-            ->join('category_pro_cons', 'review_pro_cons.category_pro_con_id', '=', 'category_pro_cons.id')
-            ->where('reviews.business_id', $business->id)
-            ->whereIn('reviews.status', ['published', 'active'])
-            ->select('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text', 'category_pro_cons.description', \Illuminate\Support\Facades\DB::raw('COUNT(review_pro_cons.review_id) as review_count'))
-            ->groupBy('category_pro_cons.id', 'category_pro_cons.type', 'category_pro_cons.text', 'category_pro_cons.description')
-            ->orderByDesc('review_count')
-            ->get();
-
-        $aggregatedPros = $aggregatedProCons->where('type', 'pro')->values();
-        $aggregatedCons = $aggregatedProCons->where('type', 'con')->values();
-
-        // 10-Review Threshold Rule:
-        // As long as business has < 10 reviews, show ONLY uploaded/selected pros & cons from business_pro_cons ordered by weight DESC (importance)
-        if ($totalReviews < 10) {
-            $business->loadMissing(['proCons.categoryProCon']);
-            $aggregatedPros = $business->proCons->where('type', 'pro')
-                ->sortByDesc(fn($item) => $item->weight ?? 5)
-                ->map(function($item) {
-                    return (object)[
-                        'id'          => $item->id,
-                        'type'        => 'pro',
-                        'text'        => $item->text,
-                        'description' => !empty($item->description) ? $item->description : optional($item->categoryProCon)->description,
-                        'weight'      => $item->weight ?? 5,
-                    ];
-                })->values();
-
-            $aggregatedCons = $business->proCons->where('type', 'con')
-                ->sortByDesc(fn($item) => $item->weight ?? 5)
-                ->map(function($item) {
-                    return (object)[
-                        'id'          => $item->id,
-                        'type'        => 'con',
-                        'text'        => $item->text,
-                        'description' => !empty($item->description) ? $item->description : optional($item->categoryProCon)->description,
-                        'weight'      => $item->weight ?? 5,
-                    ];
-                })->values();
-        } elseif ($aggregatedProCons->isEmpty() && $business->proCons->isNotEmpty()) {
-            $business->loadMissing(['proCons.categoryProCon']);
-            $aggregatedPros = $business->proCons->where('type', 'pro')
-                ->sortByDesc(fn($item) => $item->weight ?? 5)
-                ->map(function($item) {
-                    return (object)[
-                        'id'           => $item->id,
-                        'type'         => 'pro',
-                        'text'         => $item->text,
-                        'description'  => !empty($item->description) ? $item->description : optional($item->categoryProCon)->description,
-                        'weight'       => $item->weight ?? 5,
-                        'review_count' => 1,
-                    ];
-                })->values();
-
-            $aggregatedCons = $business->proCons->where('type', 'con')
-                ->sortByDesc(fn($item) => $item->weight ?? 5)
-                ->map(function($item) {
-                    return (object)[
-                        'id'           => $item->id,
-                        'type'         => 'con',
-                        'text'         => $item->text,
-                        'description'  => !empty($item->description) ? $item->description : optional($item->categoryProCon)->description,
-                        'weight'       => $item->weight ?? 5,
-                        'review_count' => 1,
-                    ];
-                })->values();
-        }
+        $totalReviews = $ratingsCount->sum();
+        $resolvedProsCons = $business->resolveDisplayProsCons($totalReviews, true);
+        $aggregatedProCons = $resolvedProsCons['aggregated'];
+        $aggregatedPros = $resolvedProsCons['pros'];
+        $aggregatedCons = $resolvedProsCons['cons'];
 
         if ($request->ajax()) {
             return view('User.review.partials.reviews_list', compact('reviews', 'business'))->render();
@@ -898,8 +834,9 @@ class ViewController extends Controller
         ));
     }
 
-    public function businessAlternatives(Request $request, $locale, $business_slug, $alternatives_slug)
+    public function businessAlternatives(Request $request, $locale, $business_slug, $alternatives_slug = 'alternatives', $page = 1)
     {
+        $page = max(1, (int) $page);
         $lang_id = getCurrentLanguageID();
 
         $businessTranslation = BusinessTranslation::where('slug', $business_slug)
@@ -920,7 +857,7 @@ class ViewController extends Controller
                 'translations',
             ])->firstOrFail();
 
-        return view('User.product.business_alternatives', compact('business'));
+        return view('User.product.business_alternatives', compact('business', 'page'));
     }
 
     public function writeReviewPage(Request $request, $locale)

@@ -468,14 +468,16 @@ class ContentGenerationController extends Controller
 
                 // Flexible name and URL resolution (safely coerce scalars so invalid types never abort import)
                 $rawName = $item['business'] ?? $item['name'] ?? $item['business_name'] ?? $item['Business name'] ?? $item['businessName'] ?? $item['title'] ?? $item['company'] ?? $item['company_name'] ?? '';
-                $rawUrl  = $item['url'] ?? $item['business_url'] ?? $item['Business URL'] ?? $item['businessUrl'] ?? $item['website'] ?? $item['website_url'] ?? $item['domain'] ?? $item['link'] ?? '';
+                $rawUrl      = $item['url'] ?? $item['business_url'] ?? $item['Business URL'] ?? $item['businessUrl'] ?? $item['website'] ?? $item['website_url'] ?? $item['domain'] ?? $item['link'] ?? '';
+                $rawAdminUrl = $item['admin_business_url'] ?? ($item['internal_business_url'] ?? ($item['internal_url'] ?? ($item['admin_url'] ?? null)));
 
                 $name = (is_string($rawName) || is_numeric($rawName)) ? trim((string)$rawName) : '';
                 if (mb_strlen($name) > 191) {
                     $name = mb_substr($name, 0, 191);
                 }
                 // Invalid/malformed URLs become null rather than rejecting the business (can be fixed later by business batch)
-                $url = $this->sanitizeBusinessUrl($rawUrl);
+                $url         = $this->sanitizeBusinessUrl($rawUrl);
+                $adminBizUrl = $this->sanitizeBusinessUrl($rawAdminUrl, 500);
 
                 // Resolve primary category or primary subcategory from JSON item (invalid IDs resolve to null without rejecting)
                 $assignedCategory = null;
@@ -553,13 +555,12 @@ class ContentGenerationController extends Controller
                     if (!empty($url) && !$this->isUrlOwnedByOtherBusiness($url, $business->id)) {
                         $business->permanent_url = $url;
                     }
-                    // Update category/subcategory if valid category provided in JSON
+                    if (!empty($adminBizUrl)) {
+                        $business->admin_business_url = $adminBizUrl;
+                    }
+                    // Update category/subcategory if valid category provided in JSON (never auto-attach parent as secondary)
                     if ($assignedCategory) {
                         $business->category_id = $assignedCategory;
-                        $catObj = Category::find($assignedCategory);
-                        if ($catObj && !empty($catObj->parent_id)) {
-                            $business->subCategories()->syncWithoutDetaching([$catObj->parent_id, $assignedCategory]);
-                        }
                     }
                     $business->save();
 
@@ -586,6 +587,7 @@ class ContentGenerationController extends Controller
 
                     $business = Business::create([
                         'permanent_url'        => $url ?: null,
+                        'admin_business_url'   => $adminBizUrl ?: null,
                         'affiliate_link'       => $affLinkInitial ?: null,
                         'status'               => 0, // Inactive / Draft until content is added
                         'created_by'           => auth()->id() ?? 1,
@@ -593,13 +595,6 @@ class ContentGenerationController extends Controller
                         'active_all_countries' => 1,
                         'category_id'          => $assignedCategory,
                     ]);
-
-                    if ($assignedCategory) {
-                        $catObj = Category::find($assignedCategory);
-                        if ($catObj && !empty($catObj->parent_id)) {
-                            $business->subCategories()->syncWithoutDetaching([$catObj->parent_id, $assignedCategory]);
-                        }
-                    }
 
                     BusinessTranslation::create([
                         'business_id' => $business->id,
@@ -657,7 +652,7 @@ class ContentGenerationController extends Controller
      * Returns null for missing, placeholder, malformed, or unrecoverable URLs
      * so invalid URLs never reject an import or trigger DB length errors.
      */
-    private function sanitizeBusinessUrl(mixed $rawUrl): ?string
+    private function sanitizeBusinessUrl(mixed $rawUrl, int $maxLength = 191): ?string
     {
         if (!is_string($rawUrl)) {
             return null;
@@ -710,16 +705,16 @@ class ContentGenerationController extends Controller
             return null;
         }
 
-        // Enforce businesses.permanent_url VARCHAR(191) column limit
-        if (strlen($url) > 191) {
+        // Enforce column limit (191 for permanent_url, 500 for admin_business_url)
+        if (strlen($url) > $maxLength) {
             $scheme = strtolower($parts['scheme'] ?? 'https');
             $port   = !empty($parts['port']) ? ':' . $parts['port'] : '';
             $path   = $parts['path'] ?? '';
             $trimmed = $scheme . '://' . $parts['host'] . $port . $path;
-            if (strlen($trimmed) > 191) {
+            if (strlen($trimmed) > $maxLength) {
                 $trimmed = $scheme . '://' . $parts['host'] . $port;
             }
-            if (strlen($trimmed) > 191) {
+            if (strlen($trimmed) > $maxLength) {
                 return null;
             }
             $url = $trimmed;
@@ -2071,29 +2066,13 @@ class ContentGenerationController extends Controller
             $subcategoryName = $business->subCategories->pluck('name')->filter()->implode(', ');
 
             // Contextual pros/cons list for pros_cons field (includes IDs for strict selection)
-            $availableProsStr = "- [ID: 1] High reliability\n- [ID: 2] Good value for money\n- [ID: 3] Affordable pricing\n- [ID: 4] Easy to use interface\n- [ID: 5] 24/7 expert customer support\n- [ID: 6] Fast performance\n- [ID: 7] Comprehensive features";
-            $availableConsStr = "- [ID: 8] Steep learning curve\n- [ID: 9] Limited advanced features\n- [ID: 10] Hidden additional fees\n- [ID: 11] Unclear pricing\n- [ID: 12] Occasional support delays";
-            $parentCatIds = [];
-            if ($business->category && !empty($business->category->parent_id)) {
-                $parentCatIds[] = (int)$business->category->parent_id;
-            }
-            if ($business->subCategories) {
-                foreach ($business->subCategories as $sc) {
-                    if (!empty($sc->parent_id)) {
-                        $parentCatIds[] = (int)$sc->parent_id;
-                    }
-                }
-            }
-            $allBusinessCatIds = array_values(array_unique(array_filter(array_merge(
-                [$business->category_id],
-                $parentCatIds,
-                $business->subCategories ? $business->subCategories->pluck('id')->toArray() : []
-            ))));
-            if (!empty($allBusinessCatIds)) {
-                $catProCons = \App\Models\CategoryProCon::whereIn('category_id', $allBusinessCatIds)->where('status', 1)->get();
-                if ($catProCons->isEmpty()) {
-                    $catProCons = \App\Models\CategoryProCon::where('status', 1)->take(30)->get();
-                }
+            $allowedProConCatIds = $business->getAllowedProConCategoryIds();
+            $availableProsStr = 'None available';
+            $availableConsStr = 'None available';
+            if (!empty($allowedProConCatIds)) {
+                $catProCons = \App\Models\CategoryProCon::whereIn('category_id', $allowedProConCatIds)
+                    ->where('status', 1)
+                    ->get();
                 $prosList = $catProCons->where('type', 'pro')->map(fn($p) => "[ID: {$p->id}] {$p->text}")->filter()->values()->toArray();
                 $consList = $catProCons->where('type', 'con')->map(fn($c) => "[ID: {$c->id}] {$c->text}")->filter()->values()->toArray();
                 if (!empty($prosList)) $availableProsStr = "- " . implode("\n- ", $prosList);
@@ -4676,8 +4655,10 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             $rawBizId = $bData['business_id'] ?? ($bData['id'] ?? null);
             $rawName  = $bData['business_name'] ?? ($bData['name'] ?? '');
             $bizName  = (is_string($rawName) || is_numeric($rawName)) ? trim((string)$rawName) : '';
-            $rawUrl   = $bData['business_url'] ?? ($bData['url'] ?? ($bData['permanent_url'] ?? ($bData['website'] ?? ($bData['website_url'] ?? ''))));
-            $bizUrl   = $this->sanitizeBusinessUrl($rawUrl);
+            $rawUrl      = $bData['business_url'] ?? ($bData['url'] ?? ($bData['permanent_url'] ?? ($bData['website'] ?? ($bData['website_url'] ?? ''))));
+            $bizUrl      = $this->sanitizeBusinessUrl($rawUrl);
+            $rawAdminUrl = $bData['admin_business_url'] ?? ($bData['internal_business_url'] ?? ($bData['internal_url'] ?? ($bData['admin_url'] ?? null)));
+            $adminBizUrl = $this->sanitizeBusinessUrl($rawAdminUrl, 500);
 
             $biz = null;
 
@@ -4756,6 +4737,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                     $isAffInitial = (!empty($affLinkInitial) || !empty($bData['is_affiliate'])) ? 1 : 0;
                     $biz = Business::create([
                         'permanent_url'        => $bizUrl ?: null,
+                        'admin_business_url'   => $adminBizUrl ?: null,
                         'affiliate_link'       => $affLinkInitial ?: null,
                         'status'               => 0,
                         'created_by'           => auth()->id() ?? 1,
@@ -4785,6 +4767,12 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             // Automatically fix/update permanent_url on existing businesses when batch provides a valid URL
             if (!empty($bizUrl)) {
                 $this->updateBusinessUrlFromBatch($biz, $bizUrl);
+            }
+
+            // Optionally update internal-only admin Business URL if provided in batch JSON
+            if (!empty($adminBizUrl) && $biz->admin_business_url !== $adminBizUrl) {
+                $biz->admin_business_url = $adminBizUrl;
+                $biz->save();
             }
 
             // Order fields so 'categories' is processed first to set category_id before pros_cons & features!
@@ -5105,6 +5093,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                     "business_id"         => 101,
                     "business_name"       => "HostGator",
                     "business_url"        => "https://www.hostgator.com",
+                    "admin_business_url"  => "https://www.hostgator.com",
                     "short_description"   => "Leading web hosting provider offering shared, VPS, and dedicated servers with unmetered bandwidth.",
                     "long_description"    => "HostGator is a global provider of web hosting and related services. Founded in a Florida dorm room, it has grown into a world-leading provider of Shared, Reseller, VPS, and Dedicated web hosting.",
                     "usps"                => [
@@ -5145,7 +5134,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                     "categories"          => [
                         "primary_category_id"    => 11,
                         "primary_subcategory_id" => null,
-                        "category_ids"           => [11, 30],
+                        "category_ids"           => [11],
                         "subcategory_ids"        => [19, 20, 23, 32, 33, 50]
                     ],
                     "active_countries"    => [
@@ -5249,21 +5238,11 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
             if (!empty($rawPrimarySub) && ($cid = $resolveCatId($rawPrimarySub))) {
                 $primaryCatId = $cid;
-                // If a parent category was also provided, add it to secondary
-                if (!empty($rawPrimaryCat) && ($pCid = $resolveCatId($rawPrimaryCat)) && $pCid !== $primaryCatId) {
-                    $secondaryCatIds[] = $pCid;
-                }
             } elseif (!empty($rawPrimaryCat) && ($cid = $resolveCatId($rawPrimaryCat))) {
                 $primaryCatId = $cid;
             }
 
-            // Also check parent_category_id / parent_category_name if provided
-            $rawParentCat = $catData['parent_category_id'] ?? ($catData['parent_category_name'] ?? ($catData['parent_category'] ?? null));
-            if (!empty($rawParentCat) && ($pCid = $resolveCatId($rawParentCat)) && $pCid !== $primaryCatId) {
-                $secondaryCatIds[] = $pCid;
-            }
-
-            // category_ids
+            // category_ids (primary fallback only; secondary entries must still be true subcategories)
             $cIds = $catData['category_ids'] ?? [];
             if (!empty($cIds)) {
                 if (!is_array($cIds)) $cIds = [$cIds];
@@ -5279,8 +5258,8 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                 }
             }
 
-            // subcategory_ids / subcategories
-            $subs = $catData['subcategory_ids'] ?? ($catData['subcategories'] ?? []);
+            // subcategory_ids / subcategories / secondary_categories
+            $subs = $catData['subcategory_ids'] ?? ($catData['subcategories'] ?? ($catData['secondary_category_ids'] ?? ($catData['secondary_categories'] ?? [])));
             if (!empty($subs)) {
                 if (!is_array($subs)) $subs = [$subs];
                 foreach ($subs as $sub) {
@@ -5339,25 +5318,29 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
         if ($primaryCatId) {
             $business->update(['category_id' => $primaryCatId]);
-
-            // If the primary category is a subcategory (has a parent_id),
-            // automatically ensure the parent category is included in the pivot table
-            $catRecord = Category::find($primaryCatId);
-            if ($catRecord && !empty($catRecord->parent_id)) {
-                $secondaryCatIds[] = (int)$catRecord->parent_id;
-            }
         }
 
-        // Clean sync without accumulating old categories!
+        // Secondary categories can ONLY be true subcategories (parent_id IS NOT NULL).
+        // Any wrong parent categories in JSON are automatically ignored/hidden.
         $allPivotIds = array_values(array_unique(array_filter(array_merge($secondaryCatIds, $subCatIds))));
         if ($primaryCatId) {
             $allPivotIds = array_values(array_diff($allPivotIds, [$primaryCatId]));
+        }
+        if (!empty($allPivotIds)) {
+            $allPivotIds = Category::whereIn('id', $allPivotIds)
+                ->whereNotNull('parent_id')
+                ->pluck('id')
+                ->map(fn($id) => (int) $id)
+                ->values()
+                ->all();
         }
 
         $explicitSecondaryGiven = is_array($catData) && (
             isset($catData['subcategory_ids']) || 
             isset($catData['category_ids']) || 
             isset($catData['subcategories']) || 
+            isset($catData['secondary_category_ids']) || 
+            isset($catData['secondary_categories']) || 
             array_is_list($catData)
         );
 
@@ -5374,23 +5357,18 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
     {
         $businessId = $business->id;
 
-        // Gather all category IDs the business belongs to (including parent categories)
-        $parentCatIds = [];
-        if ($business->category && !empty($business->category->parent_id)) {
-            $parentCatIds[] = (int)$business->category->parent_id;
-        }
-        if ($business->subCategories) {
-            foreach ($business->subCategories as $sc) {
-                if (!empty($sc->parent_id)) {
-                    $parentCatIds[] = (int)$sc->parent_id;
-                }
+        // Restrict pros & cons strictly to the business's primary category (or its parent if subcategory).
+        // Secondary subcategories and unrelated categories are excluded; wrong-category JSON items are skipped/hidden.
+        $allowedCategoryIds = $business->getAllowedProConCategoryIds();
+        if (empty($allowedCategoryIds)) {
+            if (\App\Models\BusinessProCon::where('business_id', $businessId)->exists()) {
+                \App\Models\BusinessProCon::where('business_id', $businessId)->delete();
+                $business->pro_cons_intro = '';
+                $business->pro_cons_summary = '';
+                $business->save();
             }
+            return 0;
         }
-        $allCategoryIds = array_values(array_unique(array_filter(array_merge(
-            [$business->category_id],
-            $parentCatIds,
-            $business->subCategories ? $business->subCategories->pluck('id')->toArray() : []
-        ))));
 
         $rawItems = [];
         if (isset($data['pros_cons']) && is_array($data['pros_cons'])) {
@@ -5417,12 +5395,13 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             $rawCons = $data['con_ids'] ?? ($data['cons'] ?? []);
         }
 
-        $normalizeList = function($items, $defaultType) use ($allCategoryIds) {
+        $normalizeList = function($items, $defaultType) use ($allowedCategoryIds) {
             if (!is_array($items)) {
                 $items = array_filter(array_map('trim', explode("\n", (string)$items)));
             }
 
             $results = [];
+            $seenIds = [];
             foreach ($items as $item) {
                 $id = null;
                 $text = null;
@@ -5448,31 +5427,19 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
 
                 $found = null;
                 if ($id) {
-                    $query = \App\Models\CategoryProCon::where('id', (int)$id)->where('type', $defaultType)->where('status', 1);
-                    if (!empty($allCategoryIds)) {
-                        $found = (clone $query)->whereIn('category_id', $allCategoryIds)->first();
-                    }
-                    if (!$found) {
-                        $found = $query->first();
-                    }
+                    $found = \App\Models\CategoryProCon::where('id', (int)$id)
+                        ->whereIn('category_id', $allowedCategoryIds)
+                        ->where('type', $defaultType)
+                        ->where('status', 1)
+                        ->first();
                 }
 
                 if (!$found && !empty($text)) {
                     $cleanText = trim($text);
-                    $query = \App\Models\CategoryProCon::where('type', $defaultType)->where('status', 1);
-                    if (!empty($allCategoryIds)) {
-                        $found = (clone $query)->whereIn('category_id', $allCategoryIds)
-                            ->where(function($q) use ($cleanText, $aliases) {
-                                $q->whereRaw('LOWER(text) = ?', [strtolower($cleanText)])
-                                  ->orWhereJsonContains('aliases', $cleanText);
-                                foreach ($aliases as $al) {
-                                    $q->orWhereRaw('LOWER(text) = ?', [strtolower($al)])
-                                      ->orWhereJsonContains('aliases', $al);
-                                }
-                            })->first();
-                    }
-                    if (!$found) {
-                        $found = $query->where(function($q) use ($cleanText, $aliases) {
+                    $found = \App\Models\CategoryProCon::whereIn('category_id', $allowedCategoryIds)
+                        ->where('type', $defaultType)
+                        ->where('status', 1)
+                        ->where(function($q) use ($cleanText, $aliases) {
                             $q->whereRaw('LOWER(text) = ?', [strtolower($cleanText)])
                               ->orWhereJsonContains('aliases', $cleanText);
                             foreach ($aliases as $al) {
@@ -5480,11 +5447,11 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                                   ->orWhereJsonContains('aliases', $al);
                             }
                         })->first();
-                    }
                 }
 
-                // Strictly only accept and persist pros/cons that exist in the database!
-                if ($found) {
+                // Strictly only accept and persist pros/cons belonging to primary/parent category.
+                if ($found && !in_array((int)$found->id, $seenIds, true)) {
+                    $seenIds[] = (int)$found->id;
                     $finalDesc = !empty($description) ? $description : ($found->description ?: null);
                     $results[] = [
                         'category_pro_con_id' => $found->id,

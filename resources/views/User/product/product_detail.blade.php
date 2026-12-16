@@ -576,7 +576,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 <div class="col-md-6">
                                     <div class="card card-bordered h-100" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
                                         <div class="card-body">
-                                            <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">Pros</p>
+                                            <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">{{ static_text('pros_label') ?: 'Pros' }}</p>
+                                            @if($hasAggregatedPros)
                                             <ul class="list-unstyled mb-0">
                                                 @foreach($aggregatedPros as $pro)
                                                 @php $proDesc = !empty($pro->description) ? $pro->description : 'Explanation and details regarding ' . $pro->text . '.'; @endphp
@@ -595,6 +596,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                 </li>
                                                 @endforeach
                                             </ul>
+                                            @else
+                                            <p class="text-muted mb-0" style="font-size: 14px;">{{ static_text('no_recurring_pros') ?: 'No recurring pros.' }}</p>
+                                            @endif
                                         </div>
                                     </div>
                                 </div>
@@ -603,7 +607,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 <div class="col-md-6">
                                     <div class="card card-bordered h-100" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
                                         <div class="card-body">
-                                            <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">Cons</p>
+                                            <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">{{ static_text('cons_label') ?: 'Cons' }}</p>
+                                            @if($hasAggregatedCons)
                                             <ul class="list-unstyled mb-0">
                                                 @foreach($aggregatedCons as $con)
                                                 @php $conDesc = !empty($con->description) ? $con->description : 'Explanation and details regarding ' . $con->text . '.'; @endphp
@@ -622,6 +627,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                 </li>
                                                 @endforeach
                                             </ul>
+                                            @else
+                                            <p class="text-muted mb-0" style="font-size: 14px;">{{ static_text('no_recurring_cons') ?: 'No recurring cons.' }}</p>
+                                            @endif
                                         </div>
                                     </div>
                                 </div>
@@ -648,7 +656,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     <div class="tab-pane fade show active" id="pros-content" role="tabpanel" aria-labelledby="pros-tab">
                                         <div class="card card-bordered h-100" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
                                             <div class="card-body">
-                                                <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">Pros</p>
+                                                <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">{{ static_text('pros_label') ?: 'Pros' }}</p>
+                                                @if($hasAggregatedPros)
                                                 <ul class="list-unstyled mb-0">
                                                     @foreach($aggregatedPros as $pro)
                                                     @php $proDesc = !empty($pro->description) ? $pro->description : 'Explanation and details regarding ' . $pro->text . '.'; @endphp
@@ -667,6 +676,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                     </li>
                                                     @endforeach
                                                 </ul>
+                                                @else
+                                                <p class="text-muted mb-0" style="font-size: 14px;">{{ static_text('no_recurring_pros') ?: 'No recurring pros.' }}</p>
+                                                @endif
                                             </div>
                                         </div>
                                     </div>
@@ -675,7 +687,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     <div class="tab-pane fade" id="cons-content" role="tabpanel" aria-labelledby="cons-tab">
                                         <div class="card card-bordered h-100" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
                                             <div class="card-body">
-                                                <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">Cons</p>
+                                                <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important;">{{ static_text('cons_label') ?: 'Cons' }}</p>
+                                                @if($hasAggregatedCons)
                                                 <ul class="list-unstyled mb-0">
                                                     @foreach($aggregatedCons as $con)
                                                     @php $conDesc = !empty($con->description) ? $con->description : 'Explanation and details regarding ' . $con->text . '.'; @endphp
@@ -694,6 +707,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                     </li>
                                                     @endforeach
                                                 </ul>
+                                                @else
+                                                <p class="text-muted mb-0" style="font-size: 14px;">{{ static_text('no_recurring_cons') ?: 'No recurring cons.' }}</p>
+                                                @endif
                                             </div>
                                         </div>
                                     </div>
@@ -866,108 +882,114 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                         @php
                             $bTransGuide = $business->translations->where('lang_id', getCurrentLanguageID())->first() ?? $business->translations->first();
                             $serviceGuideHtml = $bTransGuide->service_guide_html ?? null;
+                            $serviceGuideItems = !empty($serviceGuideHtml)
+                                ? \App\Services\ContentTemplateService::parseServiceGuideItems($serviceGuideHtml)
+                                : [];
                         @endphp
-                        @if(!empty($serviceGuideHtml))
+                        @if(!empty($serviceGuideItems))
                         <div class="col-lg-12 mt-4 mb-4 service-guide-section">
                             @push('styles')
                             <style>
-                                .service-guide-box {
-                                    border: 1px solid #eef2f6;
-                                    border-radius: 12px;
-                                    background-color: #ffffff;
-                                    box-shadow: 0 2px 10px rgba(0, 35, 71, 0.04);
-                                    padding: 24px 28px;
-                                }
-                                .service-guide-box .service-guide-title {
+                                .service-guide-section .service-guide-title {
                                     color: #002347;
                                     font-weight: 700;
                                     font-size: 20px;
                                     line-height: 1.35;
-                                    margin-bottom: 20px;
+                                    margin-bottom: 6px;
                                     display: flex;
                                     align-items: center;
                                     gap: 10px;
                                 }
-                                .service-guide-box .service-guide-title .service-guide-compass-icon {
+                                .service-guide-section .service-guide-title .service-guide-compass-icon {
                                     width: 22px;
                                     height: 22px;
                                     flex-shrink: 0;
                                     color: var(--color-primary-blue, #214787);
                                 }
-                                .service-guide-content h3{
-                                    font-size:18px !important;
-                                    }
-                                @media (max-width: 576px) {
-                                    .service-guide-box .service-guide-title {
-                                        align-items: flex-start;
-                                    }
-                                    .service-guide-box .service-guide-title .service-guide-compass-icon {
-                                        margin-top: 3px;
-                                    }
-                                    .service-guide-content h3{
-                                    font-size:16px !important;
-                                    }
+                                .service-guide-grid {
+                                    display: grid;
+                                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                                    gap: 16px;
                                 }
-                                
-                                .service-guide-content h3 {
+                                .service-guide-card {
+                                    border: 1px solid #eef2f6;
+                                    border-radius: 12px;
+                                    background-color: #ffffff;
+                                    box-shadow: 0 2px 10px rgba(0, 35, 71, 0.04);
+                                    padding: 20px 22px;
+                                    height: 100%;
+                                }
+                                .service-guide-card h3 {
                                     color: #002347;
-                                    font-size: 15px;
+                                    font-size: 16.5px !important;
                                     font-weight: 700 !important;
                                     line-height: 1.4;
-                                    margin-top: 18px;
-                                    margin-bottom: 6px;
+                                    margin-top: 0;
+                                    margin-bottom: 8px;
                                 }
-                                .service-guide-content > *:first-child,
-                                .service-guide-content > h3:first-child {
-                                    margin-top: 0 !important;
-                                    border-top: none !important;
-                                    padding-top: 0 !important;
-                                }
-                                .service-guide-content h3:not(:first-child) {
-                                    border-top: 1px solid #f1f5f9;
-                                    padding-top: 18px;
-                                    margin-top: 18px;
-                                }
-                                .service-guide-content p {
+                                .service-guide-card p {
                                     color: #002347;
-                                    font-size: 16px;
+                                    font-size: 14.5px;
                                     line-height: 1.55;
                                     margin-bottom: 0;
                                 }
-                                .service-guide-content p + p {
+                                .service-guide-card p + p {
                                     margin-top: 8px;
                                 }
-                                
+                                @media (max-width: 767.98px) {
+                                    .service-guide-grid {
+                                        grid-template-columns: 1fr;
+                                        gap: 14px;
+                                    }
+                                    .service-guide-section .service-guide-title {
+                                        align-items: flex-start;
+                                    }
+                                    .service-guide-section .service-guide-title .service-guide-compass-icon {
+                                        margin-top: 3px;
+                                    }
+                                    .service-guide-card h3 {
+                                        font-size: 15.5px !important;
+                                    }
+                                }
                             </style>
                             @endpush
-                            <div class="service-guide-box">
-                                @php
-                                    $bizGuideFallback = 'Which ' . ($business->translations->first()->name ?? $business->name ?? '') . ' service fits your needs?';
-                                    $resolvedGuide = \App\Services\ContentTemplateService::resolveBusinessSection(
-                                        $business,
-                                        'profile_service_guide',
-                                        getCurrentLanguageID()
-                                    );
-                                    $finalGuideH2 = !empty($resolvedGuide['headline']) 
-                                        ? $resolvedGuide['headline'] 
-                                        : $bizGuideFallback;
-                                    $finalGuideSubtext = !empty($resolvedGuide['subtext']) ? $resolvedGuide['subtext'] : '';
-                                @endphp
-                                <h2 class="service-guide-title mb-2">
-                                    <svg class="service-guide-compass-icon" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#214787" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <circle cx="12" cy="12" r="10" stroke="#214787" stroke-width="2.2" fill="none"></circle>
-                                        <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" fill="#214787" stroke="#214787" stroke-width="1"></polygon>
-                                    </svg>
-                                    <span>{!! \App\Services\ContentTemplateService::cleanHeading($finalGuideH2) !!}</span>
-                                </h2>
-                                @if(!empty($finalGuideSubtext))
-                                <div class="service-guide-subtext mb-3" style="color: #475569; font-size: 14.5px; line-height: 1.6;">
-                                    {!! \App\Services\ContentTemplateService::formatDescriptionText($finalGuideSubtext) !!}
+                            @php
+                                $bizGuideFallback = 'Which ' . ($business->translations->first()->name ?? $business->name ?? '') . ' service fits your needs?';
+                                $resolvedGuide = \App\Services\ContentTemplateService::resolveBusinessSection(
+                                    $business,
+                                    'profile_service_guide',
+                                    getCurrentLanguageID()
+                                );
+                                $finalGuideH2 = !empty($resolvedGuide['headline'])
+                                    ? $resolvedGuide['headline']
+                                    : $bizGuideFallback;
+                                $finalGuideSubtext = !empty($resolvedGuide['subtext']) ? $resolvedGuide['subtext'] : '';
+                            @endphp
+                            <h2 class="service-guide-title mb-2">
+                                <svg class="service-guide-compass-icon" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#214787" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <circle cx="12" cy="12" r="10" stroke="#214787" stroke-width="2.2" fill="none"></circle>
+                                    <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" fill="#214787" stroke="#214787" stroke-width="1"></polygon>
+                                </svg>
+                                <span>{!! \App\Services\ContentTemplateService::cleanHeading($finalGuideH2) !!}</span>
+                            </h2>
+                            @if(!empty($finalGuideSubtext))
+                            <div class="service-guide-subtext mb-3" style="color: #475569; font-size: 14.5px; line-height: 1.6;">
+                                {!! \App\Services\ContentTemplateService::formatDescriptionText($finalGuideSubtext) !!}
+                            </div>
+                            @endif
+                            <div class="service-guide-grid">
+                                @foreach($serviceGuideItems as $guideItem)
+                                <div class="service-guide-card">
+                                    @if(!empty($guideItem['heading']))
+                                        <h3>{!! $guideItem['heading'] !!}</h3>
+                                    @endif
+                                    @if(!empty($guideItem['body']))
+                                        <div class="service-guide-card-body">
+                                            {!! $guideItem['body'] !!}
+                                        </div>
+                                    @endif
                                 </div>
-                                @endif
-                                <div class="service-guide-content">
-                                    {!! \App\Services\ContentTemplateService::formatServiceGuide($serviceGuideHtml) !!}
-                                </div>
+                                @endforeach
                             </div>
                         </div>
                         @endif
@@ -1295,29 +1317,51 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                             @push('styles')
                             <style>
+                                .feature-tabs-scroll-shell {
+                                    position: relative;
+                                    margin-bottom: 20px;
+                                }
                                 #featureTabList {
                                     display: flex !important;
+                                    flex-wrap: nowrap !important;
                                     align-items: center !important;
                                     gap: 24px !important;
+                                    width: 100%;
+                                    overflow-x: auto !important;
+                                    overflow-y: hidden !important;
+                                    scroll-behavior: smooth;
+                                    scrollbar-width: none !important;
+                                    -ms-overflow-style: none !important;
                                     border-bottom: 1px solid #e2e8f0 !important;
                                     padding-bottom: 0 !important;
-                                    margin-bottom: 20px !important;
+                                    margin-bottom: 0 !important;
+                                }
+                                #featureTabList::-webkit-scrollbar {
+                                    display: none !important;
+                                }
+                                #featureTabList.has-scroll-right {
+                                    padding-right: 40px !important;
+                                }
+                                #featureTabList.has-scroll-left {
+                                    padding-left: 40px !important;
                                 }
                                 #featureTabList .nav-item {
                                     margin: 0 !important;
                                     padding: 0 !important;
+                                    flex-shrink: 0 !important;
                                 }
                                 #featureTabList .feature-tab-link {
                                     font-size: 14px !important;
                                     font-weight: 500 !important;
                                     padding: 10px 0 !important;
+                                    white-space: nowrap !important;
                                     border: none !important;
                                     border-radius: 0 !important;
                                     background: transparent !important;
                                     position: relative !important;
                                     color: #64748b !important;
                                     border-bottom: 2px solid transparent !important;
-                                    margin-bottom: -1px !important;
+                                    margin-bottom: 0 !important;
                                     cursor: pointer !important;
                                     text-decoration: none !important;
                                     box-shadow: none !important;
@@ -1340,25 +1384,117 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     box-shadow: none !important;
                                     outline: none !important;
                                 }
+                                .feature-tabs-scroll-btn {
+                                    position: absolute;
+                                    top: 0;
+                                    bottom: 1px;
+                                    z-index: 2;
+                                    border: none;
+                                    padding: 0;
+                                    width: 44px;
+                                    display: none;
+                                    align-items: center;
+                                    cursor: pointer;
+                                    color: #002347;
+                                    transition: color 0.15s ease;
+                                }
+                                .feature-tabs-scroll-btn.is-visible {
+                                    display: flex;
+                                }
+                                .feature-tabs-scroll-btn:hover {
+                                    color: #214787;
+                                }
+                                .feature-tabs-scroll-next {
+                                    right: 0;
+                                    justify-content: flex-end;
+                                    padding-right: 2px;
+                                    background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, #ffffff 55%);
+                                }
+                                .feature-tabs-scroll-prev {
+                                    left: 0;
+                                    justify-content: flex-start;
+                                    padding-left: 2px;
+                                    background: linear-gradient(270deg, rgba(255, 255, 255, 0) 0%, #ffffff 55%);
+                                }
                             </style>
                             @endpush
                             <div class="features-tabs-wrapper mt-3">
                                 @if(count($featuresByGroup) > 0)
-                                <ul class="nav feature-nav-tabs mb-3 d-flex flex-wrap" id="featureTabList" role="tablist">
-                                    <li class="nav-item" role="presentation">
-                                        <button class="feature-tab-link active" id="tab-feat-key" data-bs-toggle="tab" data-bs-target="#pane-feat-key" type="button" role="tab" aria-selected="true">
-                                            Key features
-                                        </button>
-                                    </li>
-                                    @foreach($featuresByGroup as $grpName => $grpItems)
-                                    @php $grpSlug = 'feat-grp-' . Str::slug($grpName); @endphp
-                                    <li class="nav-item" role="presentation">
-                                        <button class="feature-tab-link" id="tab-{{ $grpSlug }}" data-bs-toggle="tab" data-bs-target="#pane-{{ $grpSlug }}" type="button" role="tab" aria-selected="false">
-                                            {{ $grpName }}
-                                        </button>
-                                    </li>
-                                    @endforeach
-                                </ul>
+                                <div class="feature-tabs-scroll-shell" id="featureTabsScrollShell">
+                                    <button type="button" class="feature-tabs-scroll-btn feature-tabs-scroll-prev" id="featureTabsPrevBtn" aria-label="Scroll feature categories left">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <polyline points="15 18 9 12 15 6"></polyline>
+                                        </svg>
+                                    </button>
+                                    <ul class="nav feature-nav-tabs" id="featureTabList" role="tablist">
+                                        <li class="nav-item" role="presentation">
+                                            <button class="feature-tab-link active" id="tab-feat-key" data-bs-toggle="tab" data-bs-target="#pane-feat-key" type="button" role="tab" aria-selected="true">
+                                                Key features
+                                            </button>
+                                        </li>
+                                        @foreach($featuresByGroup as $grpName => $grpItems)
+                                        @php $grpSlug = 'feat-grp-' . Str::slug($grpName); @endphp
+                                        <li class="nav-item" role="presentation">
+                                            <button class="feature-tab-link" id="tab-{{ $grpSlug }}" data-bs-toggle="tab" data-bs-target="#pane-{{ $grpSlug }}" type="button" role="tab" aria-selected="false">
+                                                {{ $grpName }}
+                                            </button>
+                                        </li>
+                                        @endforeach
+                                    </ul>
+                                    <button type="button" class="feature-tabs-scroll-btn feature-tabs-scroll-next" id="featureTabsNextBtn" aria-label="Scroll feature categories right">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <polyline points="9 18 15 12 9 6"></polyline>
+                                        </svg>
+                                    </button>
+                                </div>
+                                @push('scripts')
+                                <script>
+                                    (function () {
+                                        function initFeatureTabsScroll() {
+                                            const list = document.getElementById('featureTabList');
+                                            const prevBtn = document.getElementById('featureTabsPrevBtn');
+                                            const nextBtn = document.getElementById('featureTabsNextBtn');
+                                            if (!list || !prevBtn || !nextBtn) return;
+
+                                            const updateButtons = () => {
+                                                const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
+                                                const hasOverflow = maxScroll > 2;
+                                                const showLeft = hasOverflow && list.scrollLeft > 2;
+                                                const showRight = hasOverflow && (list.scrollLeft < maxScroll - 2);
+
+                                                prevBtn.classList.toggle('is-visible', showLeft);
+                                                nextBtn.classList.toggle('is-visible', showRight);
+                                                list.classList.toggle('has-scroll-left', showLeft);
+                                                list.classList.toggle('has-scroll-right', showRight);
+                                            };
+
+                                            nextBtn.addEventListener('click', function () {
+                                                list.scrollBy({ left: Math.max(180, list.clientWidth * 0.6), behavior: 'smooth' });
+                                            });
+                                            prevBtn.addEventListener('click', function () {
+                                                list.scrollBy({ left: -Math.max(180, list.clientWidth * 0.6), behavior: 'smooth' });
+                                            });
+
+                                            list.addEventListener('scroll', updateButtons, { passive: true });
+                                            window.addEventListener('resize', updateButtons);
+                                            if (typeof ResizeObserver !== 'undefined') {
+                                                new ResizeObserver(updateButtons).observe(list);
+                                            }
+                                            if (document.fonts && document.fonts.ready) {
+                                                document.fonts.ready.then(updateButtons);
+                                            }
+                                            setTimeout(updateButtons, 150);
+                                            updateButtons();
+                                        }
+
+                                        if (document.readyState === 'loading') {
+                                            document.addEventListener('DOMContentLoaded', initFeatureTabsScroll);
+                                        } else {
+                                            initFeatureTabsScroll();
+                                        }
+                                    })();
+                                </script>
+                                @endpush
 
                                 <div class="tab-content" id="featureTabContent">
                                     {{-- Key Features Pane --}}
@@ -1948,6 +2084,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                                                 <div class="row g-3" data-aos="fade-up" data-aos-duration="1000">
                                                     @forelse($peerComparisons as $peer)
+                                                    @if(!$peer->should_show_rating) @continue @endif
                                                     @php
                                                     $peerName = $peer->translations->first()->name ?? 'Business';
                                                     $peerRating = $peer->display_rating;
@@ -2053,7 +2190,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                                         </div>
 
-                                        <div class="crm_sec revie_left_rgt_sec" id="section14" style="overflow: visible !important; background-color:#fdfdfd;">
+                                        <div class="crm_sec revie_left_rgt_sec d-none" id="section14" style="overflow: visible !important; background-color:#fdfdfd;">
                                             <div class="container">
                                                 @push('styles')
                                                 <style>
@@ -2582,7 +2719,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                         <div id="sectionDiscussions" class="mt-5 pt-4">
                             @php
-                                $totalDiscsCount = $business->discussions()->count();
+                                $totalDiscsCount = $business->discussions()->where('status', 'active')->count();
                                 $resolvedBizDiscussions = \App\Services\ContentTemplateService::resolveBusinessSection(
                                     $business,
                                     'profile_discussions',
@@ -2593,8 +2730,10 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 $finalBizDiscSubtext = null;
                                 if (!empty($resolvedBizDiscussions['headline'])) {
                                     $finalBizDiscHeadline = $resolvedBizDiscussions['headline'];
-                                    if (!str_contains($finalBizDiscHeadline, '(') && !str_contains($finalBizDiscHeadline, (string)$totalDiscsCount)) {
+                                    if ($totalDiscsCount > 0 && !str_contains($finalBizDiscHeadline, '(') && !str_contains($finalBizDiscHeadline, (string)$totalDiscsCount)) {
                                         $finalBizDiscHeadline .= ' (' . number_format($totalDiscsCount) . ')';
+                                    } elseif ($totalDiscsCount === 0) {
+                                        $finalBizDiscHeadline = trim(preg_replace('/\s*\(\s*0\s*\)/', '', $finalBizDiscHeadline));
                                     }
                                 }
                                 if (!empty($resolvedBizDiscussions['subtext'])) {
@@ -3203,8 +3342,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     <div class="main_feature_lg sticky-sidebar-nav-wrapper d-none d-lg-block">
                                         <div class="feture_box review-breakdown-box sticky-sidebar-nav-card" id="stickySidebarNav">
                                             <div class="sticky-nav-header text-center">
-                                                <div class="sticky-nav-logo mb-2 d-flex justify-content-center align-items-center" style="gap: 10px;">
-                                                    <div class="top-product-logo">
+                                                <div class="sticky-nav-logo mb-2 d-flex align-items-center" style="gap: 10px;">
+                                                    <div class="top-product-medium-logo">
                                                         <x-business-logo :business="$business" />
                                                     </div>
 
@@ -3262,7 +3401,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                 <a href="#top" class="sticky-nav-item active" data-target="top">
                                                     <span>Overview</span>
                                                 </a>
-                                                @if (isset($aggregatedPros) && isset($aggregatedCons) && count($aggregatedPros) > 0 && count($aggregatedCons) > 0)
+                                                @if ((isset($aggregatedPros) && count($aggregatedPros) > 0) || (isset($aggregatedCons) && count($aggregatedCons) > 0))
                                                 <a href="#section-pros-cons" class="sticky-nav-item" data-target="section-pros-cons">
                                                     <span>Pros & cons</span>
                                                 </a>
@@ -3332,7 +3471,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                             </button>
                                             <ul class="dropdown-menu msbn-dropdown-menu w-100" aria-labelledby="msbnCurrentSection" style="border-radius: 8px; box-shadow: 0 -4px 12px rgba(0,0,0,0.1); border: 1px solid #e2e8f0; margin-bottom: 10px; min-width: 100%;">
                                                 <li><a class="dropdown-item msbn-item active" href="#top" data-target="section1">{{ static_text('tab_overview') ?: 'Overview' }}</a></li>
-                                                @if (isset($aggregatedPros) && isset($aggregatedCons) && count($aggregatedPros) > 0 && count($aggregatedCons) > 0)
+                                                @if ((isset($aggregatedPros) && count($aggregatedPros) > 0) || (isset($aggregatedCons) && count($aggregatedCons) > 0))
                                                 <li><a class="dropdown-item msbn-item" href="#section-pros-cons" data-target="section-pros-cons">{{ static_text('tab_pros_cons') ?: 'Pros & cons' }}</a></li>
                                                 @endif
                                                 @if (!empty($hasServicesSection))

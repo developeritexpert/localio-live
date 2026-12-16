@@ -51,8 +51,10 @@
         );
         if (!empty($resolvedCatDisc['headline'])) {
             $discHeadline = $resolvedCatDisc['headline'];
-            if (!str_contains($discHeadline, '(') && !str_contains($discHeadline, (string)$totalDiscs)) {
+            if ($totalDiscs > 0 && !str_contains($discHeadline, '(') && !str_contains($discHeadline, (string)$totalDiscs)) {
                 $discHeadline .= ' (' . number_format($totalDiscs) . ')';
+            } elseif ($totalDiscs === 0) {
+                $discHeadline = trim(preg_replace('/\s*\(\s*0\s*\)/', '', $discHeadline));
             }
         }
         if (!empty($resolvedCatDisc['subtext'])) {
@@ -92,7 +94,10 @@
         }
     }
 
-    $finalHeadline = $headline ?? $discHeadline ?? ( 'Discussions (' . number_format($totalDiscs) . ')');
+    $finalHeadline = $headline ?? $discHeadline ?? ($totalDiscs > 0 ? ('Discussions (' . number_format($totalDiscs) . ')') : 'Discussions');
+    if ((int) $totalDiscs === 0) {
+        $finalHeadline = trim(preg_replace('/\s*\(\s*0\s*\)/', '', (string) $finalHeadline));
+    }
     $finalSubtext = $subtext ?? $discSubtext ?? null;
     $finalPromptPlaceholder = $promptPlaceholder ?? ($isTopRated ? 'Ask questions or share something with other Localio users…' : ('Ask a question or share something about ' . $bName . '...'));
     $finalEmptyHeadline = $emptyHeadline ?? ($isTopRated ? 'No discussions yet.' : ('No discussions about ' . $bName . '.'));
@@ -109,6 +114,9 @@
     @endif
 </div>
 
+@if($discList->isEmpty())
+    <x-discussion-empty-card :promptPlaceholder="$finalPromptPlaceholder" />
+@else
 <!-- Inline Post Prompt Card -->
 <div class="boxshadow_border bg-white p-3 mb-3 discussion-composer-card" style="border-radius: 14px; border: 1px solid #eef2f6; box-shadow: 0 4px 14px rgba(0,0,0,0.03);">
     <div class="d-flex align-items-center gap-2">
@@ -167,11 +175,6 @@
         </div>
     </div>
 
-    @if($discList->isEmpty())
-        <div class="text-center py-4 text-muted">
-            <p class="m-0">{{ $finalEmptyHeadline ?? ($isTopRated ? 'No discussions yet.' : ('No discussions about ' . $bName . '.')) }}</p>
-        </div>
-    @else
         <div class="discussions-preview-list" id="previewDiscussionsList">
             @foreach($discList as $pDisc)
                 @if($loop->first)
@@ -542,8 +545,8 @@
                 });
             })();
         </script>
-    @endif
 </div>
+@endif
 
 <!-- Footer Link -->
 <div class="btm-bttn light" style="display: flex; justify-content: center; margin-top: 25px;">

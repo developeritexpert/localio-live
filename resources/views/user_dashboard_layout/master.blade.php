@@ -520,15 +520,7 @@
                         }
                         $lang_id = getCurrentLanguageID();
 
-                        $categories = Category::whereHas('translation', function ($query) use ($lang_id) {
-                            $query->where('lang_id', $lang_id)
-                                ->where('is_important', 1);
-                        })
-                        ->with(['translation' => function ($query) use ($lang_id) {
-                            $query->where('lang_id', $lang_id);
-                        }])
-                        ->with('media')
-                        ->get();
+                        $categories = Category::getHeaderImportantCategories((int) $lang_id);
 
                         $sidebarCategories = Category::onlyParents()
                             ->whereHas('translation', function ($query) use ($lang_id) {

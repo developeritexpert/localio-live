@@ -58,10 +58,23 @@
                         @foreach ($businesses as $business)
                             <tr class="nk-tb-item">
                                 <td class="nk-tb-col">
+                                    @php
+                                        $businessName = $business->translations->first()?->name ?? 'N/A';
+                                        $internalBusinessUrl = trim((string) ($business->admin_business_url ?? ''));
+                                        $hasInternalBusinessUrl = $internalBusinessUrl !== '' && preg_match('#^https?://#i', $internalBusinessUrl);
+                                    @endphp
                                     <div class="user-card">
                                         <div class="user-info">
-                                            <span
-                                                class="tb-lead">{{ $business->translations->first()?->name ?? 'N/A' }}</span>
+                                            @if ($hasInternalBusinessUrl)
+                                                <a href="{{ $internalBusinessUrl }}"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    class="tb-lead text-decoration-underline"
+                                                    style="text-decoration: underline !important;"
+                                                    title="{{ $internalBusinessUrl }}">{{ $businessName }}</a>
+                                            @else
+                                                <span class="tb-lead">{{ $businessName }}</span>
+                                            @endif
                                         </div>
                                     </div>
                                 </td>
@@ -87,7 +100,11 @@
                                     <div class="user-card">
                                         <div class="user-info">
                                             @php
-                                                $secondaryCats = $business->subCategories->map(fn($sc) => $sc->translations?->name ?? $sc->name)->filter()->values();
+                                                $secondaryCats = $business->subCategories
+                                                    ->filter(fn($sc) => !empty($sc->parent_id))
+                                                    ->map(fn($sc) => $sc->translations?->name ?? $sc->name)
+                                                    ->filter()
+                                                    ->values();
                                             @endphp
                                             <span class="tb-lead" style="font-weight: 500; font-size: 13px;">
                                                 {{ $secondaryCats->isNotEmpty() ? $secondaryCats->join(', ') : 'N/A' }}

@@ -244,12 +244,15 @@ class BusinessManagementController extends Controller
             ->groupBy('category_rating_criteria.id', 'category_rating_criteria.name', 'category_rating_criteria.default_key')
             ->get();
 
-        // Community Pros & Cons (frequency of selections)
+        // Community Pros & Cons (frequency of selections restricted to primary/parent category)
+        $allowedProConCatIds = $business->getAllowedProConCategoryIds();
         $topPros = DB::table('review_pro_cons')
             ->join('category_pro_cons', 'review_pro_cons.category_pro_con_id', '=', 'category_pro_cons.id')
             ->join('reviews', 'review_pro_cons.review_id', '=', 'reviews.id')
             ->where('reviews.business_id', $business->id)
             ->whereIn('reviews.status', [Review::STATUS_PUBLISHED, 'active'])
+            ->where('category_pro_cons.status', 1)
+            ->when(!empty($allowedProConCatIds), fn($q) => $q->whereIn('category_pro_cons.category_id', $allowedProConCatIds), fn($q) => $q->whereRaw('1 = 0'))
             ->where('category_pro_cons.type', 'pro')
             ->select('category_pro_cons.text', DB::raw('COUNT(review_pro_cons.id) as count'))
             ->groupBy('category_pro_cons.id', 'category_pro_cons.text')
@@ -262,6 +265,8 @@ class BusinessManagementController extends Controller
             ->join('reviews', 'review_pro_cons.review_id', '=', 'reviews.id')
             ->where('reviews.business_id', $business->id)
             ->whereIn('reviews.status', [Review::STATUS_PUBLISHED, 'active'])
+            ->where('category_pro_cons.status', 1)
+            ->when(!empty($allowedProConCatIds), fn($q) => $q->whereIn('category_pro_cons.category_id', $allowedProConCatIds), fn($q) => $q->whereRaw('1 = 0'))
             ->where('category_pro_cons.type', 'con')
             ->select('category_pro_cons.text', DB::raw('COUNT(review_pro_cons.id) as count'))
             ->groupBy('category_pro_cons.id', 'category_pro_cons.text')
