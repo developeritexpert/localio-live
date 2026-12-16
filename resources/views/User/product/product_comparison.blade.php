@@ -1750,49 +1750,57 @@
     </div>
 
     <script>
+        function submitAddToComparison(productId) {
+            if (!productId) return;
+            const addUrlTemplate = "{{ route('add-to-comparison', ['locale' => app()->getLocale(), 'productId' => '__PRODUCT_ID__']) }}";
+            const targetUrl = addUrlTemplate.replace('__PRODUCT_ID__', encodeURIComponent(productId));
+
+            fetch(targetUrl, {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    currentIds: @json($businesses->pluck('id')->toArray()),
+                    comparison_slug: '{{ $comparison_slug ?? "" }}'
+                })
+            })
+            .then(response => {
+                if (!response.ok) throw response;
+                return response.json();
+            })
+            .then(data => {
+                const redirectTarget = data.redirect || data.redirect_url;
+                if (redirectTarget) {
+                    window.location.href = redirectTarget;
+                } else {
+                    window.location.reload();
+                }
+            })
+            .catch(async err => {
+                let message = 'Could not add product to comparison.';
+                if (err && typeof err.json === 'function') {
+                    try {
+                        const errJson = await err.json();
+                        message = errJson.message || errJson.error || message;
+                    } catch (_) {}
+                }
+                if (typeof toastr !== 'undefined') {
+                    toastr.error(message);
+                } else {
+                    alert(message);
+                }
+            });
+        }
+
         document.addEventListener('DOMContentLoaded', function () {
             // Handle + click on alternatives to add to comparison
             document.querySelectorAll('.alt-add-to-comp-btn').forEach(btn => {
                 btn.addEventListener('click', function (e) {
                     e.preventDefault();
-                    const productId = this.getAttribute('data-id');
-                    if (!productId) return;
-
-                    fetch("{{ route('add-to-comparison', app()->getLocale()) }}/" + productId, {
-                        method: 'POST',
-                        headers: {
-                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
-                            'Accept': 'application/json',
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({
-                            currentIds: @json($businesses->pluck('id')->toArray())
-                        })
-                    })
-                    .then(response => {
-                        if (!response.ok) throw response;
-                        return response.json();
-                    })
-                    .then(data => {
-                        if (data.redirect_url) {
-                            window.location.href = data.redirect_url;
-                        } else {
-                            window.location.reload();
-                        }
-                    })
-                    .catch(err => {
-                        if (err.json) {
-                            err.json().then(errorData => {
-                                if (typeof toastr !== 'undefined') {
-                                    toastr.error(errorData.error || 'Failed to add business to comparison');
-                                } else {
-                                    alert(errorData.error || 'Failed to add business to comparison');
-                                }
-                            });
-                        } else {
-                            console.error('Error adding to comparison:', err);
-                        }
-                    });
+                    submitAddToComparison(this.getAttribute('data-id'));
                 });
             });
         });
@@ -1863,39 +1871,7 @@
             // Click to add product to comparison
             document.querySelectorAll('.add-comp-item-row').forEach(row => {
                 row.addEventListener('click', function() {
-                    const productId = this.getAttribute('data-id');
-                    if (!productId) return;
-
-                    fetch("{{ route('add-to-comparison', app()->getLocale()) }}/" + productId, {
-                        method: 'POST',
-                        headers: {
-                            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
-                            'Accept': 'application/json',
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({
-                            currentIds: @json($businesses->pluck('id')->toArray())
-                        })
-                    })
-                    .then(response => {
-                        if (!response.ok) throw response;
-                        return response.json();
-                    })
-                    .then(data => {
-                        if (data.redirect) {
-                            window.location.href = data.redirect;
-                        } else {
-                            window.location.reload();
-                        }
-                    })
-                    .catch(async error => {
-                        let message = 'Could not add product to comparison.';
-                        try {
-                            const errJson = await error.json();
-                            message = errJson.message || message;
-                        } catch (_) {}
-                        alert(message);
-                    });
+                    submitAddToComparison(this.getAttribute('data-id'));
                 });
             });
 
@@ -1931,7 +1907,7 @@
                                 window.location.href = data.redirect;
                             } else {
                                 window.location.href =
-                                    "{{ route('product-comparison', app()->getLocale()) }}";
+                                    "{{ route('product-comparison', ['locale' => app()->getLocale()]) }}";
                             }
                         })
                         .catch(async error => {

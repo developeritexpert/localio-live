@@ -892,7 +892,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
             session()->forget('compared_products');
         }
 
-        return route('product-comparison', $locale);
+        return route('product-comparison', ['locale' => $locale]);
     }
 
     public function addToComparison(Request $request, $locale, $productId = null)
