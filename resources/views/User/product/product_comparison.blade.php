@@ -621,7 +621,7 @@
                                 <div class="pdc_choice text-center d-flex flex-column align-items-center">
                                     <div class="auto-choice-hd w-100 d-flex flex-column align-items-center" style="border: none; padding: 0; margin-bottom: 0;">
                                         <div class="inn_sl_hed w-100">
-                                            <div class=" top-product-logo">
+                                            <div class="top-product-medium-logo">
                                                 <x-business-logo :business="$business" />
                                             </div>
                                             <div class="sl_h">
@@ -786,7 +786,7 @@
                                             </h5>
                                         </div>
                                         @if(!empty($fitSummary))
-                                            <p style="font-size: 14.5px; color: #475569; line-height: 1.6; margin: 0; padding-left: 28px;">
+                                            <p style="font-size: 14.5px; color: #475569; line-height: 1.6; margin: 0;">
                                                 {{ $fitSummary }}
                                             </p>
                                         @endif
@@ -1025,8 +1025,8 @@
                                             <div class="text-center pt-3 border-top" style="border-color: #f1f5f9 !important;">
                                                 <a href="javascript:void(0);" class="btn-g-link comp-feat-toggle-btn d-inline-flex align-items-center justify-content-center" data-pane="pane-comp-feat-{{ $tabData['slug'] }}" data-total="{{ count($tabData['features']) }}" data-expanded="false" style="cursor: pointer; gap: 6px;">
                                                     <span class="btn-text">Show all ({{ count($tabData['features']) }})</span>
-                                                    <i class="fas fa-chevron-down btn-icon" style="font-size: 11px; transition: transform 0.2s ease;"></i>
                                                 </a>
+                                                <i class="fas fa-chevron-down btn-icon" style="font-size: 11px; transition: transform 0.2s ease; color:#002655 !important"></i>
                                             </div>
                                         @endif
                                     </div>
