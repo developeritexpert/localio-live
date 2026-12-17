@@ -303,7 +303,7 @@
                                 @if(isset($groupedFaqs[$cat]) && count($groupedFaqs[$cat]) > 0)
                                 <div class="faq-category-group" data-category-group="{{ Str::slug($cat) }}">
                                     @if(count($uniqueCategories) > 1)
-                                    <h3 style="">
+                                    <h3 style="background-color: #f7f9fb; padding: 14px 18px; border-radius: 8px; margin-bottom: 16px;">
                                         {{ $cat }}
                                     </h3>
                                     @endif
