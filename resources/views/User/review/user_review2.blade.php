@@ -560,7 +560,7 @@
                     @endif
 
                     <!-- 4. User Reviews Section (Exact structure from product_detail.blade.php) -->
-                    <div class="col-lg-12" id="section14">
+                    <div class="col-lg-12 d-none" id="section14">
                         <section class="crm_sec revie_left_rgt_sec pt-0" style="overflow: visible !important; background-color: transparent;">
                             <div class="container px-0">
                                  
@@ -575,7 +575,7 @@
 
                                 
                                     @if($hasUserReviews)
-<div class="row review-row-prod-inr mx-0">
+                                    <div class="row review-row-prod-inr mx-0">
 
                                         <div class="col-lg-12">
                                             <div class="review-sidebar-sticky">
@@ -1208,8 +1208,8 @@
                         <div class="main_feature_lg sticky-sidebar-nav-wrapper d-none d-lg-block" id="stickySidebarNavWrapper">
                             <div class="feture_box review-breakdown-box sticky-sidebar-nav-card" id="stickySidebarNav" style="max-height: 25rem;">
                                 <div class="sticky-nav-header text-center">
-                                    <div class="sticky-nav-logo mb-2 d-flex justify-content-center align-items-center" style="gap: 10px;">
-                                        <div class="business-initial-logo" style="width: 44px; height: 44px; margin-bottom:8px">
+                                    <div class="sticky-nav-logo mb-2 d-flex align-items-center" style="gap: 10px;">
+                                        <div class="top-product-medium-logo">
                                             <x-business-logo :business="$business" />
                                         </div>
                                         <div class="sticky-wrap-mf">
@@ -1279,12 +1279,12 @@
                                             <span style="text-decoration:none"><i class="fas fa-pencil-alt"></i></span> Write a review
                                         </button>
                                     @else
-                                        <a href="javascript:void(0)"
+                                        <button href="javascript:void(0)"
                                             onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }} })"
                                             class="btn-write-review-link"
                                             style="background: transparent; border: none; color: #003f7d; font-weight: 600; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;">
                                             <span style="text-decoration:none"><i class="fas fa-pencil-alt"></i></span> Write a review
-                                        </a>
+                                        </button>
                                     @endauth
                                 </div>
                             </div>
