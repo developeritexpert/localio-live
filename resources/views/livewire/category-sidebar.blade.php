@@ -125,7 +125,7 @@
                                 <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bizSlug]) }}"
                                    class="top-product-card d-flex align-items-center gap-2 p-3 text-decoration-none"
                                    style="background: #ffffff !important; border: 1px solid #e2e8f0; border-radius: 10px;">
-                                    <div class="top-product-logo" style="width: 45px; height: 45px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
+                                    <div class="top-product-medium-logo">
                                         <x-business-logo :business="$business" :name="$bizName" />
                                     </div>
                                     <div class="top-product-info min-w-0 flex-grow-1">
