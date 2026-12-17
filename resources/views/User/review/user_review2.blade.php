@@ -143,7 +143,7 @@
                             </h1>
                         </div>
                         @if(!empty($finalReviewsSub))
-                        <div class="text-meta" style="margin-botttom:0;">
+                        <div class="text-meta mb-0">
                             {!! $finalReviewsSub !!}
                         </div>
                         @endif
@@ -1217,7 +1217,7 @@
                                                 {{ $business->translations->first()->name ?? '' }}
                                             </p>
                                             @if ($averageRating !== null)
-                                                <div class="rating-group sticky-nav-rating mb-3">
+                                                <div class="rating-group sticky-nav-rating">
                                                     <span>{{ formatRating($averageRating) }}</span>
                                                     <div class="rating-star">
                                                         @for ($i = 1; $i <= 5; $i++)

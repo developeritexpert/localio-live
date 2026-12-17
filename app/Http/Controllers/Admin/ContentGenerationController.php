@@ -587,7 +587,7 @@ class ContentGenerationController extends Controller
 
                     $business = Business::create([
                         'permanent_url'        => $url ?: null,
-                        'admin_business_url'   => $adminBizUrl ?: null,
+                        'admin_business_url'   => $adminBizUrl ?? $url,
                         'affiliate_link'       => $affLinkInitial ?: null,
                         'status'               => 0, // Inactive / Draft until content is added
                         'created_by'           => auth()->id() ?? 1,
@@ -4737,7 +4737,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
                     $isAffInitial = (!empty($affLinkInitial) || !empty($bData['is_affiliate'])) ? 1 : 0;
                     $biz = Business::create([
                         'permanent_url'        => $bizUrl ?: null,
-                        'admin_business_url'   => $adminBizUrl ?: null,
+                        'admin_business_url'   => $adminBizUrl ?? $bizUrl,
                         'affiliate_link'       => $affLinkInitial ?: null,
                         'status'               => 0,
                         'created_by'           => auth()->id() ?? 1,

@@ -26870,7 +26870,7 @@ ul.options {
 
 .price-input {
     position: relative;
-    width: 30%
+    width: 35%
 }
 
 .price-input input {
@@ -29496,18 +29496,19 @@ button.action-icon-btn.share-trigger-btn:hover {
 
 /*================== 16-dec-26 =============== */
 
-.thre_revi_rgt .feture_box button.btn-write-review-link{
-padding:12px 20px;
-border:1px solid #003f7d!important;
-width:100%;
-display:flex;
-justify-content:center;
-border-radius:5px;
+.thre_revi_rgt .feture_box button.btn-write-review-link {
+    padding: 12px 20px;
+    border: 1px solid #003f7d !important;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    border-radius: 5px;
 }
-.thre_revi_rgt .feture_box  button.btn-write-review-link:hover{
-    text-decoration:none !important;
-background-color:#003f7d !important;
-color:#fff !important;
+
+.thre_revi_rgt .feture_box button.btn-write-review-link:hover {
+    text-decoration: none !important;
+    background-color: #003f7d !important;
+    color: #fff !important;
 }
 
 @media only screen and (max-width:1699px) {
@@ -31403,9 +31404,9 @@ color:#fff !important;
     }
 
     .thre_revi_rgt .sticky-wrap-mf>p {
-    margin-bottom:4px !important;
-}
-    
+        margin-bottom: 4px !important;
+    }
+
 }
 
 @media only screen and (max-width:991px) {
@@ -37964,7 +37965,8 @@ div#accordionExample .accordion-item .accordion-collapse .accordion-body {
 
 .btn-orng:hover {
     background-color: #e64a19 !important;
-    border-color: #e64a19 !important
+    border-color: #e64a19 !important;
+    color: #fdfdfd !important;
 }
 
 .btn-g-link {

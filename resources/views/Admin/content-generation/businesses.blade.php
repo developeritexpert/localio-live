@@ -251,10 +251,9 @@
                                             <span class="status-dot {{ $isLive ? 'bg-success' : 'bg-danger' }}" title="{{ $isLive ? 'Live' : 'Offline' }}"></span>
                                             <div>
                                                 @php
-                                                    $internalAdminUrl = trim((string) ($business->admin_business_url ?? ''));
-                                                    $hasInternalAdminUrl = $internalAdminUrl !== '' && preg_match('#^https?://#i', $internalAdminUrl);
+                                                    $internalAdminUrl = $business->adminWebsiteUrl();
                                                 @endphp
-                                                @if($hasInternalAdminUrl)
+                                                @if($internalAdminUrl)
                                                     <a href="{{ $internalAdminUrl }}"
                                                        target="_blank"
                                                        rel="noopener noreferrer"

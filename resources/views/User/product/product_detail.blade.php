@@ -1989,7 +1989,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                         <!-- Business FAQs Section -->
                                         <section class="faq-section product_inr_faq py-5 light" id="section15">
                                             <div class="container">
-                                                <div class="row">
+                                                <div class="">
                                                     <div class="">
                                                         <div class="text-start mb-4">
                                                             <h2 style="font-size: 26px; font-weight: 700; color: #002347; margin-bottom: 8px;">

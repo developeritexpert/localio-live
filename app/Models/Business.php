@@ -8,6 +8,22 @@ use Illuminate\Database\Eloquent\Model;
 class Business extends Model
 {
     use HasFactory;
+
+    protected $hidden = ['admin_business_url'];
+
+    // Older imports stored the submitted website only in permanent_url.
+    public function adminWebsiteUrl(): ?string
+    {
+        foreach ([$this->admin_business_url, $this->permanent_url] as $value) {
+            $url = trim((string) $value);
+            if (preg_match('#^https?://#i', $url) && filter_var($url, FILTER_VALIDATE_URL)) {
+                return $url;
+            }
+        }
+
+        return null;
+    }
+
     protected $fillable = [
         'affiliate_partner',
         'meta_title',

@@ -1363,7 +1363,7 @@ class BusinessEdit extends Component
         $this->service_guide_html = $translation->service_guide_html ?? '';
         $this->comparison_fit_summary = $translation->comparison_fit_summary ?? '';
         $this->permanent_url = $business->permanent_url ?? '';
-        $this->admin_business_url = $business->admin_business_url ?? '';
+        $this->admin_business_url = $business->adminWebsiteUrl() ?? '';
         $this->slug = $translation->slug ?? '';
         $this->isSlugCustomized = !empty($this->slug) && !empty($this->name) && $this->slug !== Str::slug($this->name);
         $this->is_affiliate_partner = $business->is_affiliate ? 1 : 0;
