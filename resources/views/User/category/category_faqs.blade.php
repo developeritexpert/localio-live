@@ -363,7 +363,7 @@
                 <div class="d-flex flex-column gap-4">
 
                     <!-- 1. Recent Reviews Box -->
-                    <div class="boxshadow_border bg-white p-4" style="border-radius: 16px !important; border: 1px solid #e2e8f0;">
+                    <!-- <div class="boxshadow_border bg-white p-4" style="border-radius: 16px !important; border: 1px solid #e2e8f0;">
                         <div class="review-header-box pb-3 mb-3" style="border-bottom: 1px solid #f0f0f0; display: flex; justify-content: space-between; align-items: center;">
                             <h2 class="m-0 card-h-title">{{ static_text('highlighted_reviews_heading') ?: 'Recent reviews' }}</h2>
                             <a href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $catSlug]) }}" class="view-review-link" >
@@ -448,7 +448,7 @@
                                 <p class="m-0 small">{{ static_text('no_reviews_yet') ?: 'No reviews yet' }}</p>
                             </div>
                         @endif
-                    </div>
+                    </div> -->
 
                     <!-- 2. Recent Discussions Box -->
                     <div class="boxshadow_border bg-white p-4 not-on-mobile" style="border-radius: 16px !important; border: 1px solid #e2e8f0;">
