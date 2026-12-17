@@ -1144,8 +1144,7 @@
                             class="top-product-card d-flex flex-column justify-content-between p-3 text-decoration-none"
                             style="background: #f8fafc !important; border: 1px solid #e2e8f0; border-radius: 8px; color: inherit; display: flex;">
                             <div class="d-flex align-items-center gap-2">
-                                <div class="top-product-logo"
-                                    style="width: 45px; height: 45px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
+                                <div class="top-product-medium-logo">
                                     <x-business-logo :business="$business" />
                                 </div>
                                 <div class="top-product-info min-w-0">
@@ -1172,6 +1171,11 @@
                                     </div>
                                     @endif
                                 </div>
+                                <span class="comparison-box-arrow flex-shrink-0 d-inline-flex align-items-center justify-content-center ms-auto" style="color: #1e3050;" aria-hidden="true">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <polyline points="9 18 15 12 9 6"></polyline>
+                                    </svg>
+                                </span>
                             </div>
                         </a>
                         @endforeach

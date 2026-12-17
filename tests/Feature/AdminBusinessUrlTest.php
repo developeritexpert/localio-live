@@ -151,7 +151,30 @@ class AdminBusinessUrlTest extends TestCase
         $this->assertSame('https://valid-' . strtolower($uid) . '.example.com', $biz->admin_business_url);
     }
 
-    public function test_admin_listing_underlines_and_opens_new_tab_only_when_admin_business_url_exists(): void
+    public function test_name_and_url_import_populates_admin_url_and_preserves_it_on_later_updates(): void
+    {
+        $suffix = uniqid();
+        $name = 'URL import ' . $suffix;
+        $url = "https://{$suffix}.example.com/path";
+        $this->post(route('content-gen.import-json'), [
+            'json_data' => json_encode([['name' => $name, 'url' => $url]]),
+        ])->assertSessionHas('success');
+
+        $business = Business::where('permanent_url', $url)->firstOrFail();
+        $this->assertSame($url, $business->admin_business_url);
+        $this->assertSame(0, (int) $business->status);
+        $this->assertArrayNotHasKey('admin_business_url', $business->toArray());
+
+        $this->post(route('content-gen.import-json'), [
+            'update_existing' => 1,
+            'json_data' => json_encode([['name' => $name, 'short_description' => 'Updated description']]),
+        ])->assertSessionHas('success');
+
+        $this->assertSame($url, $business->refresh()->admin_business_url);
+        $this->assertSame($url, $business->permanent_url);
+    }
+
+    public function test_admin_listing_links_to_admin_url_or_saved_website_including_imported_drafts(): void
     {
         $uidWith = strtoupper(substr(uniqid(), -6));
         $uidWithout = strtoupper(substr(uniqid(), -6)) . 'B';
@@ -161,11 +184,12 @@ class AdminBusinessUrlTest extends TestCase
         $this->createBusinessWithTranslation($uidWith, [
             'admin_business_url' => $internalUrl,
         ]);
-        $this->createBusinessWithTranslation($uidWithout, [
+        $draft = $this->createBusinessWithTranslation($uidWithout, [
+            'status' => 0,
             'admin_business_url' => null,
             'permanent_url'      => 'https://public-only-' . strtolower($uidWithout) . '.example.com',
             'affiliate_link'     => 'https://aff-only-' . strtolower($uidWithout) . '.example.com',
-        ]);
+        ], 0);
 
         $component = Livewire::test(BusinessListing::class);
         $html = $component->html();
@@ -177,11 +201,13 @@ class AdminBusinessUrlTest extends TestCase
         );
         $this->assertStringContainsString('text-decoration-underline', $html);
 
-        // Business without admin_business_url must NOT have its name wrapped in a link to permanent_url or affiliate_link
         $this->assertMatchesRegularExpression(
-            '/<span\s+class="tb-lead">QA Url Biz ' . preg_quote($uidWithout, '/') . '<\/span>/',
+            '/<a[^>]*href="' . preg_quote($draft->permanent_url, '/') . '"[^>]*target="_blank"[^>]*>QA Url Biz ' . preg_quote($uidWithout, '/') . '<\/a>/s',
             $html
         );
+        Livewire::test(BusinessEdit::class, ['id' => $draft->id])
+            ->assertSet('admin_business_url', $draft->permanent_url);
+        $this->assertSame(0, (int) $draft->fresh()->status);
     }
 
     public function test_admin_business_url_is_never_published_on_public_url_helpers(): void

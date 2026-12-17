@@ -60,12 +60,11 @@
                                 <td class="nk-tb-col">
                                     @php
                                         $businessName = $business->translations->first()?->name ?? 'N/A';
-                                        $internalBusinessUrl = trim((string) ($business->admin_business_url ?? ''));
-                                        $hasInternalBusinessUrl = $internalBusinessUrl !== '' && preg_match('#^https?://#i', $internalBusinessUrl);
+                                        $internalBusinessUrl = $business->adminWebsiteUrl();
                                     @endphp
                                     <div class="user-card">
                                         <div class="user-info">
-                                            @if ($hasInternalBusinessUrl)
+                                            @if ($internalBusinessUrl)
                                                 <a href="{{ $internalBusinessUrl }}"
                                                     target="_blank"
                                                     rel="noopener noreferrer"

@@ -462,7 +462,7 @@
             </div>
 
                 <!-- Join the Conversation White Box -->
-                <div class="boxshadow_border bg-white p-4 mb-4"
+                <!-- <div class="boxshadow_border bg-white p-4 mb-4"
                      style="
                         border-radius: 16px;
                         border: 1px solid #eef2f6;
@@ -510,8 +510,9 @@
                           {{ static_text('start_discussion_button') ?: 'Start a discussion' }}
                         </span>
                     </a>
-                </div>
-
+                </div> -->
+                <!-- What to Discuss White Box -->
+                <x-what-to-discuss-card />
                 <!-- More About Business Component -->
                 <div class="boxshadow_border bg-white p-4 mb-4 d-none" style="border-radius: 16px; border: 1px solid #eef2f6; text-align: left;">
                     <h4 style="font-size: 16px; font-weight: 700; color: #002347; margin-bottom: 8px;">

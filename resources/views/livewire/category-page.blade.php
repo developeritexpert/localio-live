@@ -1651,6 +1651,11 @@
                                         @endif
                                     </div>
                                 </div>
+                                <span class="comparison-box-arrow flex-shrink-0 d-inline-flex align-items-center justify-content-center ms-1" style="color: #1e3050;" aria-hidden="true">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <polyline points="9 18 15 12 9 6"></polyline>
+                                    </svg>
+                                </span>
                             </div>
                         </a>
                     </div>
@@ -2054,8 +2059,8 @@
                         </div>
 
                         <div class="accordion" id="categoryFaqAccordion">
-                            @foreach(array_slice($faqs, 0, 10) as $fIndex => $faq)
-                            <div class="accordion-item mb-3 category-faq-item" style="border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+                            @foreach(array_values($faqs) as $fIndex => $faq)
+                            <div class="accordion-item mb-3 category-faq-item" @if($loop->iteration > 10) hidden @endif style="border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
                                 <h3 class="accordion-header" id="headingFaq{{ $fIndex }}">
                                     <button class="accordion-button {{ $fIndex !== 0 ? 'collapsed' : '' }}" type="button" data-bs-toggle="collapse" data-bs-target="#collapseFaq{{ $fIndex }}" aria-expanded="{{ $fIndex === 0 ? 'true' : 'false' }}" aria-controls="collapseFaq{{ $fIndex }}" style="font-weight: 600; font-size: 16px; color: #002347; background-color: #fff;">
                                         {{ $faq['question'] }}
@@ -2072,11 +2077,8 @@
 
                         <div id="categoryFaqNoResults" class="text-center py-4 px-3 mb-3 bg-white rounded-3 shadow-sm d-none" style="border: 1px dashed #cbd5e1;">
                             <p class="text-muted mb-2" style="font-size: 14.5px;">
-                                No preview FAQs match "<span id="categoryFaqSearchTerm" class="fw-semibold text-dark"></span>".
+                                No FAQs match "<span id="categoryFaqSearchTerm" class="fw-semibold text-dark"></span>".
                             </p>
-                            <a id="categoryFaqSearchAllLink" href="{{ $categoryFaqsUrl }}" class="btn btn-sm btn-primary px-3 py-2" style="background-color: #002347; border-color: #002347; font-size: 13px; border-radius: 6px;">
-                                Search all FAQs on the FAQs page <i class="fas fa-arrow-right ms-1" style="font-size: 11px;"></i>
-                            </a>
                         </div>
 
                         <div class="text-center mt-4">
@@ -2095,32 +2097,25 @@
             const catFaqItems = document.querySelectorAll('#categoryFaqAccordion .category-faq-item');
             const catFaqNoResults = document.getElementById('categoryFaqNoResults');
             const catFaqSearchTerm = document.getElementById('categoryFaqSearchTerm');
-            const catFaqSearchAllLink = document.getElementById('categoryFaqSearchAllLink');
-            const baseFaqUrl = "{{ $categoryFaqsUrl }}";
-
             if (catFaqInput && catFaqItems.length > 0) {
+                const previewCount = Array.from(catFaqItems).filter(item => !item.hidden).length;
                 catFaqInput.addEventListener('input', function() {
                     const query = this.value.toLowerCase().trim();
                     let visibleCount = 0;
 
-                    catFaqItems.forEach(item => {
+                    catFaqItems.forEach((item, index) => {
                         const qText = item.querySelector('.accordion-button')?.textContent.toLowerCase() || '';
                         const aText = item.querySelector('.category-faq-answer')?.textContent.toLowerCase() || '';
-                        if (query === '' || qText.includes(query) || aText.includes(query)) {
-                            item.style.display = 'block';
-                            visibleCount++;
-                        } else {
-                            item.style.display = 'none';
-                        }
+                        item.hidden = query === ''
+                            ? index >= previewCount
+                            : !qText.includes(query) && !aText.includes(query);
+                        if (!item.hidden) visibleCount++;
                     });
 
                     if (catFaqNoResults) {
                         if (visibleCount === 0 && query !== '') {
                             catFaqNoResults.classList.remove('d-none');
                             if (catFaqSearchTerm) catFaqSearchTerm.textContent = catFaqInput.value.trim();
-                            if (catFaqSearchAllLink) {
-                                catFaqSearchAllLink.href = baseFaqUrl + '?q=' + encodeURIComponent(catFaqInput.value.trim());
-                            }
                         } else {
                             catFaqNoResults.classList.add('d-none');
                         }

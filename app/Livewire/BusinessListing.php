@@ -149,7 +149,19 @@ class BusinessListing extends Component
     public function mount(){
 
         $this->businesses = Business::whereHas('translations', function ($query) {
-            $query->where([['lang_id', $this->lang_id], ['status', 1]]);
+            // Name-and-URL imports start with an unpublished translation.
+            $query->where('lang_id', $this->lang_id)
+                ->where(function ($q) {
+                    $q->where('status', 1)
+                        ->orWhere(function ($draft) {
+                            $draft->where('status', 0)
+                                ->where('businesses.status', 0)
+                                ->where(function ($urls) {
+                                    $urls->where('businesses.admin_business_url', '!=', '')
+                                        ->orWhere('businesses.permanent_url', '!=', '');
+                                });
+                        });
+                });
         })->with([
             'translations' => function ($query) {
                 $query->where('lang_id', $this->lang_id);
