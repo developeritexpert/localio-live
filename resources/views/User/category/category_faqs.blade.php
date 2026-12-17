@@ -1,6 +1,42 @@
 @extends('user_layout.master')
 @push('styles')
     <style>
+        .faq-top-list { margin: 8px -12px -16px; }
+        .faq-top-list .top-biz-sidebar-item {
+            padding: 16px 12px;
+            border-radius: 8px;
+        }
+        .faq-top-list .top-biz-sidebar-item + .top-biz-sidebar-item {
+            position: relative;
+            margin-top: 16px;
+        }
+        .faq-top-list .top-biz-sidebar-item + .top-biz-sidebar-item::before {
+            content: "";
+            position: absolute;
+            inset: -8px 12px auto;
+            border-top: 1px solid #edf2f7;
+        }
+        .faq-top-list .top-biz-sidebar-item:hover,
+        .faq-top-list .top-biz-sidebar-item:focus-visible {
+            background: #f8fafc;
+            box-shadow: none;
+        }
+        .faq-top-list .top-product-small-logo { width: 38px; height: 38px; border-radius: 8px; }
+        .faq-top-list .business-initial-logo {
+            width: 100%;
+            height: 100%;
+            font-size: 17px;
+            font-weight: 400;
+            background: #e5ebf3;
+            color: #174889;
+        }
+        .faq-top-content, .faq-top-details { min-width: 0; }
+        .faq-top-details { min-height: 38px; gap: 5px; }
+        .faq-top-name { font-size: 14px; font-weight: 600; line-height: 1.1; color: #002347; overflow-wrap: anywhere; }
+        .faq-top-name:only-child { margin-block: auto !important; }
+        .faq-top-rating { font-size: 12px; line-height: 1; color: #64748b; }
+        .faq-top-stars, .faq-top-stars i { font-size: 10px; line-height: 1; color: #ff5722; }
+
       .top-rated-heading-sec {
         margin-top: 95px;
         padding-top: 30px;
@@ -536,14 +572,14 @@
                     <!-- 3. Top 3 Box -->
                     @if(isset($topBusinesses) && $topBusinesses->count() > 0)
                     <div class="boxshadow_border bg-white p-4" style="border-radius: 16px !important; border: 1px solid #e2e8f0;">
-                        <div class="review-header-box pb-3 mb-3" style="border-bottom: 1px solid #f0f0f0; display: flex; justify-content: space-between; align-items: center;">
+                        <div class="review-header-box pb-3 mb-0" style="border-bottom: 1px solid #f0f0f0; display: flex; justify-content: space-between; align-items: center;">
                             <h2 class="m-0 card-h-title">{{ $catName }} top 3</h2>
                             <a href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $catSlug]) }}" class="view-review-link">
-                                View all
+                                View all <i class="fas fa-chevron-right ms-2" style="font-size: 10px;" aria-hidden="true"></i>
                             </a>
                         </div>
 
-                        <div class="d-flex flex-column gap-3">
+                        <div class="faq-top-list">
                             @foreach($topBusinesses as $topBiz)
                                 @php
                                     $topBizTrans = $topBiz->translations->firstWhere('lang_id', $lang_id) ?? $topBiz->translations->first();
@@ -551,16 +587,16 @@
                                     $topBizRating = $topBiz->display_rating;
                                     $affiliateUrl = $topBiz->getTrackedUrl();
                                 @endphp
-                                <a href="{{ $affiliateUrl }}" target="_blank" rel="nofollow noopener" class="top-biz-sidebar-item d-flex align-items-center justify-content-between p-2 rounded text-decoration-none" style=" border: 1px solid #f1f5f9; background: #fdfdfd;">
-                                    <div class="d-flex align-items-center gap-3">
-                                        <div class="top-product-small-logo" style="width: 38px; height: 38px; flex-shrink: 0; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #fff; border: 1px solid #e2e8f0;">
+                                <a href="{{ $affiliateUrl }}" target="_blank" rel="nofollow noopener" class="top-biz-sidebar-item d-flex align-items-center gap-2 text-decoration-none">
+                                    <div class="d-flex align-items-center gap-2 flex-grow-1 faq-top-content">
+                                        <div class="top-product-small-logo">
                                             <x-business-logo :business="$topBiz" :name="$topBizName" />
                                         </div>
-                                        <div>
-                                            <p class="m-0" style="font-size: 13.5px; font-weight: 600; color: #1e3050;">{{ $topBizName }}</p>
+                                        <div class="faq-top-details d-flex flex-column justify-content-between">
+                                            <p class="m-0 faq-top-name">{{ $topBizName }}</p>
                                             @if($topBiz->should_show_rating)
-                                            <div class="d-flex align-items-center gap-1 mt-1">
-                                                <div class="d-flex align-items-center" style="color: #ff5722; font-size: 11px;">
+                                            <div class="d-flex align-items-center gap-2 faq-top-rating">
+                                                <div class="d-flex align-items-center faq-top-stars" aria-hidden="true">
                                                     @for ($i = 1; $i <= 5; $i++)
                                                         @if ($topBizRating >= $i)
                                                             <i class="fas fa-star"></i>
@@ -571,12 +607,12 @@
                                                         @endif
                                                     @endfor
                                                 </div>
-                                                <span style="font-size: 11.5px; font-weight: 600; color: #64748b; margin-left: 3px;">{{ formatRating($topBizRating) }}</span>
+                                                <span>{{ formatRating($topBizRating) }}</span>
                                             </div>
                                             @endif
                                         </div>
                                     </div>
-                                    <i class="fas fa-external-link-alt text-muted" style="font-size: 12px; margin-right: 4px;"></i>
+                                    <i class="fas fa-chevron-right" style="font-size: 10px; color: #174889;" aria-hidden="true"></i>
                                 </a>
                             @endforeach
                         </div>
