@@ -735,9 +735,9 @@ if (!function_exists('get_rating_label')) {
 
             $langId = getCurrentLanguageID();
 
-            $language = \App\Models\Language::with('country')->find($langId);
-
-            $separator = $language?->country?->rating_separator ?? '.';
+            $separator = pageLookup("rating_separator.$langId", fn() =>
+                \App\Models\Language::with('country')->find($langId)?->country?->rating_separator ?? '.'
+            );
 
             return number_format(
                 (float) $rating,

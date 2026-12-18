@@ -110,10 +110,9 @@
                 <div class="top-rated-heading-block">
                        @php
                                 $currentLangId = $lang_id ?? getCurrentLanguageID();
-                                $c1Obj = \App\Models\StaticContentKey::where('key', 'country1')->first();
-                                $c2Obj = \App\Models\StaticContentKey::where('key', 'country2')->first();
-                                $c1 = $c1Obj ? $c1Obj->getTranslation($currentLangId) : '';
-                                $c2 = $c2Obj ? $c2Obj->getTranslation($currentLangId) : '';
+                                $globalContext = \App\Services\MetaTagService::getGlobalContext($currentLangId);
+                                $c1 = $globalContext['country1'];
+                                $c2 = $globalContext['country2'];
                                 $currentYear = date('Y');
 
                                 $applyDynamicVars = function($text) use ($c1, $c2, $currentYear, $category, $lockedFeatureObj, $currentLangId) {
@@ -586,7 +585,7 @@
                                                 ->concat($allFeatureItems->reject(fn($f) => in_array($f['id'], $selectedStr, true))->take(60))
                                                 ->values();
                                             $renderedFeatureIds = $initialFeatures->pluck('id')->all();
-                                            $remainingFeaturesJson = $allFeatureItems->reject(fn($f) => in_array($f['id'], $renderedFeatureIds, true))->values()->all();
+                                            $remainingFeaturesJson = $allFeatureItems->reject(fn($f) => in_array($f['id'], $renderedFeatureIds, true))->map(fn($f) => [$f['id'], $f['name']])->values()->all();
                                         @endphp
                                         <div class="filter-section mt-3 mb-3" wire:ignore id="featuresFilterSection">
                                             <p class="fw-semibold text-dark mb-3" style="font-size: 16px;">
@@ -672,9 +671,9 @@
                                 }
 
                                 $secondarySelectedFeatures = [];
-                                foreach($availableFeatures ?? [] as $fItem) {
+                                foreach($selectedFeatureItems as $fItem) {
                                     $fId = data_get($fItem, 'id');
-                                    if((int)$fId !== (int)$lockedFeatureId && in_array((string)$fId, array_map('strval', $selectedFeatures ?? []))) {
+                                    if((int)$fId !== (int)$lockedFeatureId) {
                                         $secondarySelectedFeatures[] = [
                                             'id'   => (int)$fId,
                                             'name' => (string)data_get($fItem, 'name', 'Feature'),
@@ -833,16 +832,13 @@
                                     wire:key="product-{{ $item->id }}">
                                     <div class="auto-choice-card" style="position: relative; ">
                                         @php
-                                        $topAffId = isset($this) ? ($this->topAffiliatedBusinessId ?? null) : null;
                                         $isRecommended = $item->is_affiliate && ($item->id == $topAffId || ($topAffId
                                         === null && $index === 0));
                                         @endphp
                                         <div class="card-compare-m">
                                             @php
-                                            $activeReviews = $item->reviews ? $item->reviews->where('status', 'active')
-                                            : collect();
-                                            $totalRevCount = $activeReviews->count();
-                                            $recCount = $activeReviews->where('recommend', 1)->count();
+                                            $totalRevCount = $item->local_reviews_count;
+                                            $recCount = $item->recommended_count;
                                             $recPercent = $totalRevCount > 0 ? round(($recCount / $totalRevCount) * 100)
                                             : 0;
                                             @endphp
@@ -885,7 +881,7 @@
                                                         style="border: none; padding: 0; margin-bottom: 0;">
                                                         <div class="inn_sl_hed" style="width: 100%;">
                                                             <a
-                                                                href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations()->first()->slug]) }}">
+                                                                href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations->first()->slug]) }}">
                                                                 <div class="top-product-logo">
                                                                     <x-business-logo :business="$item" />
                                                                 </div>
@@ -1030,7 +1026,7 @@
                                                             </svg>
                                                         </a>
                                                         @endif
-                                                        <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations()->first()->slug]) }}"
+                                                        <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations->first()->slug]) }}"
                                                             class="cta cta_outline justify-content-center"
                                                             style="display: flex !important; width: 100%; align-items: center; border: 1px solid #06498b; color: #06498b;">
                                                             {{ static_text('profile_and_reviews') ?: 'Profile & reviews' }}
@@ -1232,12 +1228,12 @@
                         // Fetch criteria ratings
                         $criteriaRatings = [];
                         foreach($biz->category->ratingCriteria ?? [] as $criterion) {
-                            $avg = $biz->reviews()->join('review_ratings', 'reviews.id', '=', 'review_ratings.review_id')->where('review_ratings.criteria_id', $criterion->id)->avg('review_ratings.rating');
+                            $avg = ($criteriaAverages[$biz->id][$criterion->id] ?? null);
                             if ($avg !== null) {
                                 $criteriaRatings[$criterion->name] = round($avg, 1);
                             }
                         }
-                        $recommendPercent = $biz->reviews()->count() > 0 ? round(($biz->reviews()->where('recommend', 1)->count() / $biz->reviews()->count()) * 100) : 0;
+                        $recommendPercent = $biz->reviews_count ? round(100 * $biz->recommended_count / $biz->reviews_count) : 0;
                     @endphp
                     
                     <div class="image_revie_inr m-30 {{ !$loop->last ? 'border-bottom border-gray-200' : '' }}">
@@ -1291,8 +1287,7 @@
                                     
                                     <!-- Pros and Cons Section -->
                                     @php
-                                        $bizReviews = $biz->reviews ? $biz->reviews->whereIn('status', ['published', 'active']) : collect();
-                                        $bizRevCount = $bizReviews->count();
+                                        $bizRevCount = $biz->approved_reviews_count;
                                         $topPros = collect();
                                         $topCons = collect();
 
@@ -1413,9 +1408,7 @@
                     <div class="comparison-table-section my-5 pt-4">
                         @php
                             $hasUnder10Reviews = collect($topAffiliatedBusinesses)->contains(function($biz) {
-                                $revCount = ($biz->relationLoaded('reviews') && $biz->reviews->isNotEmpty())
-                                    ? $biz->reviews->whereIn('status', ['published', 'active'])->count()
-                                    : $biz->reviews()->whereIn('status', ['published', 'active'])->count();
+                                $revCount = $biz->approved_reviews_count;
                                 return $revCount < 10;
                             });
 
@@ -1481,7 +1474,7 @@
                                             $bName = $biz->translations->first()->name ?? $biz->name ?? '';
                                             $bSlug = $biz->translations->first()->slug ?? $biz->slug ?? '';
                                             $affiliateUrl = $biz->getTrackedUrl() ?? $biz->affiliate_link ?? $biz->permanent_url ?? route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bSlug]);
-                                            $recommendPercent = $biz->reviews()->count() > 0 ? round(($biz->reviews()->where('recommend', 1)->count() / $biz->reviews()->count()) * 100) : 0;
+                                            $recommendPercent = $biz->reviews_count ? round(100 * $biz->recommended_count / $biz->reviews_count) : 0;
 
                                             $bizStartingPrice = $allStartingPrices->get($biz->id)['starting_price'] ?? null;
                                             if (!$bizStartingPrice && $biz->products) {
@@ -1523,7 +1516,7 @@
                                         @foreach($allCriteria as $criterion)
                                             @php
                                                 $avg = $biz->should_show_detailed_ratings
-                                                    ? $biz->reviews()->join('review_ratings', 'reviews.id', '=', 'review_ratings.review_id')->where('review_ratings.criteria_id', $criterion->id)->avg('review_ratings.rating')
+                                                    ? ($criteriaAverages[$biz->id][$criterion->id] ?? null)
                                                     : null;
                                             @endphp
                                             <td class="text-center" style="padding: 14px; color: #5b6b7a; font-weight:500">
@@ -1613,10 +1606,7 @@
                                                 $bSlug = $biz->translations->first()->slug ?? $biz->slug ?? '';
                                                 $affiliateUrl = $biz->getTrackedUrl() ?? $biz->affiliate_link ?? $biz->permanent_url ?? route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bSlug]);
                                                 
-                                                $bReviews = ($biz->relationLoaded('reviews') && $biz->reviews->isNotEmpty())
-                                                    ? $biz->reviews->whereIn('status', ['published', 'active'])
-                                                    : $biz->reviews()->whereIn('status', ['published', 'active'])->get();
-                                                $bReviewCount = $bReviews->count();
+                                                $bReviewCount = $biz->approved_reviews_count;
 
                                                 $resolvedTopProsCons = $biz->resolveDisplayProsCons($bReviewCount, false);
                                                 $topPro = $resolvedTopProsCons['pros']->first();
@@ -2477,7 +2467,7 @@ function switchCategoryPreview(bizId, imgSrc, thumbElement) {
             return remainingFeaturesQueue;
         }
         try {
-            remainingFeaturesQueue = JSON.parse(el.textContent || '[]') || [];
+            remainingFeaturesQueue = JSON.parse(el.textContent || '[]').map(([id, name]) => ({id, name}));
         } catch (e) {
             remainingFeaturesQueue = [];
         }

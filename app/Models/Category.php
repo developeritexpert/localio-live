@@ -472,12 +472,12 @@ public function imageMedia()
     public static function clearHeaderLayoutCache(?int $langId = null): void
     {
         if ($langId !== null) {
-            \Illuminate\Support\Facades\Cache::forget("layout_head_v1_{$langId}");
+            \Illuminate\Support\Facades\Cache::forget("layout_head_v2_{$langId}");
             return;
         }
 
         foreach (Language::pluck('id') as $lid) {
-            \Illuminate\Support\Facades\Cache::forget("layout_head_v1_{$lid}");
+            \Illuminate\Support\Facades\Cache::forget("layout_head_v2_{$lid}");
         }
     }
 }

@@ -106,12 +106,12 @@ class CategoryPage extends Component
 
         if ($this->category && !$this->category->translations) {
             $this->category->load(['translations' => function ($query) {
-                $query->where('lang_id', 1)->orWhereRaw('1=1');
+                $query->orderByRaw('CASE WHEN lang_id = 1 THEN 0 ELSE 1 END');
             }]);
         }
         if ($this->category && $this->category->parent && !$this->category->parent->translations) {
             $this->category->parent->load(['translations' => function ($query) {
-                $query->where('lang_id', 1)->orWhereRaw('1=1');
+                $query->orderByRaw('CASE WHEN lang_id = 1 THEN 0 ELSE 1 END');
             }]);
         }
 
@@ -275,7 +275,7 @@ class CategoryPage extends Component
     public function calculateRatingCounts()
     {
         if ($this->isParentCategory) {
-            $children = Category::where('parent_id', $this->category->id)->get(['id', 'target_category_id']);
+            $children = $this->categoryChildren();
             $allSubcatIds = [];
             $aliasTargetMap = [];
             foreach ($children as $ch) {
@@ -366,10 +366,22 @@ class CategoryPage extends Component
         $this->ratingCounts = $counts;
     }
 
+    private function categoryChildren()
+    {
+        return $this->subCategories instanceof \Illuminate\Database\Eloquent\Collection
+            ? $this->subCategories
+            : Category::where('parent_id', $this->category->id)->get(['id', 'target_category_id']);
+    }
+
+    private function childIds(): array
+    {
+        return $this->categoryChildren()->modelKeys();
+    }
+
     public function getTopAffiliatedBusinessIdProperty()
     {
         if ($this->isParentCategory) {
-            $allSubcatIds = Category::where('parent_id', $this->category->id)->pluck('id')->toArray();
+            $allSubcatIds = $this->childIds();
             $targetCategoryIds = array_merge([$this->category->id], $allSubcatIds);
             $query = Business::where(function ($q) use ($targetCategoryIds) {
                 $q->whereIn('category_id', $targetCategoryIds)
@@ -425,7 +437,7 @@ class CategoryPage extends Component
         // Start with businesses in this category or its subcategories if parent category
         // Include parent category businesses in all child/subcategory pages
         if ($this->isParentCategory) {
-            $children = Category::where('parent_id', $this->category->id)->get(['id', 'target_category_id']);
+            $children = $this->categoryChildren();
             $childIds = [];
             $aliasTargetMap = [];
             foreach ($children as $ch) {
@@ -511,46 +523,6 @@ class CategoryPage extends Component
         }
 
         $query->frontendVisible($this->lang_id)
-            ->with([
-                'translations' => function ($q) {
-                    $q->where('lang_id', $this->lang_id)->orWhere('lang_id', 1);
-                },
-                'websites:id,business_id,is_affiliate',
-                'products' => function ($pq) {
-                    $pq->with(['prices' => fn($p) => $p->orderBy('price')])
-                        ->where(function ($query) {
-                            $query->where('active_all_countries', 1)
-                                ->orWhere(function ($q) {
-                                    $q->where('active_all_countries', 0)
-                                        ->whereHas('countries', function ($countryQuery) {
-                                            $countryQuery->where('country_id', $this->country_id);
-                                        });
-                                });
-                        });
-
-                    if ($this->category && $this->category->parent_id) {
-                        $subCatId = $this->category->id;
-                        $pq->where(function ($sq) use ($subCatId) {
-                            $sq->where('active_all_subcategories', 1)
-                               ->orWhere(function ($subq) use ($subCatId) {
-                                   $subq->where('active_all_subcategories', 0)
-                                        ->whereHas('categories', function ($catQ) use ($subCatId) {
-                                            $catQ->where('categories.id', $subCatId);
-                                        });
-                               });
-                        });
-                    }
-                },
-                'reviews' => fn($q) => $q->with('translations')
-                    ->whereHas('translations', fn($q) => $q->where('language_id', $this->lang_id))
-                    ->whereIn('status', ['published', 'active'])
-            ])
-            ->withCount(['reviews as approved_reviews_count' => function ($q) {
-                $q->whereIn('status', ['published', 'active']);
-            }])
-            ->withAvg(['reviews as avg_rating' => function ($q) {
-                $q->whereIn('status', ['published', 'active']);
-            }], 'rating')
             ->where(function ($query) {
                 $query->where(function ($q) {
                     $q->whereHas('languages', function ($lq) {
@@ -631,37 +603,125 @@ class CategoryPage extends Component
             });
         }
 
+        $perPage = 10;
+        $sortBy = $this->sortBy ?? 'highest_rated';
+        $ranking = (clone $query)->select('businesses.id', 'admin_rating', 'is_affiliate', 'affiliate_link')
+            ->withExists(['websites as affiliate_site' => fn($q) => $q->where('is_affiliate', 1)]);
+        $this->addReviewStats($ranking);
 
-        $businesses = $query->get();
-
-        $filtered = $businesses->filter(function ($business) {
-            if (!$business->is_affiliate) {
-                return !$this->isPriceFilterActive;
+        if (!$this->isPriceFilterActive && in_array($sortBy, ['highest_rated', 'most_reviewed'], true)) {
+            // Keep the ten-review threshold and ID tie-breaker used by resolveSortRating().
+            $totalCount = (clone $query)->count();
+            $currentPage = $this->clampPage($totalCount, $perPage);
+            $rating = 'CASE WHEN approved_reviews_count >= 10 THEN ROUND(avg_rating, 1)
+                WHEN admin_rating > 0 THEN ROUND(admin_rating, 1) ELSE -1 END';
+            $ordered = DB::query()->fromSub($ranking, 'ranked')
+                ->orderByRaw("CASE WHEN is_affiliate = 1 OR affiliate_site = 1
+                    OR (affiliate_link IS NOT NULL AND affiliate_link NOT IN ('', '0')) THEN 1 ELSE 0 END DESC");
+            if ($sortBy === 'most_reviewed') {
+                $ordered->orderByDesc('approved_reviews_count')->orderByRaw("$rating DESC");
+            } else {
+                $ordered->orderByRaw("$rating DESC")->orderByDesc('approved_reviews_count');
             }
+            $ids = $ordered->orderBy('id')->forPage($currentPage, $perPage)->pluck('id');
+        } else {
+            // Preserve PHP's string comparisons and discount/renewal rules for the other sorts.
+            $ranked = $this->rankCandidates($ranking, $sortBy);
+            $totalCount = $ranked->count();
+            $currentPage = $this->clampPage($totalCount, $perPage);
+            $ids = $ranked->forPage($currentPage, $perPage)->pluck('id');
+        }
 
-            if (!$this->isPriceFilterActive) {
-                return true;
+        $this->productsCount = $totalCount;
+        $this->noMatchingProducts = $totalCount === 0;
+        $cards = Business::whereKey($ids->all())->frontendVisible($this->lang_id)
+            ->with([
+                'translations' => fn($q) => $q->whereIn('lang_id', [$this->lang_id, 1])
+                    ->orderByRaw('CASE WHEN lang_id = ? THEN 0 ELSE 1 END', [$this->lang_id]),
+                'websites:id,business_id,is_affiliate',
+                'products' => $this->eligibleProducts(),
+                'usps',
+            ]);
+        $this->addReviewStats($cards);
+        $this->addRecommendationCounts($cards, ['active']);
+        $byId = $cards->get()->keyBy('id');
+        $paginated = $ids->map(fn($id) => $byId->get($id))->filter()->values();
+
+        return $this->memoizedProducts = new \Illuminate\Pagination\LengthAwarePaginator(
+            $paginated,
+            $totalCount,
+            $perPage,
+            $currentPage,
+            ['path' => request()->url(), 'query' => request()->query()]
+        );
+    }
+
+    private function clampPage(int $count, int $perPage): int
+    {
+        $this->page = min(max(1, (int) $this->page), max(1, (int) ceil($count / $perPage)));
+        return $this->page;
+    }
+
+    private function addReviewStats($query): void
+    {
+        $approved = fn($q) => $q->whereIn('status', ['published', 'active']);
+        $query->withCount(['reviews as approved_reviews_count' => $approved])
+            ->withAvg(['reviews as avg_rating' => $approved], 'rating');
+    }
+
+    private function addRecommendationCounts($query, array $statuses): void
+    {
+        $eligible = fn($q) => $q->whereIn('status', $statuses)
+            ->whereHas('translations', fn($t) => $t->where('language_id', $this->lang_id));
+        $query->withCount([
+            'reviews as local_reviews_count' => $eligible,
+            'reviews as recommended_count' => fn($q) => $eligible($q)->where('recommend', 1),
+        ]);
+    }
+
+    private function eligibleProducts(): \Closure
+    {
+        return function ($pq) {
+            $pq->with(['prices' => fn($p) => $p->orderBy('price')])
+                ->where(function ($query) {
+                    $query->where('active_all_countries', 1)
+                        ->orWhere(function ($q) {
+                            $q->where('active_all_countries', 0)
+                                ->whereHas('countries', function ($countryQuery) {
+                                    $countryQuery->where('country_id', $this->country_id);
+                                });
+                        });
+                });
+
+            if ($this->category && $this->category->parent_id) {
+                $subCatId = $this->category->id;
+                $pq->where(function ($sq) use ($subCatId) {
+                    $sq->where('active_all_subcategories', 1)
+                       ->orWhere(function ($subq) use ($subCatId) {
+                           $subq->where('active_all_subcategories', 0)
+                                ->whereHas('categories', function ($catQ) use ($subCatId) {
+                                    $catQ->where('categories.id', $subCatId);
+                                });
+                       });
+                });
             }
+        };
+    }
 
-            $validPrices = $business->products->flatMap(function ($product) {
-                return $product->prices;
-            })->map(function ($price) {
-                $now = now();
-                if ($price->discount_price && $price->discount_expiration_date && $now->lte($price->discount_expiration_date)) {
-                    return $price->discount_price;
-                } elseif ($price->renewal_price) {
-                    return $price->renewal_price;
-                } else {
-                    return $price->price;
-                }
-            })->filter(fn($p) => !is_null($p)); // Remove nulls
-
-            if ($validPrices->isEmpty()) return false;
-
-            $min = $validPrices->min();
-
-            return $min >= $this->minPrice && $min <= $this->maxPrice;
-        });
+    private function rankCandidates($ranking, string $sortBy)
+    {
+        $needsPrices = $this->isPriceFilterActive || in_array($sortBy, ['price_low_high', 'price_high_low'], true);
+        if ($needsPrices) {
+            $ranking->with(['products' => $this->eligibleProducts()]);
+        }
+        if (in_array($sortBy, ['name_a_z', 'name_z_a'], true)) {
+            $ranking->with(['translations' => fn($q) => $q->select('business_id', 'lang_id', 'name')
+                ->whereIn('lang_id', [$this->lang_id, 1])
+                ->orderByRaw('CASE WHEN lang_id = ? THEN 0 ELSE 1 END', [$this->lang_id])]);
+        }
+        if ($sortBy === 'most_recommended') {
+            $this->addRecommendationCounts($ranking, ['published', 'active']);
+        }
 
         $getStartingPrice = function ($business) {
             $validPrices = $business->products->flatMap(function ($product) {
@@ -680,33 +740,30 @@ class CategoryPage extends Component
             return $validPrices->isNotEmpty() ? $validPrices->min() : null;
         };
 
-        $getMetrics = function ($business) use ($getStartingPrice) {
-            $activeReviews = $business->reviews ? $business->reviews->whereIn('status', ['published', 'active']) : collect();
-            $reviewCount = (int) $business->approved_reviews_count;
-            $avgRating = $business->resolveSortRating();
-            $loadedCount = $activeReviews->count();
-            $recCount = $activeReviews->where('recommend', 1)->count();
-            $recRate = $loadedCount > 0 ? (float)(($recCount / $loadedCount) * 100) : 0.0;
-            $name = mb_strtolower(trim($business->translations->first()?->name ?? $business->name ?? ''));
-            $price = $getStartingPrice($business);
-
-            return [
+        $metrics = [];
+        foreach ($ranking->get() as $business) {
+            // Use the raw flag here because the model accessor queries unloaded websites.
+            $affiliate = !empty($business->getRawOriginal('is_affiliate'))
+                || !empty($business->affiliate_link) || $business->affiliate_site;
+            $price = $needsPrices ? $getStartingPrice($business) : null;
+            if ($this->isPriceFilterActive && (!$affiliate || $price === null
+                || $price < $this->minPrice || $price > $this->maxPrice)) {
+                continue;
+            }
+            $count = (int) ($business->local_reviews_count ?? 0);
+            $metrics[] = [
                 'id' => (int) $business->id,
-                'is_affiliate' => (int)($business->is_affiliate ?? 0),
-                'name' => $name,
-                'avg_rating' => $avgRating,
-                'review_count' => $reviewCount,
-                'rec_rate' => $recRate,
+                'is_affiliate' => (int) $affiliate,
+                'name' => $business->relationLoaded('translations')
+                    ? mb_strtolower(trim($business->translations->first()?->name ?? '')) : '',
+                'avg_rating' => $business->resolveSortRating(),
+                'review_count' => (int) $business->approved_reviews_count,
+                'rec_rate' => $count ? ($business->recommended_count / $count) * 100 : 0.0,
                 'price' => $price,
             ];
-        };
+        }
 
-        $sortBy = $this->sortBy ?? 'highest_rated';
-
-        $filtered = $filtered->sort(function ($a, $b) use ($sortBy, $getMetrics) {
-            $mA = $getMetrics($a);
-            $mB = $getMetrics($b);
-
+        return collect($metrics)->sort(function ($mA, $mB) use ($sortBy) {
             switch ($sortBy) {
                 case 'most_reviewed':
                     if ($mA['is_affiliate'] !== $mB['is_affiliate']) {
@@ -780,35 +837,6 @@ class CategoryPage extends Component
                     return $mA['id'] <=> $mB['id'];
             }
         })->values();
-
-        // Count before pagination
-        $totalCount = $filtered->count();
-        $this->productsCount = $totalCount;
-        $this->noMatchingProducts = $totalCount === 0;
-
-        // Paginate manually using Laravel collection
-        $currentPage = max(1, $this->page);
-        $perPage = 10;
-        $maxPage = max(1, ceil($totalCount / $perPage));
-        if ($currentPage > $maxPage) {
-            $currentPage = $maxPage;
-            $this->page = $currentPage;
-        }
-        $paginated = $filtered->forPage($currentPage, $perPage)->values();
-        if ($paginated->isNotEmpty()) {
-            $paginated->load([
-                'limitedFeatures.translations' => fn($q) => $q->where('lang_id', $this->lang_id),
-                'proCons',
-            ]);
-        }
-
-        return $this->memoizedProducts = new \Illuminate\Pagination\LengthAwarePaginator(
-            $paginated,
-            $totalCount,
-            $perPage,
-            $currentPage,
-            ['path' => request()->url(), 'query' => request()->query()]
-        );
     }
 
     public function updateActiveFilters()
@@ -1224,7 +1252,7 @@ public function getFeatureDescriptionProperty()
         $lang_id = $this->lang_id;
         $catIds = [$this->category->id];
         if ($this->category->parent_id === null) {
-            $childIds = Category::where('parent_id', $this->category->id)->pluck('id')->toArray();
+            $childIds = $this->childIds();
             $catIds = array_merge($catIds, $childIds);
         }
 
@@ -1238,6 +1266,7 @@ public function getFeatureDescriptionProperty()
             ->whereHas('translations', function ($q) use ($lang_id) {
                 $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
             })
+            ->select('id', 'icon_id', 'admin_rating')
             ->withCount(['reviews as active_reviews_count' => function ($q) {
                 $q->whereIn('status', ['published', 'active']);
             }])
@@ -1245,7 +1274,7 @@ public function getFeatureDescriptionProperty()
                 $q->whereIn('status', ['published', 'active']);
             }], 'rating')
             ->with(['translations' => function ($q) use ($lang_id) {
-                $q->where('lang_id', $lang_id);
+                $q->select('business_id', 'name')->where('lang_id', $lang_id);
             }])
             ->orderByDesc('active_reviews_count')
             ->orderByDesc('average_rating')
@@ -1326,6 +1355,14 @@ public function getFeatureDescriptionProperty()
         }
 
         if ($subcats->isNotEmpty()) {
+            $subcats->load([
+                'topRatedImageMedia',
+                'targetCategory' => fn($q) => $q->withCount([
+                    'businesses' => fn($b) => $b->where('status', 1),
+                ]),
+                'targetCategory.topRatedImageMedia',
+                'targetCategory.translations' => fn($q) => $q->where('lang_id', $lang_id),
+            ]);
             $allSubcatIds = $subcats->pluck('id')->toArray();
             $parentId = !empty($this->category->parent_id) ? (int)$this->category->parent_id : (int)$this->category->id;
             $allCatIds = array_unique(array_merge([$parentId], $allSubcatIds));
@@ -1355,14 +1392,16 @@ public function getFeatureDescriptionProperty()
                 }])
                 ->get(['id', 'category_id']);
 
+            $members = [];
+            foreach ($eligibleBusinesses as $business) {
+                $members[$business->category_id][$business->id] = true;
+                foreach ($business->subCategories as $membership) {
+                    $members[$membership->id][$business->id] = true;
+                }
+            }
             foreach ($subcats as $sub) {
-                $sId = (int)$sub->id;
-                $pId = (int)($sub->parent_id ?? $parentId);
-                $sub->listings_count = $eligibleBusinesses->filter(function ($b) use ($sId, $pId) {
-                    return $b->category_id === $sId 
-                        || ($pId && $b->category_id === $pId) 
-                        || $b->subCategories->contains('id', $sId);
-                })->count();
+                $direct = $members[$sub->parent_id ?? $parentId] ?? [];
+                $sub->listings_count = count($direct + ($members[$sub->id] ?? []));
             }
         }
 
@@ -1370,41 +1409,6 @@ public function getFeatureDescriptionProperty()
             'title' => $title,
             'items' => $subcats
         ];
-    }
-
-    public function getPopularBusinessesProperty()
-    {
-        $lang_id = $this->lang_id;
-        $catIds = [$this->category->id];
-        if ($this->category->parent_id === null) {
-            $childIds = Category::where('parent_id', $this->category->id)->pluck('id')->toArray();
-            $catIds = array_merge($catIds, $childIds);
-        }
-
-        return Business::where(function ($q) use ($catIds) {
-                $q->whereIn('category_id', $catIds)
-                  ->orWhereHas('subCategories', function ($subQ) use ($catIds) {
-                      $subQ->whereIn('categories.id', $catIds);
-                  });
-            })
-            ->frontendVisible($lang_id)
-            ->whereHas('translations', function ($q) use ($lang_id) {
-                $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
-            })
-            ->withCount(['reviews as active_reviews_count' => function ($q) {
-                $q->whereIn('status', ['published', 'active']);
-            }])
-            ->withAvg(['reviews as average_rating' => function ($q) {
-                $q->whereIn('status', ['published', 'active']);
-            }], 'rating')
-            ->with(['translations' => function ($q) use ($lang_id) {
-                $q->where('lang_id', $lang_id);
-            }, 'products.prices', 'usps'])
-            ->orderByDesc('is_affiliate')
-            ->orderByDesc('average_rating')
-            ->orderByDesc('active_reviews_count')
-            ->take(6)
-            ->get();
     }
 
     public function getFaqsProperty()
@@ -1455,27 +1459,33 @@ public function getFeatureDescriptionProperty()
         ))));
         sort($catIds);
 
-        $cacheKey = 'cat_avail_feats_v1_' . md5(implode(',', $catIds)) . '_' . $this->lang_id;
+        $cacheKey = 'cat_avail_feats_v2_' . md5(implode(',', $catIds)) . '_' . $this->lang_id;
         $this->memoizedAvailableFeatures = Cache::remember($cacheKey, 120, function () use ($catIds) {
-            $featuresCollection = \App\Models\Feature::whereIn('category_id', $catIds)
-                ->orWhereHas('businesses', function($bq) use ($catIds) {
-                    $bq->whereIn('category_id', $catIds);
-                })
-                ->with(['translations' => function ($query) {
-                    $query->whereIn('lang_id', array_values(array_unique([$this->lang_id, 1])));
-                }])
-                ->get()
-                ->unique('id')
-                ->values();
+            // Start at the matching categories instead of checking every feature for membership.
+            $linked = DB::table('businesses as b')
+                ->join('business_feature as bf', 'bf.business_id', '=', 'b.id')
+                ->whereIn('b.category_id', $catIds)
+                ->select('bf.feature_id');
+            $ids = DB::table('features')->whereIn('category_id', $catIds)->select('id')->union($linked);
 
-            return $featuresCollection->map(function ($feat) {
-                $featTrans = $feat->translations->firstWhere('lang_id', $this->lang_id) ?? $feat->translations->first();
-                $featName = trim((string) ($featTrans->name ?? $feat->name ?? 'Feature'));
-                return [
-                    'id'   => (int) $feat->id,
-                    'name' => $featName !== '' ? $featName : 'Feature',
-                ];
-            })->sortBy(fn($f) => mb_strtolower($f['name']))->values()->toArray();
+            $rows = DB::query()->fromSub($ids, 'available')
+                ->join('features as f', 'f.id', '=', 'available.id')
+                ->leftJoin('feature_translations as t', function ($join) {
+                    $join->on('t.feature_id', '=', 'f.id')->whereIn('t.lang_id', [$this->lang_id, 1]);
+                })
+                ->orderBy('f.id')->orderBy('t.id')
+                ->get(['f.id', 't.lang_id', 't.name']);
+
+            // Preserve ID order for duplicate names, independent of physical table order.
+            $features = [];
+            foreach ($rows as $row) {
+                if (!isset($features[$row->id]) || $row->lang_id == $this->lang_id) {
+                    $name = trim((string) $row->name);
+                    $features[$row->id] = ['id' => (int) $row->id, 'name' => $name !== '' ? $name : 'Feature'];
+                }
+            }
+
+            return collect($features)->sortBy(fn($f) => mb_strtolower($f['name']))->values()->all();
         });
 
         if (!empty($this->feature_slug)) {
@@ -1484,7 +1494,7 @@ public function getFeatureDescriptionProperty()
             if ($matched) {
                 if (!$matched->relationLoaded('translations')) {
                     $matched->load(['translations' => function($q) {
-                        $q->where('lang_id', $this->lang_id)->orWhereRaw('1=1');
+                        $q->orderByRaw('CASE WHEN lang_id = ? THEN 0 ELSE 1 END', [$this->lang_id]);
                     }]);
                 }
                 $this->locked_feature_id = $matched->id;
@@ -1545,11 +1555,11 @@ public function getFeatureDescriptionProperty()
     public function getAllSearchableBusinessesProperty()
     {
         $lang_id = $this->lang_id;
-        $cacheKey = "cat_searchable_v1_{$this->category->id}_{$lang_id}";
+        $cacheKey = "cat_searchable_v2_{$this->category->id}_{$lang_id}_{$this->country_id}";
         return Cache::remember($cacheKey, 120, function () use ($lang_id) {
             $catIds = [$this->category->id];
             if ($this->category->parent_id === null) {
-                $childIds = \App\Models\Category::where('parent_id', $this->category->id)->pluck('id')->toArray();
+                $childIds = $this->childIds();
                 $catIds = array_merge($catIds, $childIds);
             }
 
@@ -1560,15 +1570,15 @@ public function getFeatureDescriptionProperty()
                       });
                 })
                 ->frontendVisible($lang_id)
-                ->with(['translations' => function ($q) use ($lang_id) {
-                    $q->where('lang_id', $lang_id);
+                ->select('id', 'icon_id')->with(['translations' => function ($q) use ($lang_id) {
+                    $q->select('business_id', 'lang_id', 'name', 'slug')->where('lang_id', $lang_id);
                 }])
                 ->get();
 
             if ($businesses->count() < 2) {
                 $businesses = \App\Models\Business::frontendVisible($lang_id)
-                    ->with(['translations' => function ($q) use ($lang_id) {
-                        $q->where('lang_id', $lang_id);
+                    ->select('id', 'icon_id')->with(['translations' => function ($q) use ($lang_id) {
+                        $q->select('business_id', 'lang_id', 'name', 'slug')->where('lang_id', $lang_id);
                     }])
                     ->get();
             }
@@ -1613,8 +1623,17 @@ public function getFeatureDescriptionProperty()
         $isFirstPage = ((int) ($products->currentPage() ?? ($this->page ?? 1))) === 1;
 
         $topAffiliatedBusinesses = collect();
+        $criteriaAverages = [];
         if ($isFirstPage) {
-            $topAffiliatedBusinesses = \App\Models\Business::with(['reviews', 'category.ratingCriteria', 'proCons'])
+            $topAffiliatedBusinesses = Business::with([
+                'category.ratingCriteria', 'proCons', 'usps', 'websites',
+                'translations' => fn($q) => $q->orderByRaw('CASE WHEN lang_id = ? THEN 0 ELSE 1 END', [$this->lang_id]),
+            ])
+                ->withCount([
+                    'reviews',
+                    'reviews as recommended_count' => fn($q) => $q->where('recommend', 1),
+                    'reviews as approved_reviews_count' => fn($q) => $q->whereIn('status', ['published', 'active']),
+                ])
                 ->withAvg(['reviews as average_rating' => function ($q) {
                     $q->whereIn('status', ['published', 'active']);
                 }], 'rating')
@@ -1630,13 +1649,29 @@ public function getFeatureDescriptionProperty()
                 ->orderByDesc('average_rating')
                 ->take(10)
                 ->get();
+
+            if ($topAffiliatedBusinesses->isNotEmpty()) {
+                $averages = DB::table('reviews as r')
+                    ->join('review_ratings as rr', 'rr.review_id', '=', 'r.id')
+                    ->whereIn('r.business_id', $topAffiliatedBusinesses->modelKeys())
+                    ->groupBy('r.business_id', 'rr.criteria_id')
+                    ->selectRaw('r.business_id, rr.criteria_id, AVG(rr.rating) AS mean_rating')->get();
+                foreach ($averages as $average) {
+                    $criteriaAverages[$average->business_id][$average->criteria_id] = $average->mean_rating;
+                }
+            }
         }
 
         if ($this->locked_feature_id && (!$this->locked_feature_obj || !$this->locked_feature_obj->relationLoaded('translations'))) {
             $this->locked_feature_obj = \App\Models\Feature::with(['translations' => function($q) {
-                $q->where('lang_id', $this->lang_id)->orWhereRaw('1=1');
+                $q->orderByRaw('CASE WHEN lang_id = ? THEN 0 ELSE 1 END', [$this->lang_id]);
             }])->find($this->locked_feature_id);
         }
+
+        $selectedIds = array_flip(array_map('strval', $this->selectedFeatures ?? []));
+        $selectedFeatureItems = $selectedIds
+            ? array_filter($this->availableFeatures, fn($item) => isset($selectedIds[$item['id']]))
+            : [];
 
         $viewName = (!empty($this->feature_slug) || !empty($this->locked_feature_id)) ? 'livewire.feature-page' : 'livewire.category-page';
 
@@ -1654,14 +1689,16 @@ public function getFeatureDescriptionProperty()
             'textSections' => $isFirstPage ? $this->textSections : collect(),
             'popularComparisons' => $isFirstPage ? $this->popularComparisons : collect(),
             'exploreSubcategories' => $isFirstPage ? $this->exploreSubcategories : ['title' => '', 'items' => collect()],
-            'popularBusinesses' => $isFirstPage ? $this->popularBusinesses : collect(),
             'faqs' => $isFirstPage ? $this->faqs : [],
             'topAffiliatedBusinesses' => $topAffiliatedBusinesses,
+            'criteriaAverages' => $criteriaAverages,
+            'topAffId' => $products->count() ? $this->topAffiliatedBusinessId : null,
             'allSearchableBusinesses' => $isFirstPage ? $this->allSearchableBusinesses : [],
             'isParentCategory' => $this->isParentCategory,
             'subCategories' => $this->subCategories,
             'filters' => $this->filters,
             'availableFeatures' => $this->availableFeatures,
+            'selectedFeatureItems' => $selectedFeatureItems,
             'isLivewireUpdate' => request()->hasHeader('X-Livewire'),
         ]);
     }

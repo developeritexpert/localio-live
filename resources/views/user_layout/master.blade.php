@@ -19,29 +19,27 @@
     use Illuminate\Support\Facades\Cache;
 
     $lang_id = getCurrentLanguageID();
-    $layoutHeadData = Cache::remember("layout_head_v1_{$lang_id}", 600, function () use ($lang_id) {
+    $layoutHeadData = Cache::remember("layout_head_v2_{$lang_id}", 600, function () use ($lang_id) {
         $languages = Language::all();
         $favicon = function_exists('getSiteFavicon') ? getSiteFavicon($lang_id) : 'front/img/icon.svg';
 
         $categories = Category::getHeaderImportantCategories((int) $lang_id);
 
+        // Menu labels and URLs do not need the full translated category content.
+        $menuTranslation = fn($query) => $query
+            ->select('id', 'category_id', 'lang_id', 'name', 'slug')
+            ->where('lang_id', $lang_id);
+
         $sidebarCategories = Category::onlyParents()
-            ->whereHas('translation', function ($query) use ($lang_id) {
-                $query->where('lang_id', $lang_id);
-            })
+            ->select('id')
+            ->whereHas('translation', fn($query) => $query->where('lang_id', $lang_id))
             ->with([
-                'translation' => function ($query) use ($lang_id) {
-                    $query->where('lang_id', $lang_id);
-                },
-                'subCategories' => function ($query) {
-                    $query->where('status', 1);
-                },
-                'subCategories.translation' => function ($query) use ($lang_id) {
-                    $query->where('lang_id', $lang_id);
-                },
-                'subCategories.targetCategory.translation' => function ($query) use ($lang_id) {
-                    $query->where('lang_id', $lang_id);
-                },
+                'translation' => $menuTranslation,
+                'subCategories' => fn($query) => $query
+                    ->select('id', 'parent_id', 'target_category_id')->where('status', 1),
+                'subCategories.translation' => $menuTranslation,
+                'subCategories.targetCategory:id',
+                'subCategories.targetCategory.translation' => $menuTranslation,
             ])
             ->get();
 

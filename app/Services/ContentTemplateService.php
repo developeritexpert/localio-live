@@ -9,7 +9,6 @@ use App\Models\ContentTemplate;
 use App\Models\EntitySectionTranslation;
 use App\Models\ContentTemplateAssignment;
 use App\Models\Feature;
-use App\Models\StaticContentKey;
 use Illuminate\Support\Facades\DB;
 
 class ContentTemplateService
@@ -2996,10 +2995,9 @@ class ContentTemplateService
 
         // Global tags
         $currentYear = date('Y');
-        $c1Obj = StaticContentKey::where('key', 'country1')->first();
-        $c2Obj = StaticContentKey::where('key', 'country2')->first();
-        $c1 = $c1Obj ? $c1Obj->getTranslation($langId) : '';
-        $c2 = $c2Obj ? $c2Obj->getTranslation($langId) : '';
+        $context = MetaTagService::getGlobalContext($langId);
+        $c1 = $context['country1'];
+        $c2 = $context['country2'];
 
         $text = str_replace('[year]', $currentYear, $text);
         $text = str_replace('[Year]', $currentYear, $text);
