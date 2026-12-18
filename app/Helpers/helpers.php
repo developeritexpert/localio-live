@@ -113,19 +113,36 @@ function setAdminLanguage($langCode, $langId)
     }
 }
 
-function getCurrentCountry()
+// Only reuse lookups within a single page request. Never share locale data across users.
+function pageLookup(string $key, Closure $resolve)
 {
-    $lang_id = getCurrentLanguageID();
-    $country_language = CountryLanguage::where('language_id', $lang_id)->first();
-
-    if (!$country_language) {
-        return null;
+    if (!app()->bound('request') || !request()->isMethod('GET')) {
+        return $resolve();
     }
 
-    $country_id = Country::where('id', $country_language->country_id)->value('id');
-    return $country_id;
+    $attributes = request()->attributes;
+    $key = 'localio.lookup.' . $key;
+    if (!$attributes->has($key)) {
+        $attributes->set($key, $resolve());
+    }
+
+    return $attributes->get($key);
 }
 
+function getCurrentCountry()
+{
+    $langId = getCurrentLanguageID();
+
+    return pageLookup("country.$langId", function () use ($langId) {
+        $countryId = CountryLanguage::where('language_id', $langId)->value('country_id');
+        return $countryId ? Country::whereKey($countryId)->value('id') : null;
+    });
+}
+
+function pageLanguageId(string $code)
+{
+    return pageLookup("language.$code", fn() => Language::where('lang_code', $code)->value('id'));
+}
 
 function getLanguageRole()
 {
@@ -142,9 +159,9 @@ function getCurrentLanguageID()
     try {
         $routeLocale = request()->segment(1);
         if (!empty($routeLocale) && strlen($routeLocale) >= 2 && strlen($routeLocale) <= 10) {
-            $routeLang = Language::where('lang_code', $routeLocale)->first();
+            $routeLang = pageLanguageId($routeLocale);
             if ($routeLang) {
-                return $routeLang->id;
+                return $routeLang;
             }
         }
     } catch (\Throwable $e) {}
@@ -158,9 +175,9 @@ function getCurrentLanguageID()
     }
 
     try {
-        $siteLanguage = Language::where('lang_code', $langcode)->first();
+        $siteLanguage = pageLanguageId($langcode);
         if ($siteLanguage) {
-            return $siteLanguage->id;
+            return $siteLanguage;
         }
     } catch (\Throwable $e) {
         return 1;
@@ -527,10 +544,9 @@ function static_text($key, $replace = [])
 
     $cacheKey = "static_texts_all";
 
-    $all = cache()->remember($cacheKey, now()->addHours(6), function () {
-        // Eager load translations relationship
+    $all = pageLookup($cacheKey, fn() => cache()->remember($cacheKey, now()->addHours(6), function () {
         return StaticContentKey::with('translations')->get()->keyBy('key');
-    });
+    }));
 
     if (!isset($all[$key])) {
         return '';  // key not found at all

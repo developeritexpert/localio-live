@@ -951,8 +951,7 @@ class ViewController extends Controller
 
     public function resolveSlug(Request $request, $locale, $slug)
     {
-        $matchedLang = Language::where('lang_code', $locale)->first();
-        $lang_id = $matchedLang ? $matchedLang->id : getCurrentLanguageID();
+        $lang_id = pageLanguageId($locale) ?? getCurrentLanguageID();
 
         // 1. Check if slug matches a Category or Subcategory
         $category = Category::whereHas('translations', function ($query) use ($slug, $lang_id) {
@@ -993,7 +992,7 @@ class ViewController extends Controller
         }
 
         if ($business) {
-            return app(\App\Http\Controllers\User\ProductController::class)->productDetail($locale, $slug, $request);
+            return app(\App\Http\Controllers\User\ProductController::class)->productDetail($locale, $slug, $request, $business);
         }
 
         // 3. Neither category nor business found -> 404

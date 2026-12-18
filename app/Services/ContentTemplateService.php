@@ -3504,6 +3504,7 @@ class ContentTemplateService
         $reviews = $business->reviews ? $business->reviews->whereIn('status', ['published', 'active']) : collect();
         $averageRating = floatval($business->admin_rating > 0 ? $business->admin_rating : 4.0);
 
+        $scoresLoaded = false;
         foreach ($defaultCriteria as $crit) {
             $critKey = $crit->key;
             $critId = $crit->id;
@@ -3521,6 +3522,11 @@ class ContentTemplateService
             // 2. Determine criterion score
             $critScore = 0.0;
             if ($reviews->isNotEmpty()) {
+                // Batch the first time a non-manual criterion needs the review scores.
+                if (!$scoresLoaded) {
+                    (new \Illuminate\Database\Eloquent\Collection($reviews))->loadMissing('ratings.criteria');
+                    $scoresLoaded = true;
+                }
                 $scores = [];
                 foreach ($reviews as $rev) {
                     $rMatch = $rev->ratings->first(fn($r) => optional($r->criteria)->default_key === $critKey || strtolower((string) optional($r->criteria)->name) === strtolower($crit->name));
@@ -3617,6 +3623,17 @@ class ContentTemplateService
                 'end_text'      => $subtext,
                 'under_10_text' => $under10Text,
             ];
+        }
+
+        // Custom criteria can also have manual text without a default template.
+        foreach ($existingManualTexts as $key => $manual) {
+            if (!isset($result[$key]) && ($manual->intro_text || $manual->end_text)) {
+                $result[$key] = [
+                    'intro_text' => $manual->intro_text ?? '',
+                    'end_text' => $manual->end_text ?? '',
+                    'under_10_text' => '',
+                ];
+            }
         }
 
         return $result;

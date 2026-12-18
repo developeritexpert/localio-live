@@ -69,12 +69,12 @@ class ReviewDisplayService
             $orig = $review->translations->first(fn($t) => $t->status === 'ORIGINAL') ?? $review->translations->first();
             $locale = $orig?->source_locale;
             if (!$locale && $orig?->language_id) {
-                $lang = Language::with(['bcp47Language', 'baseLanguage.bcp47Language'])->find($orig->language_id);
+                $lang = self::sourceLanguage($orig->language_id);
                 $locale = $lang?->bcp47Language?->code ?? $lang?->baseLanguage?->bcp47Language?->code ?? $lang?->lang_code;
             }
         }
         if (!$locale && $review->lang_id) {
-            $lang = Language::with(['bcp47Language', 'baseLanguage.bcp47Language'])->find($review->lang_id);
+            $lang = self::sourceLanguage($review->lang_id);
             $locale = $lang?->bcp47Language?->code ?? $lang?->baseLanguage?->bcp47Language?->code ?? $lang?->lang_code;
         }
 
@@ -86,6 +86,13 @@ class ReviewDisplayService
             'bcp47'   => $normalized,
             'primary' => $primary,
         ];
+    }
+
+    private static function sourceLanguage($id): ?Language
+    {
+        return pageLookup("reviewLanguage.$id", fn() =>
+            Language::with(['bcp47Language', 'baseLanguage.bcp47Language'])->find($id)
+        );
     }
 
     /**
@@ -169,6 +176,59 @@ class ReviewDisplayService
 
             return $review;
         });
+    }
+
+    /**
+     * Rank before applying tab limits. Only hydrate display content for the visible
+     * rows, preserving the SQL order for ties and keeping highlights independent.
+     */
+    public static function detailPreview(
+        \Illuminate\Database\Eloquent\Collection $reviews,
+        array $context,
+        $userId,
+        string $sort,
+        bool $includeHighlights
+    ): array {
+        $tiers = $reviews->mapWithKeys(function (Review $review) use ($context) {
+            $source = self::resolveReviewSourceLocale($review);
+            $tier = strcasecmp($source['bcp47'], $context['bcp47']) === 0 ? 1
+                : (strcasecmp($source['primary'], $context['primary']) === 0 ? 2 : 3);
+            return [$review->id => $tier];
+        });
+        $byTier = fn(Review $r) => $tiers[$r->id];
+
+        // Use stored SQL timestamps to avoid constructing dates inside sort comparisons.
+        $recent = $reviews->sortByDesc(fn(Review $r) => $r->getRawOriginal('created_at'));
+        $ordered = match ($sort) {
+            'highest_rating' => $recent->sortByDesc('rating'),
+            'lowest_rating' => $recent->sortBy('rating'),
+            'oldest' => $reviews->sortBy(fn(Review $r) => $r->getRawOriginal('created_at')),
+            default => $recent,
+        };
+        $ordered = $ordered->sortBy($byTier);
+        $all = $ordered->take(10)->values();
+        $own = $ordered->filter(fn(Review $r) => $userId === null
+            ? $r->user_id === null
+            : (string) $r->user_id === (string) $userId
+        )->take(10)->values();
+        $top = $includeHighlights
+            ? $recent->sortByDesc('rating')->sortBy($byTier)->take(3)->values()
+            : new \Illuminate\Database\Eloquent\Collection();
+
+        $visible = $all->merge($own);
+        $visible->load(['ratings.criteria', 'selectedProCons']);
+        $display = $visible->merge($top);
+        $display->load('user');
+        self::processReviewsForDisplay($display, $context);
+
+        // Hiding the original in a highlight must not affect the main tab.
+        $highlights = $top->map(function (Review $review) {
+            $copy = clone $review;
+            $copy->can_toggle_original = false;
+            return $copy;
+        });
+
+        return [$all, $own, $highlights];
     }
 
     /**

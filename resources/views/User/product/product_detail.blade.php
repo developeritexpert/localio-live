@@ -3,8 +3,7 @@
 @section('body_class', 'product-page-body')
 
 @php
-$matchedLang = \App\Models\Language::where('lang_code', request()->segment(1))->first();
-$currentLangId = isset($lang_id) && $lang_id ? $lang_id : ($matchedLang ? $matchedLang->id : getCurrentLanguageID());
+$currentLangId = $lang_id ?? getCurrentLanguageID();
 $resolvedBizMeta = \App\Services\MetaTagService::resolveBusinessMeta($business, $currentLangId);
 $pageMetaTitle = !empty($metaTitle) ? $metaTitle : $resolvedBizMeta['title'];
 $pageMetaDescription = !empty($metaDescription) ? $metaDescription : $resolvedBizMeta['description'];
@@ -1783,9 +1782,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                                 $altStartingPrice = 'N/A';
                                                                 $altCurrency = '$';
                                                                 $altAdditionalInfo = 'NA';
-                                                                $altPrice = getBusinessesWithStartingPrice($altbusiness);
-                                                                if (!empty($altPrice) && isset($altPrice[0]['starting_price'])) {
-                                                                $altBusinessPrice = $altPrice[0]['starting_price'];
+                                                                $altBusinessPrice = $alternativePrices[$altbusiness->id] ?? null;
+                                                                if ($altBusinessPrice) {
                                                                 $altStartingPrice = $altBusinessPrice['amount'] ?? 'N/A';
                                                                 $altCurrency = $altBusinessPrice['currency'] ?? '$';
                                                                 $altTimeUnit = ucfirst($altBusinessPrice['time_unit'] ?? 'month');
@@ -1793,58 +1791,13 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                                 $altBusinessPrice['additional_info'] ?? 'NA';
                                                                 }
 
-                                                                $altActiveReviews = $altbusiness->reviews ? $altbusiness->reviews->whereIn('status', ['published', 'active']) : collect();
-                                                                $count = $altActiveReviews->count();
-                                                                $altReviewIds = $altActiveReviews->pluck('id')->toArray();
-
-                                                                if ($count >= 10) {
-                                                                    $altRatingAvg = round($altActiveReviews->avg('rating'), 1);
-                                                                } elseif ($altbusiness->admin_rating !== null && (float)$altbusiness->admin_rating > 0) {
-                                                                    $altRatingAvg = (float)$altbusiness->admin_rating;
-                                                                } elseif ($count > 0) {
-                                                                    $altRatingAvg = round($altActiveReviews->avg('rating'), 1);
-                                                                } else {
-                                                                    $altRatingAvg = 0;
-                                                                }
-
-                                                                $calcAltCriterionRating = function($keys, $names, $legacyCol) use ($altReviewIds, $altActiveReviews, $altRatingAvg) {
-                                                                    if (empty($altReviewIds)) {
-                                                                        return 0;
-                                                                    }
-                                                                    $matchingCriteriaIds = \App\Models\CategoryRatingCriteria::where(function($q) use ($keys, $names) {
-                                                                        if (!empty($keys)) {
-                                                                            $q->whereIn('default_key', $keys);
-                                                                        }
-                                                                        if (!empty($names)) {
-                                                                            foreach ($names as $n) {
-                                                                                $q->orWhereRaw('LOWER(name) = ?', [strtolower($n)]);
-                                                                            }
-                                                                        }
-                                                                    })->pluck('id')->toArray();
-
-                                                                    if (!empty($matchingCriteriaIds)) {
-                                                                        $rrAvg = \App\Models\ReviewRating::whereIn('review_id', $altReviewIds)->whereIn('criteria_id', $matchingCriteriaIds)->avg('rating');
-                                                                        if ($rrAvg !== null && (float)$rrAvg > 0) {
-                                                                            return round((float)$rrAvg, 1);
-                                                                        }
-                                                                    }
-
-                                                                    $legacyVal = $altActiveReviews->where($legacyCol, '>', 1)->avg($legacyCol);
-                                                                    if ($legacyVal !== null && (float)$legacyVal > 0) {
-                                                                        return round((float)$legacyVal, 1);
-                                                                    }
-
-                                                                    if ($altRatingAvg > 0) {
-                                                                        return round((float)$altRatingAvg, 1);
-                                                                    }
-
-                                                                    return 0;
-                                                                };
-
-                                                                $altEaseOfUseAvg = $calcAltCriterionRating(['ease_of_use'], ['Ease of use', 'Ease of Use'], 'ease_of_use_rating');
-                                                                $altCustomerServiceAvg = $calcAltCriterionRating(['customer_service', 'support'], ['Customer service', 'Customer Service', 'Support', 'Customer support'], 'customer_service_rating');
-                                                                $altExclusiveFeatureAvg = $calcAltCriterionRating(['features', 'exclusive_features'], ['Features', 'Exclusive features'], 'exclusive_service_rating');
-                                                                $altValueForMoneyAvg = $calcAltCriterionRating(['value_for_money'], ['Value for money', 'Value for Money'], 'value_for_money_rating');
+                                                                $altStats = $alternativeRatings[$altbusiness->id];
+                                                                $count = $altStats['count'];
+                                                                $altRatingAvg = $altStats['overall'];
+                                                                $altEaseOfUseAvg = $altStats['ease_of_use'];
+                                                                $altCustomerServiceAvg = $altStats['customer_service'];
+                                                                $altExclusiveFeatureAvg = $altStats['features'];
+                                                                $altValueForMoneyAvg = $altStats['value_for_money'];
                                                                 @endphp
 
                                                                 <div class="ans_lft p_top_btm_sftwre pt-0 pb-3" style="border-bottom: 1px solid #eee;">

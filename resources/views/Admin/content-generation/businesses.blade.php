@@ -172,7 +172,7 @@
                             </div>
                         </div>
                         @endforeach
-                        <div class="col-auto ms-auto d-flex flex-wrap align-items-center gap-1">
+                        <div class="col-auto ms-auto d-flex flex-wrap align-items-center" style="gap: 12px;">
                             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectAll()">Select All</button>
                             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="deselectAll()">Clear</button>
                             <button type="submit" class="btn btn-sm btn-primary ms-1" id="submitBatchBtn" disabled>

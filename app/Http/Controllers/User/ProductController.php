@@ -4,6 +4,7 @@ namespace App\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
 use App\Services\ReviewDisplayService;
+use App\Services\BusinessRatingStats;
 use App\Models\Business;
 use App\Models\CategoryProduct;
 use App\Models\CategoryTranslation;
@@ -30,90 +31,72 @@ use Illuminate\Support\Facades\Log;
 
 class ProductController extends Controller
 {
-    public function productDetail($locale, $slug, Request $request)
+    public function productDetail($locale, $slug, Request $request, ?Business $business = null)
     {
-        $matchedLang = \App\Models\Language::where('lang_code', $locale)->first();
-        $lang_id = $matchedLang ? $matchedLang->id : getCurrentLanguageID();
+        $lang_id = pageLanguageId($locale) ?? getCurrentLanguageID();
         $user = auth()->user();
 
-        $businessQuery = Business::where(function ($q) use ($slug, $lang_id) {
-            $q->whereHas('translations', function ($tq) use ($slug, $lang_id) {
-                $tq->where('slug', $slug)->where('lang_id', $lang_id);
-            })->orWhereHas('translations', function ($tq) use ($slug) {
-                $tq->where('slug', $slug);
-            });
-        });
-
-        if (!auth()->check() || optional(auth()->user())->user_type !== 'admin') {
-            $businessQuery->frontendVisible($lang_id);
+        // resolveSlug already checked visibility. Keep the same guard for direct calls.
+        if (!$business) {
+            $query = Business::whereHas('translations', fn($q) => $q->where('slug', $slug));
+            if (!$user || $user->user_type !== 'admin') {
+                $query->frontendVisible($lang_id);
+            }
+            $business = $query->firstOrFail();
         }
 
-        $business = $businessQuery->with([
+        $localizedReviews = fn($q) => $q
+            ->whereHas('translations', fn($t) => $t->where('language_id', $lang_id))
+            ->whereIn('status', ['published', 'active']);
+        $relations = [
             'translations' => fn($q) => $q->where('lang_id', $lang_id),
-            'reviews' => fn($q) => $q->with('translations')
-                ->whereHas('translations', fn($q) => $q->where('language_id', $lang_id))
-                ->whereIn('status', ['published', 'active']),
-            'products' => fn($q) => $q->with([
-                'prices',
-                'pricingOptions.translations' => fn($q) => $q->where('lang_id', $lang_id),
-                'translations' => fn($q) => $q->where('lang_id', $lang_id),
-            ]) ->where(function ($query) {
-                $query->where('active_all_countries', 1)
-                      ->orWhere(function ($q) {
-                          $q->where('active_all_countries', 0)
-                            ->whereHas('countries', function ($countryQuery) {
-                                $countryQuery->where('country_id', getCurrentCountry());
-                            });
-                      });
-            }),
             'category.translation' => fn($q) => $q->where('lang_id', $lang_id),
-            'category.parent.translation' => fn($q) => $q->where('lang_id', $lang_id),
-            'category.Topics.translations' => fn($q) => $q->where('lang_id', $lang_id),
-            'pricingOptions.translations' => fn($q) => $q->where('lang_id', $lang_id),
-            'features.translations' => fn($q) => $q->where('lang_id', $lang_id),
-            'websites' => fn($q) => $q->where('country_id', getCurrentCountry()),
-            'faqs' => function ($query) use ($lang_id) {
-                    $query->where('status', 1)
-                        ->orderBy('position', 'asc')
-                        ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)]);
-                },
-            'usps',
-        ])->firstOrFail();
+        ];
+        if ($request->ajax()) {
+            $business->loadCount(['reviews as approved_reviews_count' => $localizedReviews]);
+        } else {
+            $relations += [
+                'reviews' => fn($q) => $localizedReviews($q)->with('translations'),
+                'products' => fn($q) => $q->with([
+                    'prices',
+                    'pricingOptions.translations' => fn($q) => $q->where('lang_id', $lang_id),
+                    'translations' => fn($q) => $q->where('lang_id', $lang_id),
+                ]) ->where(function ($query) {
+                    $query->where('active_all_countries', 1)
+                          ->orWhere(function ($q) {
+                              $q->where('active_all_countries', 0)
+                                ->whereHas('countries', function ($countryQuery) {
+                                    $countryQuery->where('country_id', getCurrentCountry());
+                                });
+                          });
+                }),
+                'category.parent.translation' => fn($q) => $q->where('lang_id', $lang_id),
+                'category.Topics.translations' => fn($q) => $q->where('lang_id', $lang_id),
+                'pricingOptions.translations' => fn($q) => $q->where('lang_id', $lang_id),
+                'features.translations' => fn($q) => $q->where('lang_id', $lang_id),
+                'websites' => fn($q) => $q->where('country_id', getCurrentCountry()),
+                'faqs' => function ($query) use ($lang_id) {
+                        $query->where('status', 1)
+                            ->orderBy('position', 'asc')
+                            ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)]);
+                    },
+                'usps',
+            ];
+        }
+        $business->load($relations);
 
         if ($business->translations->isEmpty()) {
-            $business->load(['translations' => fn($q) => $q->where('lang_id', 1)->orWhereRaw('1=1')]);
+            $business->load(['translations' => fn($q) => $q->orderByRaw('CASE WHEN lang_id = 1 THEN 0 ELSE 1 END')]);
         }
         if ($business->category && !$business->category->translation) {
-            $business->category->load(['translation' => fn($q) => $q->where('lang_id', 1)->orWhereRaw('1=1')]);
+            $business->category->load(['translation' => fn($q) => $q->orderByRaw('CASE WHEN lang_id = 1 THEN 0 ELSE 1 END')]);
         }
 
-        $languages = Language::all();
         // 10-Review Threshold Rule:
         // As long as a business has < 10 approved reviews, show admin_rating (and no detailed rating).
         // As soon as review #10 is approved, show user rating and user pros & cons.
-        $approvedReviewsCount = $business->reviews->whereIn('status', ['published', 'active'])->count();
+        $approvedReviewsCount = $business->approved_reviews_count;
         $hasUserRatings = $approvedReviewsCount >= 10;
-        $hasUserReviews = $approvedReviewsCount > 0;
-        if ($hasUserRatings) {
-            $averageRating = round($business->reviews->whereIn('status', ['published', 'active'])->avg('rating'), 1);
-        } elseif ($business->admin_rating !== null && (float)$business->admin_rating > 0) {
-            $averageRating = (float)$business->admin_rating;
-        } else {
-            $averageRating = 0;
-        }
-
-        // Inactive review message (if applicable)
-        $userInactiveReviewMessage = null;
-        if ($user) {
-            $userReview = Review::where('business_id', $business->id)
-                ->where('user_id', $user->id)
-                ->whereIn('status', ['pending_review', 'rejected', 'removed', 'inactive'])
-                ->first();
-
-            if ($userReview) {
-                $userInactiveReviewMessage = 'Your review for this product has been deactivated by the admin.';
-            }
-        }
 
         // Filter: stars (can be array or comma-separated string)
         $selectedStars = $request->get('stars');
@@ -123,8 +106,9 @@ class ProductController extends Controller
         $selectedStars = array_filter(array_map('intval', (array) $selectedStars));
 
         $sort = $request->get('sort', 'recent');
+        $sort = is_string($sort) ? $sort : 'recent';
 
-        $applyFiltersAndSort = function ($query) use ($selectedStars, $sort, $lang_id) {
+        $applyFiltersAndSort = function ($query) use ($selectedStars, $sort) {
             $query->whereIn('status', ['published', 'active']);
             
             if (!empty($selectedStars)) {
@@ -156,54 +140,14 @@ class ProductController extends Controller
             return $query;
         };
 
-        // Build reviews with 3-Tier ordering (Tier 1 base -> Tier 2 same lang -> Tier 3 translated)
-        $reviewsQuery = Review::with([
-            'user',
-            'selectedProCons',
-            'ratings.criteria',
-            'translations',
-        ])->where('business_id', $business->id);
-
-        $reviewsUnsorted = $applyFiltersAndSort($reviewsQuery)->get();
-        $reviews = ReviewDisplayService::getTieredReviews($reviewsUnsorted, $locale, $lang_id, $sort);
-
-        // Highlighted reviews (Tier 1 -> Tier 2 -> Tier 3 without "View original" link)
-        $allBusinessReviews = Review::with(['user', 'business', 'ratings.criteria', 'translations'])
-            ->where('business_id', $business->id)
-            ->whereIn('status', ['published', 'active'])
-            ->get();
-        $topReviews = ReviewDisplayService::getHighlightedReviews($allBusinessReviews, $locale, $lang_id, 3);
-
-        $allReviewsQuery = Review::with([
-            'user',
-            'ratings.criteria',
-            'translations',
-        ])->where('business_id', $business->id);
-        $allReviewsUnsorted = $applyFiltersAndSort($allReviewsQuery)->get();
-        $allReviews = ReviewDisplayService::getTieredReviews($allReviewsUnsorted, $locale, $lang_id, $sort)->take(10);
-
-        $ourReviewsQuery = Review::with([
-            'user',
-            'ratings.criteria',
-            'translations',
-        ])
-            ->where('business_id', $business->id)
-            ->where('user_id', auth()->id());
-        $ourReviewsUnsorted = $applyFiltersAndSort($ourReviewsQuery)->get();
-        $ourReviews = ReviewDisplayService::getTieredReviews($ourReviewsUnsorted, $locale, $lang_id, $sort)->take(10);
-
-        $trustpilotReviewsQuery = Review::with([
-            'user',
-            'business',
-            'ratings.criteria',
-            'translations',
-        ])->where('business_id', $business->id);
-        $trustpilotReviewsUnsorted = $applyFiltersAndSort($trustpilotReviewsQuery)->get();
-        $trustpilotReviews = ReviewDisplayService::getTieredReviews($trustpilotReviewsUnsorted, $locale, $lang_id, $sort)->take(10);
-
-        $ratingCount = $business->reviews->whereIn('status', ['published', 'active'])->count();
-
-        $default_image = WebSetting::where('key','user_default_image')->value('value');
+        $query = Review::with('translations')->where('business_id', $business->id);
+        $filtered = $applyFiltersAndSort($query)->get();
+        $context = ReviewDisplayService::resolveActiveLocaleContext($locale, $lang_id);
+        [$allReviews, $ourReviews, $topReviews] = ReviewDisplayService::detailPreview(
+            $filtered, $context, $user?->id, $sort, !$request->ajax() && !$selectedStars
+        );
+        // Both tabs previously selected the same set of approved reviews.
+        $trustpilotReviews = $allReviews;
 
         $criteria = $business->category ? $business->category->getEffectiveRatingCriteria() : (\App\Models\Category::whereNull('parent_id')->orderBy('id')->first()?->getEffectiveRatingCriteria() ?? collect());
 
@@ -213,20 +157,50 @@ class ProductController extends Controller
                 'allReviews',
                 'ourReviews',
                 'trustpilotReviews',
-                'default_image',
-                'averageRating',
-                'ratingCount',
                 'criteria',
                 'hasUserRatings'
             ))->render();
         }
+
+        $hasUserReviews = $approvedReviewsCount > 0;
+        if ($hasUserRatings) {
+            $averageRating = round($business->reviews->whereIn('status', ['published', 'active'])->avg('rating'), 1);
+        } elseif ($business->admin_rating !== null && (float)$business->admin_rating > 0) {
+            $averageRating = (float)$business->admin_rating;
+        } else {
+            $averageRating = 0;
+        }
+
+        // Inactive review message (if applicable)
+        $userInactiveReviewMessage = null;
+        if ($user) {
+            $userReview = Review::where('business_id', $business->id)
+                ->where('user_id', $user->id)
+                ->whereIn('status', ['pending_review', 'rejected', 'removed', 'inactive'])
+                ->first();
+
+            if ($userReview) {
+                $userInactiveReviewMessage = 'Your review for this product has been deactivated by the admin.';
+            }
+        }
+
+        // Highlights and statistics always cover all approved reviews, even under a star filter.
+        if ($selectedStars) {
+            $activeReviews = Review::with('translations')->where('business_id', $business->id)
+                ->whereIn('status', ['published', 'active'])->get();
+            $topReviews = ReviewDisplayService::getHighlightedReviews($activeReviews, $locale, $lang_id, 3);
+            (new \Illuminate\Database\Eloquent\Collection($topReviews))->load('user');
+        } else {
+            $activeReviews = $filtered;
+        }
+        $languages = Language::all();
 
         $startingPrice = null;
         $currency = '$';
         $timeUnit = 'Month';
         $additional_info= 'NA';
 
-        $price = getBusinessesWithStartingPrice($business);
+        $price = getBusinessesWithStartingPrice(collect([$business]));
         if (!empty($price) && isset($price[0]['starting_price'])) {
             $businessprice = $price[0]['starting_price'];
             $startingPrice = $businessprice['amount'];
@@ -234,9 +208,6 @@ class ProductController extends Controller
             $timeUnit = ucfirst($businessprice['time_unit'] ?? 'month');
             $additional_info=$businessprice['additional_info'] ?? 'NA';
         }
-        // dd($business);
-        // Get paginated reviews
-        $reviews = $reviewsQuery->paginate(10)->appends($request->query());
         // Calculate rating breakdown
         $ratingCounts = $business->reviews
             ->whereIn('status', ['published', 'active'])
@@ -246,20 +217,8 @@ class ProductController extends Controller
             ->map(fn($group) => $group->count());
 
         // Total active reviews
-        $totalReviews = $business->reviews->whereIn('status', ['published', 'active'])->count();
+        $totalReviews = $approvedReviewsCount;
 
-        // Ensure all 1–5 stars are represented
-
-        $userRatingCounts = Review::where('business_id', $business->id)
-            ->selectRaw('ROUND(rating) as rounded_rating, COUNT(DISTINCT user_id) as user_count')
-            ->groupBy('rounded_rating')
-            ->pluck('user_count', 'rounded_rating');
-
-        $ratingBreakdown = collect(range(1, 5))->mapWithKeys(function ($i) use ($userRatingCounts) {
-            return [$i => $userRatingCounts->get($i, 0)];
-        });
-
-        // dd($ratingBreakdown);
         $parentCatId = $business->category ? $business->category->parent_id : null;
         $bizCategoryIds = array_filter(array_unique(array_merge(
             [$business->category_id],
@@ -322,8 +281,8 @@ class ProductController extends Controller
                 })
                 ->with([
                     'translations' => fn($q) => $q->where('lang_id', $lang_id),
-                    'reviews' => fn($q) => $q->whereIn('status', ['published', 'active']),
                 ])
+                ->withCount(['reviews as active_reviews_count' => fn($q) => $q->whereIn('status', ['published', 'active'])])
                 ->withAvg([
                     'reviews as avg_rating' => function ($query) {
                         $query->whereIn('status', ['published', 'active']);
@@ -339,76 +298,18 @@ class ProductController extends Controller
                 ->values();
         }
         $link = $business->websites->first()->website_url ?? $business->affiliate_link ?? $business->permanent_url ?? '#';
-        $reviews = Review::where('business_id', $business->id)->get();
+        $alternativePrices = collect(getBusinessesWithStartingPrice($alternativeBusiness))
+            ->mapWithKeys(fn($entry) => [$entry['business']->id => $entry['starting_price']]);
+        $ratingStats = new BusinessRatingStats($business, $alternativeBusiness);
+        $ratingStats->applyCriteria($criteria, $activeReviews);
+        $alternativeRatings = $alternativeBusiness->mapWithKeys(fn($alt) => [
+            $alt->id => $ratingStats->alternative($alt),
+        ]);
+        $recommendPercent = $activeReviews->isEmpty() ? 0
+            : round($activeReviews->where('recommend', 1)->count() / $activeReviews->count() * 100);
 
-        $criteria = $business->category ? $business->category->getEffectiveRatingCriteria() : (\App\Models\Category::whereNull('parent_id')->orderBy('id')->first()?->getEffectiveRatingCriteria() ?? collect());
-        $activeReviews = $reviews->whereIn('status', ['published', 'active']);
-        $activeReviewIds = $activeReviews->pluck('id')->toArray();
-
-        foreach ($criteria as $criterion) {
-            $totalScore = 0;
-            $count = 0;
-
-            $matchingCriteriaIds = \App\Models\CategoryRatingCriteria::where('id', $criterion->id)
-                ->orWhere(function ($q) use ($criterion) {
-                    if ($criterion->default_key) {
-                        $q->where('default_key', $criterion->default_key);
-                    }
-                    $q->orWhereRaw('LOWER(name) = ?', [strtolower($criterion->name)]);
-                })
-                ->pluck('id')
-                ->toArray();
-
-            $ratingRecords = \App\Models\ReviewRating::whereIn('review_id', $activeReviewIds)
-                ->whereIn('criteria_id', $matchingCriteriaIds)
-                ->get();
-
-            if ($ratingRecords->isNotEmpty()) {
-                $totalScore = $ratingRecords->sum('rating');
-                $count = $ratingRecords->count();
-            } else {
-                foreach ($activeReviews as $review) {
-                    $legacyVal = null;
-                    $cName = strtolower($criterion->name);
-                    if ($cName === 'ease of use') {
-                        $legacyVal = $review->ease_of_use_rating;
-                    } elseif ($cName === 'customer service') {
-                        $legacyVal = $review->customer_service_rating;
-                    } elseif ($cName === 'features') {
-                        $legacyVal = $review->exclusive_service_rating;
-                    } elseif ($cName === 'value for money') {
-                        $legacyVal = $review->value_for_money_rating;
-                    }
-                    if (!is_null($legacyVal) && $legacyVal > 0) {
-                        $totalScore += $legacyVal;
-                        $count++;
-                    }
-                }
-            }
-            $criterion->average_rating = $count > 0 ? round($totalScore / $count, 1) : 0;
-        }
-
-        $activeReviewsCount = $reviews->whereIn('status', ['published', 'active'])->count();
-        if ($activeReviewsCount > 0) {
-            $recommendCount = $reviews->whereIn('status', ['published', 'active'])->where('recommend', 1)->count();
-            $recommendPercent = round(($recommendCount / $activeReviewsCount) * 100);
-        } else {
-            $recommendPercent = 0;
-        }
-
-        $currentLangId = getCurrentLanguageID();
-        $resolvedRatingTemplates = \App\Services\ContentTemplateService::resolveBusinessRatingTexts($business, $currentLangId);
-        $ratingTextsRecords = \App\Models\BusinessRatingText::where('business_id', $business->id)->get();
-        $ratingTexts = $resolvedRatingTemplates;
-        foreach ($ratingTextsRecords as $rTxt) {
-            if (!empty($rTxt->intro_text) || !empty($rTxt->end_text)) {
-                $ratingTexts[$rTxt->criteria_key] = [
-                    'intro_text'    => $rTxt->intro_text ?: ($ratingTexts[$rTxt->criteria_key]['intro_text'] ?? ''),
-                    'end_text'      => $rTxt->end_text ?: ($ratingTexts[$rTxt->criteria_key]['end_text'] ?? ''),
-                    'under_10_text' => $ratingTexts[$rTxt->criteria_key]['under_10_text'] ?? '',
-                ];
-            }
-        }
+        $currentLangId = $lang_id;
+        $ratingTexts = \App\Services\ContentTemplateService::resolveBusinessRatingTexts($business, $currentLangId);
         $featuresUnder10Text = $ratingTexts['features']['under_10_text'] ?? \App\Services\ContentTemplateService::resolveCriteriaUnder10Text($business, 1, $currentLangId);
         $resolvedProsCons = $business->resolveDisplayProsCons($totalReviews, true);
         $aggregatedProCons = $resolvedProsCons['aggregated'];
@@ -420,14 +321,15 @@ class ProductController extends Controller
             'business','alternativeBusiness','additional_info','link','default_image',
             'ratingCounts',
             'totalReviews',
-            'ratingBreakdown',
+            'alternativeRatings',
+            'alternativePrices',
+            'lang_id',
             'startingPrice',
             'currency',
             'timeUnit',
             'averageRating',
             'hasUserReviews',
             'hasUserRatings',
-            'reviews',
             'userInactiveReviewMessage',
             'languages',
             'topReviews',
