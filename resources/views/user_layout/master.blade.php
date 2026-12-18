@@ -198,6 +198,7 @@
     @livewireStyles
     @stack('styles')
         {{-- Standalone unpkg Alpine removed (Livewire 3.6 bundles Alpine); inline styles bundled into app.bundle.min.css --}}
+@include('partials.pagination-styles')
 </head>
 
 @php

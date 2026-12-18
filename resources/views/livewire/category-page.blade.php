@@ -994,69 +994,12 @@
                                 @endforeach
                                 @endif
                                 <!-- Pagination Links -->
-                                @php
-                                $currentPage = $products->currentPage();
-                                $lastPage = $products->lastPage() ?? 1;
-                                $maxVisible = 7;
-
-                                $startPage = max(1, $currentPage - floor($maxVisible / 2));
-                                $endPage = min($lastPage, $startPage + $maxVisible - 1);
-
-                                if ($endPage - $startPage + 1 < $maxVisible) { $startPage=max(1, $endPage - $maxVisible
-                                    + 1); } $showLeftDots=$startPage> 2;
-                                    $showRightDots = $endPage < $lastPage - 1; @endphp @if ($lastPage> 1)
-                                        <div class="btn-pages">
-                                            {{-- Previous Button (only if there's a previous page) --}}
-                                            @if ($currentPage > 1)
-                                            <a href="{{ $this->getCleanUrl($currentPage - 1) }}"
-                                                aria-label="Previous page"
-                                                wire:click.prevent="previousPage"
-                                                class="pagination-btn pagination-arrow">
-                                                <i class="fa-solid fa-chevron-left"></i>
-                                            </a>
-                                            @endif
-
-                                            {{-- First Page --}}
-                                            @if ($startPage > 1)
-                                            <a href="{{ $this->getCleanUrl(1) }}"
-                                                wire:click.prevent="gotoPage(1)"
-                                                class="pagination-btn {{ $currentPage == 1 ? 'active' : '' }}">1</a>
-
-                                            @if ($showLeftDots)
-                                            <span class="pagination-dots">...</span>
-                                            @endif
-                                            @endif
-
-                                            {{-- Page Numbers --}}
-                                            @for ($page = $startPage; $page <= $endPage; $page++)
-                                            <a href="{{ $this->getCleanUrl($page) }}"
-                                                wire:click.prevent="gotoPage({{ $page }})"
-                                                class="pagination-btn {{ $currentPage == $page ? 'active' : '' }}">
-                                                {{ $page }}</a>
-                                            @endfor
-
-                                            {{-- Last Page --}}
-                                            @if ($endPage < $lastPage)
-                                                @if ($showRightDots)
-                                                <span class="pagination-dots">...</span>
-                                                @endif
-
-                                                <a href="{{ $this->getCleanUrl($lastPage) }}"
-                                                    wire:click.prevent="gotoPage({{ $lastPage }})"
-                                                    class="pagination-btn {{ $currentPage == $lastPage ? 'active' : '' }}">{{ $lastPage }}</a>
-                                            @endif
-
-                                            {{-- Next Button (only if there's a next page) --}}
-                                            @if ($currentPage < $lastPage)
-                                            <a href="{{ $this->getCleanUrl($currentPage + 1) }}"
-                                                aria-label="Next page"
-                                                wire:click.prevent="nextPage"
-                                                class="pagination-btn pagination-arrow next">
-                                                <i class="fa-solid fa-chevron-right"></i>
-                                            </a>
-                                            @endif
-                                        </div>
-                                        @endif
+                                @include('partials.listing-pagination', [
+                                    'currentPage' => $products->currentPage(),
+                                    'lastPage' => $products->lastPage() ?? 1,
+                                    'livePagination' => true,
+                                    'pageUrl' => fn($number) => $this->getCleanUrl($number),
+                                ])
 
                             </div>
                             @else
