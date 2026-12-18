@@ -1170,11 +1170,12 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                     $businessName = optional($business->translations->first())->name ?? 'Business';
                     $langCode = app()->getLocale() ?: 'en';
 
-                    // Primary / secondary subcategory info
-                    $primarySubcat = $business->subCategories->first() ?? $business->category;
-                    $parentCat = $business->category?->parent ?? $business->category;
-                    $categorySlug = $parentCat?->translations?->slug ?? ($business->category?->translations?->slug ?? 'category');
-                    $subcategorySlug = $primarySubcat?->translations?->slug ?? 'all';
+                    // Only the primary category and its own parent belong in feature URLs.
+                    $primaryCategory = $business->category;
+                    $featureCategoryPath = implode('/', array_filter([
+                        $primaryCategory?->parent?->translations?->slug,
+                        $primaryCategory?->translations?->slug,
+                    ])) ?: 'category';
 
                     // Helper closure to calculate rating average for a key/name
                     $getRatingForCriterion = function($criterionName, $criterionKey = null) use ($criteria) {
@@ -1504,7 +1505,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                             $featModel = $kf['model'];
                                             $featName = $kf['name'];
                                             $featSlug = Str::slug($featName);
-                                            $featUrl = url("/{$langCode}/{$categorySlug}/{$subcategorySlug}/{$featSlug}");
+                                            $featUrl = url("/{$langCode}/{$featureCategoryPath}/{$featSlug}");
                                             @endphp
                                             <a href="{{ $featUrl }}" class="badge rounded-pill bg-light text-dark border px-3 py-2 text-decoration-none" style="font-weight: 500; font-size: 13px;">
                                                 {{ $featName }}
@@ -1523,7 +1524,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                             $featModel = $gf['model'];
                                             $featName = $gf['name'];
                                             $featSlug = Str::slug($featName);
-                                            $featUrl = url("/{$langCode}/{$categorySlug}/{$subcategorySlug}/{$featSlug}");
+                                            $featUrl = url("/{$langCode}/{$featureCategoryPath}/{$featSlug}");
                                             @endphp
                                             <a href="{{ $featUrl }}" class="badge rounded-pill bg-light text-dark border px-3 py-2 text-decoration-none" style="font-weight: 500; font-size: 13px;">
                                                 {{ $featName }}
@@ -1540,7 +1541,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     $featModel = $kf['model'];
                                     $featName = $kf['name'];
                                     $featSlug = Str::slug($featName);
-                                    $featUrl = url("/{$langCode}/{$categorySlug}/{$subcategorySlug}/{$featSlug}");
+                                    $featUrl = url("/{$langCode}/{$featureCategoryPath}/{$featSlug}");
                                     @endphp
                                     <a href="{{ $featUrl }}" class="badge rounded-pill bg-light text-dark border px-3 py-2 text-decoration-none" style="font-weight: 500; font-size: 13px;">
                                         {{ $featName }}
