@@ -245,7 +245,8 @@
         #section-search .text-muted { color: #475569 !important; }
         #biz-search-input:focus { border-color: #174889; box-shadow: 0 0 0 3px rgba(23, 72, 137, .12); }
         #biz-search-input { padding: 0 38px; height: 50px; }
-        .claim-search-box i.fa-search { top: 50%; transform: translateY(-50%); left: 13px; font-size: 16px; }
+        .claim_profile_container .claim-search-field { position: relative; }
+        .claim_profile_container .claim-search-field i.fa-search { pointer-events: none; top: 50%; transform: translateY(-50%); left: 13px; font-size: 16px; }
         .claim-card .search-results-dropdown {
             position: static;
             margin-top: 6px;
@@ -296,18 +297,54 @@
     padding: 110px 0 18px !important;
   }
 }
+
+    /* Keep the shared home banner intact and layer the claim form above its edge. */
+    #main-content .claim_profile_sec {
+        background: #214787 !important;
+    }
+    .claim_profile_container {
+        position: relative;
+        z-index: 1;
+        margin-top: -40px;
+    }
+    .claim_profile_container .claim-card {
+        background: #fff;
+        border-radius: 16px;
+        box-shadow: 0 6px 24px rgba(0, 35, 71, 0.09);
+    }
+    .claim_profile_container .claim-card > #section-search > .alert {
+        margin-bottom: 0;
+    }
+    @media (max-width: 991.98px) {
+        .claim_profile_container {
+            margin-top: -36px;
+        }
+        .claim_profile_container .claim-card {
+            margin-top: 0;
+            padding: clamp(16px, 4.5vw, 24px);
+        }
+    }
 </style>
 @endpush
 
 @section('content')
-<div class="claim-hero">
-    <div class="container">
-        <h1>Claim your Business Profile</h1>
-        <p>Respond to customer reviews, get more ratings, and manage your team on Localio.</p>
+<div class="banner_sec dark home_bnr_sec claim_profile_sec">
+    <div class="banner_content">
+        <div class="container">
+            <div class="banner_row">
+                <div class="banner_text_col">
+                    <div class="banner_content_inner">
+                        <h1>Claim your Business Profile</h1>
+                        <p>Respond to customer reviews, get more ratings, and manage your team on Localio.</p>
+            
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
 
-<div class="container">
+<div class="container claim_profile_container">
     <div class="row justify-content-center">
         <div class="col-lg-8">
             <div class="claim-card">
@@ -318,10 +355,12 @@
                     <p class="text-muted mb-4">Type the name of your company or product to find its Localio profile.</p>
 
                     <div class="claim-search-box mb-4">
-                        <i class="fas fa-search"></i>
-                        <input type="text" id="biz-search-input" aria-label="Search by business name" class="form-control" placeholder="Search by business name (e.g. Bluehost, HostGator)..." autocomplete="off">
-                        <div id="search-spinner" style="position: absolute; right: 15px; top: 16px; display: none;">
-                            <i class="fas fa-spinner fa-spin text-primary"></i>
+                        <div class="claim-search-field">
+                            <i class="fas fa-search"></i>
+                            <input type="text" id="biz-search-input" aria-label="Search by business name" class="form-control" placeholder="Search by business name (e.g. Bluehost, HostGator)..." autocomplete="off">
+                            <div id="search-spinner" style="position: absolute; right: 15px; top: 16px; display: none;">
+                                <i class="fas fa-spinner fa-spin text-primary"></i>
+                            </div>
                         </div>
                         <div id="search-dropdown" class="search-results-dropdown"></div>
                     </div>
