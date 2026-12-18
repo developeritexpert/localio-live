@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use Livewire\Component;
+use Livewire\WithPagination;
 use Livewire\WithFileUploads;
 use App\Models\Business;
 use App\Models\BusinessLanguage;
@@ -14,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 
 class BusinessListing extends Component
 {
-    use WithFileUploads;
+    use WithFileUploads, WithPagination;
 
     // Form state
     public $editMode = false;
@@ -109,7 +110,11 @@ class BusinessListing extends Component
         ]);
     }
     // Data lists
-    public $businesses = [];
+    protected $paginationTheme = 'bootstrap';
+    public string $search = '';
+    public int $perPage = 10;
+    public string $sort = 'updated_at';
+    public string $direction = 'desc';
     public $categories = [];
     public $languages = [];
     public $selectedPricingOptions = [];
@@ -146,9 +151,26 @@ class BusinessListing extends Component
     public $categoryTopics = [];
     public $topicDescriptions = [];
 
-    public function mount(){
+    public function updatedSearch()
+    {
+        $this->resetPage();
+    }
 
-        $this->businesses = Business::whereHas('translations', function ($query) {
+    public function updatedPerPage()
+    {
+        $this->resetPage();
+    }
+
+    public function sortBy(string $column)
+    {
+        $this->direction = $this->sort === $column && $this->direction === 'asc' ? 'desc' : 'asc';
+        $this->sort = $column;
+        $this->resetPage();
+    }
+
+    public function render()
+    {
+        $query = Business::whereHas('translations', function ($query) {
             // Name-and-URL imports start with an unpublished translation.
             $query->where('lang_id', $this->lang_id)
                 ->where(function ($q) {
@@ -168,13 +190,44 @@ class BusinessListing extends Component
             },
             'category.translations',
             'subCategories.translations'
-        ])->orderBy('updated_at', 'desc')->get();
+        ]);
 
-    }
+        $term = trim($this->search);
+        if ($term !== '') {
+            $like = '%' . $term . '%';
+            $query->where(function ($filter) use ($like, $term) {
+                $filter->whereHas('translations', fn ($q) => $q->where('lang_id', $this->lang_id)->where('name', 'like', $like))
+                    ->orWhereHas('category.translations', fn ($q) => $q->where('name', 'like', $like))
+                    ->orWhereHas('subCategories.translations', fn ($q) => $q->where('name', 'like', $like))
+                    ->orWhere('updated_at', 'like', $like);
 
-    public function render()
-    {
-        return view('livewire.business-listing');
+                foreach (['Unpublished', 'Published'] as $status => $label) {
+                    if (strcasecmp($label, $term) === 0) {
+                        $filter->orWhere('businesses.status', $status);
+                    }
+                }
+            });
+        }
+
+        $column = match ($this->sort) {
+            'name' => BusinessTranslation::select('name')->whereColumn('business_id', 'businesses.id')
+                ->where('lang_id', $this->lang_id)->limit(1),
+            'category' => DB::table('category_translations')->select('name')
+                ->whereColumn('category_id', 'businesses.category_id')->orderBy('id')->limit(1),
+            'secondary' => DB::table('business_sub_category as sc')
+                ->join('categories as c', 'c.id', '=', 'sc.category_id')
+                ->join('category_translations as ct', 'ct.category_id', '=', 'c.id')
+                ->whereColumn('sc.business_id', 'businesses.id')->whereNotNull('c.parent_id')
+                ->select('ct.name')->orderBy('ct.name')->limit(1),
+            'status', 'is_affiliate' => $this->sort,
+            default => 'updated_at',
+        };
+
+        $businesses = $query->orderBy($column, $this->direction === 'asc' ? 'asc' : 'desc')
+            ->orderByDesc('id')
+            ->paginate(in_array($this->perPage, [10, 25, 50, 100], true) ? $this->perPage : 10);
+
+        return view('livewire.business-listing', compact('businesses'));
     }
 
     public function translateBusiness($id)
