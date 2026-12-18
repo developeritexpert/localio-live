@@ -428,8 +428,8 @@
                                     </span>
                                 </p>
                                 <ul class="foot-col-list">
-                                    <li>
-                                        <a href="{{ route('category', ['locale' => session('lang_code', 'en-us')]) }}">
+                                    <li class="py-0">
+                                        <a class="d-block py-1" href="{{ route('category', ['locale' => request()->route('locale') ?? session('lang_code', 'en-us')], false) }}">
                                             {{ $footerContents['categories'] ?? 'Categories' }}
                                         </a>
                                     </li>
