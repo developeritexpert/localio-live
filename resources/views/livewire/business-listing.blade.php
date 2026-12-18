@@ -37,18 +37,29 @@
     </div>
 
 
-    @if ($businesses && $businesses->isNotEmpty())
+    <div class="d-flex justify-content-between gap-2 mb-3">
+        <select wire:model.live="perPage" class="form-select w-auto" aria-label="Businesses per page">
+            @foreach ([10, 25, 50, 100] as $size)
+                <option value="{{ $size }}">{{ $size }} per page</option>
+            @endforeach
+        </select>
+        <input type="search" class="form-control w-auto" wire:model.live.debounce.350ms="search"
+            aria-label="Search businesses" placeholder="Search businesses">
+    </div>
+    @if ($businesses->isNotEmpty())
         <div class="card card-bordered card-preview">
             <div class="card-inner">
-                <table class="datatable-init nowrap nk-tb-list nk-tb-ulist" data-auto-responsive="false" data-order='[[5, "desc"]]'>
+                <div class="table-responsive">
+                <table class="nowrap nk-tb-list nk-tb-ulist">
                     <thead>
                         <tr class="nk-tb-item nk-tb-head">
-                            <th class="nk-tb-col"><span class="sub-text">Name</span></th>
-                            <th class="nk-tb-col"><span class="sub-text">Status</span></th>
-                            <th class="nk-tb-col"><span class="sub-text">Primary Category</span></th>
-                            <th class="nk-tb-col"><span class="sub-text">Secondary Categories</span></th>
-                            <th class="nk-tb-col"><span class="sub-text">Affiliate</span></th>
-                            <th class="nk-tb-col"><span class="sub-text">Last Updated</span></th>
+                            @foreach (['name' => 'Name', 'status' => 'Status', 'category' => 'Primary Category', 'secondary' => 'Secondary Categories', 'is_affiliate' => 'Affiliate', 'updated_at' => 'Last Updated'] as $column => $label)
+                                <th class="nk-tb-col" aria-sort="{{ $sort === $column ? ($direction === 'asc' ? 'ascending' : 'descending') : 'none' }}">
+                                    <button type="button" class="btn p-0 sub-text" wire:click="sortBy('{{ $column }}')">
+                                        {{ $label }} {{ $sort === $column ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
+                                    </button>
+                                </th>
+                            @endforeach
                             <th class="nk-tb-col tb-tnx-action">
                                 <span>Action</span>
                             </th>
@@ -56,7 +67,7 @@
                     </thead>
                     <tbody>
                         @foreach ($businesses as $business)
-                            <tr class="nk-tb-item">
+                            <tr class="nk-tb-item" wire:key="business-{{ $business->id }}">
                                 <td class="nk-tb-col">
                                     @php
                                         $businessName = $business->translations->first()?->name ?? 'N/A';
@@ -191,6 +202,7 @@
                         @endforeach
                     </tbody>
                 </table>
+                </div>
             </div>
         </div>
 
@@ -391,9 +403,10 @@
             </div>
     @else
         <div class="text-center">
-            <button class="btn btn-primary btn-localio">No data found</button>
+            No businesses found
         </div>
     @endif
+    <div class="mt-3">{{ $businesses->links() }}</div>
 
 </div>
 
