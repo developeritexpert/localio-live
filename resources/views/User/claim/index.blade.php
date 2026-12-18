@@ -2,19 +2,21 @@
 
 @section('title', 'Claim your Business Profile | Localio')
 
-@section('content')
+@section('body_class', 'claim-page')
+
+@push('styles')
 <style>
     .claim-hero {
         background: linear-gradient(135deg, #002244 0%, #003f7d 100%);
-        color: #fff;
-        padding: 60px 0 40px;
+        color: #fdfdfd;
+        padding: 150px 0 60px;
         text-align: center;
     }
     .claim-hero h1 {
         font-size: 36px;
         font-weight: 700;
         margin-bottom: 12px;
-        color: #fff;
+        color: #fdfdfd;
     }
     .claim-hero p {
         font-size: 16px;
@@ -23,7 +25,7 @@
         margin: 0 auto;
     }
     .claim-card {
-        background: #fff;
+        background: #fdfdfd;
         border-radius: 12px;
         box-shadow: 0 4px 20px rgba(0,0,0,0.06);
         border: 1px solid #e9ecef;
@@ -176,12 +178,132 @@
         margin: 0 auto;
         color: #003f7d;
     }
-</style>
 
+    @media (max-width: 991.98px) {
+        /* Both header layers must occupy layout space, including the mobile search bar. */
+        body.claim-page header,
+        body.claim-page header .sec_head {
+            position: relative !important;
+            inset: auto !important;
+            height: auto;
+        }
+        body.claim-page #main-content {
+            background: #f7f9fb;
+            padding: 0 0 32px;
+            margin: 0;
+        }
+        .claim-hero {
+            background: transparent;
+            padding: 24px 0 18px;
+        }
+        .claim-hero h1 {
+            color: #002347 !important;
+            font-size: clamp(23px, 6vw, 28px) !important;
+            line-height: 1.22 !important;
+            text-wrap: balance;
+            margin: 0 auto 8px;
+        }
+        .claim-hero p {
+            color: #475569;
+            font-size: 14px;
+            line-height: 1.5;
+            max-width: 42ch;
+            padding-inline: 6px;
+            text-wrap: balance;
+        }
+        .claim-card {
+            margin: 0 auto;
+            padding: clamp(16px, 4.5vw, 24px);
+            border-color: #e2e8f0;
+            box-shadow: 0 4px 14px rgba(0, 35, 71, 0.05);
+            overflow-wrap: anywhere;
+            font-size: 15px;
+            line-height: 1.5;
+        }
+        .claim-card :is(input, textarea, .selected-biz-header, .claim-step-indicator, #claim-success-box) {
+            scroll-margin-top: 16px;
+        }
+        .claim-card :is(.mb-4, .selected-biz-header, .claim-step-indicator) { margin-bottom: 18px !important; }
+        .claim-card :is(.alert, .card) { padding: 12px !important; font-size: 14px; }
+        .claim-card .form-control { width: 100%; min-width: 0; font-size: 16px; }
+        .claim-card input.form-control { min-height: 48px; }
+        .claim-card :is(.btn, .verify-tab-btn) {
+            min-height: 44px;
+            font-size: 15px;
+            line-height: 1.35;
+            padding: 11px 14px !important;
+            white-space: normal;
+        }
+        .claim-card :is(.btn-lg, .radio-card) { width: 100%; }
+        .claim-card .btn-lg { min-height: 48px; }
+        #section-search h2 { --claim-title-color: #002347; --claim-search-size: 20px; margin-bottom: 6px !important; }
+        #section-search p { font-size: 14px; margin-bottom: 14px !important; }
+        #section-search .alert { align-items: flex-start !important; margin: 0; }
+        #section-search .alert i { margin: 3px 10px 0 0 !important; color: #174889 !important; font-size: 16px; }
+        #section-search .alert span { line-height: 1.5; }
+        #section-search .claim-search-box { margin-bottom: 14px !important; }
+        #section-search .text-muted { color: #475569 !important; }
+        #biz-search-input:focus { border-color: #174889; box-shadow: 0 0 0 3px rgba(23, 72, 137, .12); }
+        #biz-search-input { padding: 0 38px; height: 50px; }
+        .claim-search-box i.fa-search { top: 50%; transform: translateY(-50%); left: 13px; font-size: 16px; }
+        .claim-card .search-results-dropdown {
+            position: static;
+            margin-top: 6px;
+            max-height: 42vh;
+            max-height: 42dvh;
+            overscroll-behavior: contain;
+        }
+        .claim-card .search-item { padding: 10px; gap: 8px; font-size: 14px; }
+        .claim-card .search-item > :last-child { flex-shrink: 0; }
+        .claim-card .search-item .btn { padding-inline: 10px !important; font-size: 14px; }
+        .claim-card .biz-avatar { width: 36px; height: 36px; flex: none; }
+        .claim-card .search-item .biz-avatar, #selected-biz-icon-container { margin-right: 10px !important; }
+        .claim-card :is(.search-item, .selected-biz-header) .d-flex,
+        .claim-card :is(.search-item, .selected-biz-header) .d-flex > div { min-width: 0; }
+        .claim-card .selected-biz-header { padding: 12px; gap: 10px; flex-wrap: wrap; }
+        .selected-biz-header > .d-flex { flex: 1 1 210px; }
+        #selected-biz-name { --claim-heading-size: 17px; }
+        .claim-card .claim-step-indicator { padding-bottom: 14px; justify-content: space-between; }
+        .claim-card .step-pill { font-size: 13px; line-height: 1.3; }
+        .claim-card .step-num { flex: none; width: 25px; height: 25px; margin-right: 6px; }
+        .claim-card .claim-step-indicator > i { margin-inline: 8px !important; }
+        .claim-card { --claim-heading-size: 19px; }
+        #success-title { font-size: 19px !important; }
+        .claim-card .radio-card { padding: 12px; margin-bottom: 9px; align-items: flex-start; }
+        .claim-card .radio-card input { flex: none; width: 18px; height: 18px; margin: 2px 10px 0 0; }
+        .claim-card .radio-card small { font-size: 13px; line-height: 1.45; }
+        .claim-card .verify-options { gap: 8px; flex-wrap: wrap; }
+        .claim-card .verify-tab-btn { flex: 1 1 200px; margin: 0; }
+        .claim-card .card .badge { max-width: 100%; white-space: normal; line-height: 1.45; }
+        #auto-code-box, #claim-success-box { padding: 16px 10px !important; }
+        #verification_code_input { letter-spacing: 0.28em; font-size: 23px; padding-inline: 8px; height: 52px; }
+        #auto-code-box a { display: inline-block; padding-block: 12px; }
+        #evidence_doc_input { font-size: 14px; }
+        #auto-actions-row, #verify-pane-manual > .justify-content-between { flex-direction: column; gap: 10px; }
+        #auto-actions-row[style*="display: none"] { display: none !important; }
+    }
+    @media (max-width: 374px) {
+        .claim-hero { padding: 110px 0 18px; }
+        #section-search h2 { --claim-search-size: 19px; }
+        .claim-card .step-pill { flex: 1; flex-direction: column; gap: 6px; text-align: center; }
+        .claim-card .step-num { margin: 0; }
+        .claim-card .search-item .biz-avatar { display: none; }
+    }
+    
+@media (max-width: 580px) {
+  .claim-hero {
+    background: transparent;
+    padding: 110px 0 18px !important;
+  }
+}
+</style>
+@endpush
+
+@section('content')
 <div class="claim-hero">
     <div class="container">
         <h1>Claim your Business Profile</h1>
-        <p>Take control of your presence on Localio: respond to customer reviews, get more ratings, and manage your team.</p>
+        <p>Respond to customer reviews, get more ratings, and manage your team on Localio.</p>
     </div>
 </div>
 
@@ -192,12 +314,12 @@
 
                 <!-- SEARCH SECTION -->
                 <div id="section-search" style="{{ $selectedBusiness ? 'display: none;' : '' }}">
-                    <h2 class="mb-3 font-weight-bold" style="color: #0f172a; font-size: 1.5rem !important; line-height: 1.3 !important;">Search for your business</h2>
+                    <h2 class="mb-3 font-weight-bold" style="color: var(--claim-title-color, #0f172a); font-size: var(--claim-search-size, 1.5rem) !important; line-height: 1.3 !important;">Search for your business</h2>
                     <p class="text-muted mb-4">Type the name of your company or product to find its Localio profile.</p>
 
                     <div class="claim-search-box mb-4">
                         <i class="fas fa-search"></i>
-                        <input type="text" id="biz-search-input" class="form-control" placeholder="Search by business name (e.g. Bluehost, HostGator)..." autocomplete="off">
+                        <input type="text" id="biz-search-input" aria-label="Search by business name" class="form-control" placeholder="Search by business name (e.g. Bluehost, HostGator)..." autocomplete="off">
                         <div id="search-spinner" style="position: absolute; right: 15px; top: 16px; display: none;">
                             <i class="fas fa-spinner fa-spin text-primary"></i>
                         </div>
@@ -207,7 +329,7 @@
                     <div class="alert alert-light border d-flex align-items-center p-3" style="background: #f8fafc;">
                         <i class="fas fa-info-circle text-primary fa-lg me-3" style="margin-right: 12px;"></i>
                         <span style="font-size: 14px; color: #475569;">
-                            To claim a business profile, you must be logged in to your Localio user account. You do not need a separate vendor account.
+                            Sign in with your Localio account to claim a business profile. No separate vendor account is needed.
                         </span>
                     </div>
                 </div>
@@ -233,7 +355,7 @@
                                 @endif
                             </div>
                             <div>
-                                <h3 class="mb-1 font-weight-bold" id="selected-biz-name" style="color: #0f172a; font-size: 1.25rem !important; line-height: 1.3 !important;">
+                                <h3 class="mb-1 font-weight-bold" id="selected-biz-name" style="color: #0f172a; font-size: var(--claim-heading-size, 1.25rem) !important; line-height: 1.3 !important;">
                                     {{ $selectedBusiness?->translations?->first()?->name ?? 'Business Name' }}
                                 </h3>
                                 <div style="font-size: 13px; color: #64748b;">
@@ -261,7 +383,7 @@
 
                     <!-- STEP 1: Connection & Role -->
                     <div id="step-1-content">
-                        <h3 class="font-weight-bold mb-3" id="connection-question-title" style="font-size: 1.25rem !important; line-height: 1.3 !important;">
+                        <h3 class="font-weight-bold mb-3" id="connection-question-title" style="font-size: var(--claim-heading-size, 1.25rem) !important; line-height: 1.3 !important;">
                             How are you connected to {{ $selectedBusiness?->translations?->first()?->name ?? 'this business' }}?
                         </h3>
 
@@ -333,11 +455,11 @@
 
                     <!-- STEP 2: Verification Choice -->
                     <div id="step-2-content" style="display: none;">
-                        <h3 class="font-weight-bold mb-3" style="font-size: 1.25rem !important; line-height: 1.3 !important;">Verify your authorization</h3>
+                        <h3 class="font-weight-bold mb-3" style="font-size: var(--claim-heading-size, 1.25rem) !important; line-height: 1.3 !important;">Verify your authorization</h3>
                         <p class="text-muted mb-4">Choose how you'd like to verify your connection to this business.</p>
 
                         <!-- Method Tabs -->
-                        <div class="d-flex mb-4">
+                        <div class="d-flex mb-4 verify-options">
                             <button type="button" class="verify-tab-btn active" id="tab-btn-auto" onclick="switchVerifyTab('auto')">
                                 <i class="fas fa-bolt text-warning me-1"></i> Automatic Verification (Fastest)
                             </button>
@@ -371,13 +493,13 @@
                             <!-- CODE VERIFICATION SUB-STEP (Visible after code sent) -->
                             <div id="auto-code-box" style="display: none;" class="text-center p-4 border rounded mb-4 bg-light">
                                 <i class="fas fa-envelope-open-text fa-3x text-primary mb-3"></i>
-                                <h4 class="font-weight-bold" style="font-size: 1.25rem !important; line-height: 1.3 !important;">Enter Verification Code</h4>
+                                <h4 class="font-weight-bold" style="font-size: var(--claim-heading-size, 1.25rem) !important; line-height: 1.3 !important;">Enter Verification Code</h4>
                                 <p class="text-muted" style="font-size: 14px;">
                                     We sent a 6-digit code to <strong id="sent-code-target-email"></strong>.<br>
                                     You can also click the link in that email to verify instantly.
                                 </p>
                                 <div class="my-3">
-                                    <input type="text" id="verification_code_input" maxlength="6" class="form-control form-control-lg code-input-lg" placeholder="123456" autocomplete="one-time-code">
+                                    <input type="text" id="verification_code_input" inputmode="numeric" aria-label="Six-digit verification code" maxlength="6" class="form-control form-control-lg code-input-lg" placeholder="123456" autocomplete="one-time-code">
                                 </div>
                                 <div id="code-error" class="text-danger font-weight-bold mb-3" style="display: none;"></div>
                                 <button type="button" class="btn btn-success btn-lg px-4" onclick="submitVerificationCode()">
@@ -491,7 +613,26 @@
     const searchDropdown = document.getElementById('search-dropdown');
     const searchSpinner = document.getElementById('search-spinner');
 
-    if (searchInput) {
+    const claimMobile = window.matchMedia('(max-width: 991.98px)');
+const claimSearchHint = searchInput.placeholder;
+const claimJobInput = document.getElementById('job_title_input');
+const claimJobHint = claimJobInput.placeholder;
+
+function updateClaimHints() {
+    searchInput.placeholder = claimMobile.matches ? 'Business name' : claimSearchHint;
+    claimJobInput.placeholder = claimMobile.matches ? 'e.g. Founder' : claimJobHint;
+}
+
+updateClaimHints();
+claimMobile.addEventListener('change', updateClaimHints);
+
+function revealClaimStep(target = '.claim-step-indicator') {
+    if (claimMobile.matches) {
+        document.querySelector(target)?.scrollIntoView({block: 'start'});
+    }
+}
+
+if (searchInput) {
         searchInput.addEventListener('input', function() {
             clearTimeout(searchTimeout);
             const q = this.value.trim();
@@ -574,6 +715,7 @@
         searchDropdown.style.display = 'none';
         document.getElementById('section-search').style.display = 'none';
         document.getElementById('section-wizard').style.display = 'block';
+    revealClaimStep('.selected-biz-header');
     }
 
     function resetToSearch() {
@@ -618,6 +760,7 @@
         document.getElementById('step-2-content').style.display = 'block';
 
         document.getElementById('step-pill-1').classList.remove('active');
+    revealClaimStep();
         document.getElementById('step-pill-2').classList.add('active');
     }
 
@@ -626,6 +769,7 @@
         document.getElementById('step-1-content').style.display = 'block';
 
         document.getElementById('step-pill-2').classList.remove('active');
+    revealClaimStep();
         document.getElementById('step-pill-1').classList.add('active');
     }
 
@@ -858,6 +1002,7 @@
         actionBtn.textContent = btnText;
 
         successBox.style.display = 'block';
+    revealClaimStep('#claim-success-box');
     }
 </script>
 @endsection
