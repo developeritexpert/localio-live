@@ -2251,7 +2251,17 @@ class ContentGenerationController extends Controller
         $completedCount   = AiBatchJob::where('status', 'completed')->count();
         $totalCount       = AiBatchJob::count();
 
-        $query = AiBatchJob::withCount('queueItems')->orderBy('id', 'desc');
+        $pageSizes = [30, 100, 200, 500];
+        $perPage = filter_var($request->query('per_page'), FILTER_VALIDATE_INT);
+        if (!in_array($perPage, $pageSizes, true)) {
+            $perPage = $pageSizes[0];
+        }
+
+        // Keep large input payloads and AI responses out of the listing.
+        $query = AiBatchJob::select([
+            'id', 'provider', 'batch_id', 'prompt_type', 'status', 'submitted_at',
+            'completed_at', 'total_items', 'completed_items', 'failed_items',
+        ])->withCount('queueItems')->orderBy('id', 'desc');
 
         if ($tab === 'pending') {
             $query->where('status', 'pending');
@@ -2261,7 +2271,7 @@ class ContentGenerationController extends Controller
             $query->where('status', 'completed');
         }
 
-        $jobs                      = $query->paginate(20)->withQueryString();
+        $jobs                      = $query->paginate($perPage)->withQueryString();
         $lastPollAt                = Cache::get('ai_batch_last_poll');
         $batchSize                 = (int)(WebSetting::where('key', 'ai_batch_size')->value('value') ?: 1);
         $batchResultExample        = self::getBatchResultExampleJson();
@@ -2270,6 +2280,7 @@ class ContentGenerationController extends Controller
 
         return view('Admin.content-generation.batch-jobs', compact(
             'jobs',
+            'pageSizes',
             'lastPollAt',
             'batchSize',
             'batchResultExample',

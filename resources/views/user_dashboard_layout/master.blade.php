@@ -505,7 +505,8 @@
     color: #004692 !important;
 }
         </style>
-    </head>
+    @include('partials.pagination-styles')
+</head>
 
 <body>
     <?php

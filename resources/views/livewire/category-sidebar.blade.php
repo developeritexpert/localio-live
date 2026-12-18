@@ -129,11 +129,11 @@
                                         <x-business-logo :business="$business" :name="$bizName" />
                                     </div>
                                     <div class="top-product-info min-w-0 flex-grow-1">
-                                        <h3 class="m-0 fw-bold d-flex align-items-center gap-1" style="font-size: 14px !important; line-height: 1.2 !important; color: #002347; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                                        <h3 class="m-0 fw-bold" style="font-size: 14px !important; line-height: 1.2 !important; color: #002347;">
                                             {{ $bizName }}
                                         </h3>
                                         @if($business->should_show_rating)
-                                        <div class="d-flex align-items-center gap-1 mt-1" style="font-size: 11px; color: #777;">
+                                        <div class="d-flex flex-wrap align-items-center gap-1 mt-1" style="font-size: 11px; color: #777;">
                                             <span class="fw-medium text-dark">{{ formatRating($business->display_rating) }}</span>
                                             <div class="d-flex" style="color: #ffc107;">
                                                 @php $rating = round($business->display_rating); @endphp

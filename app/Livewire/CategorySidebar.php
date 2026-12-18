@@ -40,10 +40,7 @@ class CategorySidebar extends Component
             }, 'imageMedia'])
             ->get();
 
-        $this->subCategories = $parents->map(function ($cat) use ($lang_id, $country_id) {
-            $cat->top_businesses = $this->selectTopBusinessesForCategory($cat, $lang_id, $country_id);
-            return $cat;
-        });
+        $this->subCategories = $this->withTopBusinesses($parents, $lang_id, $country_id);
     }
 
     public function selectCategory($categoryId)
@@ -57,7 +54,7 @@ class CategorySidebar extends Component
         $lang_id = getCurrentLanguageID();
         $country_id = getCurrentCountry();
 
-        $this->subCategories = Category::where('parent_id', $categoryId)
+        $categories = Category::where('parent_id', $categoryId)
             ->where('status', 1)
             ->whereHas('translations', function ($q) use ($lang_id) {
                 $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
@@ -65,31 +62,25 @@ class CategorySidebar extends Component
             ->with(['translations' => function ($q) use ($lang_id) {
                 $q->where('lang_id', $lang_id);
             }, 'imageMedia'])
-            ->get()
-            ->map(function ($subcat) use ($lang_id, $country_id) {
-                $subcat->top_businesses = $this->selectTopBusinessesForCategory($subcat, $lang_id, $country_id);
-                return $subcat;
-            });
-    }
-
-    /**
-     * Select up to 6 top businesses for a category box:
-     * - Round-robin best rated affiliated businesses across subcategories (1st best, 2nd best, etc.) until having at least 6
-     * - If less than 6, round-robin non-affiliated businesses across subcategories until having at least 6
-     * - Within the box, ordered: First affiliated by rating DESC, then Non-affiliated by rating DESC (maximum 6)
-     */
-    protected function selectTopBusinessesForCategory($category, $lang_id, $country_id)
-    {
-        // 1. Get subcategories of the category
-        $subcategories = Category::where('parent_id', $category->id)
-            ->where('status', 1)
             ->get();
 
-        $subcatIds = $subcategories->pluck('id')->toArray();
-        $allCatIds = array_merge([$category->id], $subcatIds);
+        $this->subCategories = $this->withTopBusinesses($categories, $lang_id, $country_id);
+    }
 
-        // 2. Fetch all eligible businesses in this category and its subcategories
-        $businesses = Business::where(function ($q) use ($allCatIds) {
+    private function withTopBusinesses($categories, $lang_id, $country_id)
+    {
+        if ($categories->isEmpty()) {
+            return $categories;
+        }
+
+        $ids = $categories->modelKeys();
+        $children = Category::whereIn('parent_id', $ids)->where('status', 1)->get(['id', 'parent_id']);
+        $childrenByParent = $children->groupBy('parent_id');
+        $allCatIds = array_merge($ids, $children->modelKeys());
+
+        $businesses = Business::select([
+            'id', 'category_id', 'admin_rating', 'affiliate_link', 'is_affiliate', 'icon_id',
+        ])->where(function ($q) use ($allCatIds) {
                 $q->whereIn('category_id', $allCatIds)
                   ->orWhereHas('subCategories', function ($subQ) use ($allCatIds) {
                       $subQ->whereIn('categories.id', $allCatIds);
@@ -109,9 +100,9 @@ class CategorySidebar extends Component
                     });
             })
             ->with([
-                'translations' => function ($q) use ($lang_id) {
-                    $q->where('lang_id', $lang_id);
-                },
+                'websites:id,business_id,is_affiliate',
+                'translations' => fn($q) => $q->select('id', 'business_id', 'lang_id', 'name', 'slug')
+                    ->where('lang_id', $lang_id),
                 'subCategories' => function ($q) {
                     $q->select('categories.id');
                 }
@@ -124,11 +115,43 @@ class CategorySidebar extends Component
             }], 'rating')
             ->get();
 
-        // 3. Compute effective display rating on each business (10-review rule)
-        foreach ($businesses as $b) {
-            $b->average_rating = $b->display_rating ?? 0.0;
+        // A business may appear in several categories, but only once per box.
+        $byCategory = [];
+        foreach ($businesses as $business) {
+            $business->average_rating = $business->display_rating ?? 0.0;
+            $memberships = $business->subCategories->modelKeys();
+            $memberships[] = $business->category_id;
+            foreach ($memberships as $id) {
+                $byCategory[$id][$business->id] = $business;
+            }
         }
 
+        foreach ($categories as $category) {
+            $subcategories = $childrenByParent->get($category->id, collect());
+            $direct = $byCategory[$category->id] ?? [];
+            $groups = [];
+            foreach ($subcategories as $child) {
+                $members = $byCategory[$child->id] ?? [];
+                $groups[] = $members;
+                $direct = array_diff_key($direct, $members);
+            }
+            if ($direct) {
+                $groups[] = $direct;
+            }
+            $category->top_businesses = $this->selectTopBusinessesForCategory($groups);
+        }
+
+        return $categories;
+    }
+
+    /**
+     * Select up to 6 top businesses for a category box:
+     * - Round-robin best rated affiliated businesses across subcategories (1st best, 2nd best, etc.) until having at least 6
+     * - If less than 6, round-robin non-affiliated businesses across subcategories until having at least 6
+     * - Within the box, ordered: First affiliated by rating DESC, then Non-affiliated by rating DESC (maximum 6)
+     */
+    private function selectTopBusinessesForCategory(array $groups)
+    {
         // Sorting comparator: rating DESC, then active review count DESC, then ID ASC
         $sortComparator = function ($a, $b) {
             if ($a->average_rating != $b->average_rating) {
@@ -140,115 +163,33 @@ class CategorySidebar extends Component
             return $a->id <=> $b->id;
         };
 
-        // 4. Build subcategory buckets
         $buckets = [];
-        if ($subcategories->isNotEmpty()) {
-            foreach ($subcategories as $sub) {
-                $subId = $sub->id;
-                $bizInSub = $businesses->filter(function ($b) use ($subId) {
-                    return $b->category_id == $subId || $b->subCategories->contains('id', $subId);
-                });
-
-                $aff = $bizInSub->filter(fn($b) => (int)$b->is_affiliate === 1)->sort($sortComparator)->values();
-                $nonAff = $bizInSub->filter(fn($b) => (int)$b->is_affiliate !== 1)->sort($sortComparator)->values();
-
-                $buckets[] = [
-                    'id' => $subId,
-                    'affiliated' => $aff,
-                    'non_affiliated' => $nonAff,
-                ];
-            }
-
-            // Direct businesses under parent category (if any not already in subcategories)
-            $bizInParentOnly = $businesses->filter(function ($b) use ($category, $subcatIds) {
-                $inSub = false;
-                foreach ($subcatIds as $sId) {
-                    if ($b->category_id == $sId || $b->subCategories->contains('id', $sId)) {
-                        $inSub = true;
-                        break;
-                    }
-                }
-                return !$inSub && ($b->category_id == $category->id || $b->subCategories->contains('id', $category->id));
-            });
-
-            if ($bizInParentOnly->isNotEmpty()) {
-                $aff = $bizInParentOnly->filter(fn($b) => (int)$b->is_affiliate === 1)->sort($sortComparator)->values();
-                $nonAff = $bizInParentOnly->filter(fn($b) => (int)$b->is_affiliate !== 1)->sort($sortComparator)->values();
-                $buckets[] = [
-                    'id' => $category->id,
-                    'affiliated' => $aff,
-                    'non_affiliated' => $nonAff,
-                ];
-            }
-        } else {
-            // No subcategories, category itself is the single bucket
-            $aff = $businesses->filter(fn($b) => (int)$b->is_affiliate === 1)->sort($sortComparator)->values();
-            $nonAff = $businesses->filter(fn($b) => (int)$b->is_affiliate !== 1)->sort($sortComparator)->values();
+        foreach ($groups as $group) {
+            [$affiliated, $regular] = collect($group)->partition(fn($business) => $business->is_affiliate);
             $buckets[] = [
-                'id' => $category->id,
-                'affiliated' => $aff,
-                'non_affiliated' => $nonAff,
+                'affiliated' => $affiliated->sort($sortComparator)->values(),
+                'non_affiliated' => $regular->sort($sortComparator)->values(),
             ];
         }
 
         $selectedById = [];
 
-        // 5. Select affiliated businesses round-robin across subcategories (1st best, 2nd best, etc.)
-        $maxAffRanks = 0;
-        foreach ($buckets as $b) {
-            $maxAffRanks = max($maxAffRanks, count($b['affiliated']));
-        }
-
-        for ($rank = 0; $rank < $maxAffRanks; $rank++) {
-            if (count($selectedById) >= 6) {
-                break;
-            }
-            foreach ($buckets as $b) {
-                if (isset($b['affiliated'][$rank])) {
-                    $biz = $b['affiliated'][$rank];
-                    if (!isset($selectedById[$biz->id])) {
-                        $selectedById[$biz->id] = $biz;
+        // Finish each rank across all groups before trimming to the top six.
+        foreach (['affiliated', 'non_affiliated'] as $type) {
+            $ranks = collect($buckets)->max(fn($bucket) => $bucket[$type]->count()) ?? 0;
+            for ($rank = 0; $rank < $ranks && count($selectedById) < 6; $rank++) {
+                foreach ($buckets as $bucket) {
+                    $business = $bucket[$type]->get($rank);
+                    if ($business) {
+                        $selectedById[$business->id] = $business;
                     }
                 }
             }
         }
 
-        // 6. If less than 6, select non-affiliated businesses round-robin across subcategories
-        if (count($selectedById) < 6) {
-            $maxNonAffRanks = 0;
-            foreach ($buckets as $b) {
-                $maxNonAffRanks = max($maxNonAffRanks, count($b['non_affiliated']));
-            }
-
-            for ($rank = 0; $rank < $maxNonAffRanks; $rank++) {
-                if (count($selectedById) >= 6) {
-                    break;
-                }
-                foreach ($buckets as $b) {
-                    if (isset($b['non_affiliated'][$rank])) {
-                        $biz = $b['non_affiliated'][$rank];
-                        if (!isset($selectedById[$biz->id])) {
-                            $selectedById[$biz->id] = $biz;
-                        }
-                    }
-                }
-            }
-        }
-
-        // 7. Final ordering within the box: First affiliated by rating DESC, then non-affiliated by rating DESC (max 6)
-        $selectedList = array_values($selectedById);
-
-        $affSelected = collect($selectedList)
-            ->filter(fn($b) => (int)$b->is_affiliate === 1)
-            ->sort($sortComparator)
-            ->values();
-
-        $nonAffSelected = collect($selectedList)
-            ->filter(fn($b) => (int)$b->is_affiliate !== 1)
-            ->sort($sortComparator)
-            ->values();
-
-        return $affSelected->concat($nonAffSelected)->take(6);
+        [$affiliated, $regular] = collect($selectedById)->partition(fn($business) => $business->is_affiliate);
+        return $affiliated->sort($sortComparator)->values()
+            ->concat($regular->sort($sortComparator))->take(6);
     }
 
     public function render()

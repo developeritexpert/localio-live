@@ -1,4 +1,5 @@
 @media only screen and (min-width:1699px) {}
+
 @media only screen and (min-width: 1500px) {
   .header_row {
     padding: 30px 0px 12px;
@@ -13,11 +14,12 @@
   } */
 
   header .search-box i {
-    padding:9px 35px;
+    padding: 9px 35px;
   }
+
   header .search-box input {
     padding: 13px 20px;
-}
+  }
 }
 
 @media only screen and (min-width: 1025px) {
@@ -2394,19 +2396,21 @@
   .top-auto-bnr .hd-share {
     margin-bottom: 10px;
   }
+
   .top-automotive-sec .auto-choice-lft div#filterAccordion {
     max-height: 400px;
-    overflow-y: auto; 
+    overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: #f9633b #f5f5f5;
-}
-.top-automotive-sec .auto-choice-lft .accordion-body::-webkit-scrollbar {
-    width: 10px;
-}
+  }
 
-.top-automotive-sec .auto-choice-lft .accordion-body::-webkit-scrollbar-thumb {
+  .top-automotive-sec .auto-choice-lft .accordion-body::-webkit-scrollbar {
+    width: 10px;
+  }
+
+  .top-automotive-sec .auto-choice-lft .accordion-body::-webkit-scrollbar-thumb {
     background: #f9633b;
-}
+  }
 
 }
 
@@ -3099,7 +3103,7 @@
     padding-top: 15px;
   }
 
-  
+
   .main_feature_sm {
     width: 100%;
     max-width: 100%;
@@ -4048,4 +4052,3 @@
   }
 
 }
-

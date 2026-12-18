@@ -168,37 +168,46 @@
         </div>
 
         {{-- Navigation Tabs: Pending / Processing / Completed / All --}}
-        <div class="d-flex align-items-center justify-content-between mb-3">
+        <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
             <ul class="nav nav-tabs nav-tabs-mb-icon nav-tabs-card">
                 <li class="nav-item">
-                    <a class="nav-link {{ ($tab ?? 'pending') === 'pending' ? 'active' : '' }}" href="{{ route('content-gen.batch-jobs', ['tab' => 'pending']) }}">
+                    <a class="nav-link {{ ($tab ?? 'pending') === 'pending' ? 'active' : '' }}" href="{{ route('content-gen.batch-jobs', ['tab' => 'pending', 'per_page' => $jobs->perPage()]) }}">
                         <em class="icon ni ni-clock me-1"></em>
                         <span>Pending</span>
                         <span class="badge rounded-pill bg-warning text-dark ms-1">{{ $onlyPendingCount ?? 0 }}</span>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link {{ ($tab ?? '') === 'processing' ? 'active' : '' }}" href="{{ route('content-gen.batch-jobs', ['tab' => 'processing']) }}">
+                    <a class="nav-link {{ ($tab ?? '') === 'processing' ? 'active' : '' }}" href="{{ route('content-gen.batch-jobs', ['tab' => 'processing', 'per_page' => $jobs->perPage()]) }}">
                         <em class="icon ni ni-loader me-1"></em>
                         <span>Processing</span>
                         <span class="badge rounded-pill bg-info ms-1">{{ $processingCount ?? 0 }}</span>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link {{ ($tab ?? '') === 'completed' ? 'active' : '' }}" href="{{ route('content-gen.batch-jobs', ['tab' => 'completed']) }}">
+                    <a class="nav-link {{ ($tab ?? '') === 'completed' ? 'active' : '' }}" href="{{ route('content-gen.batch-jobs', ['tab' => 'completed', 'per_page' => $jobs->perPage()]) }}">
                         <em class="icon ni ni-check-circle me-1"></em>
                         <span>Completed</span>
                         <span class="badge rounded-pill bg-success ms-1">{{ $completedCount ?? 0 }}</span>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link {{ ($tab ?? '') === 'all' ? 'active' : '' }}" href="{{ route('content-gen.batch-jobs', ['tab' => 'all']) }}">
+                    <a class="nav-link {{ ($tab ?? '') === 'all' ? 'active' : '' }}" href="{{ route('content-gen.batch-jobs', ['tab' => 'all', 'per_page' => $jobs->perPage()]) }}">
                         <em class="icon ni ni-list me-1"></em>
                         <span>All Batches</span>
                         <span class="badge rounded-pill bg-light text-muted ms-1">{{ $totalCount ?? 0 }}</span>
                     </a>
                 </li>
             </ul>
+            <form method="GET" action="{{ route('content-gen.batch-jobs') }}" class="d-flex align-items-center gap-2 ms-auto">
+                <input type="hidden" name="tab" value="{{ $tab }}">
+                <label for="batch-jobs-per-page" class="form-label mb-0">Show</label>
+                <select id="batch-jobs-per-page" name="per_page" class="form-select form-select-sm w-auto" onchange="this.form.submit()">
+                    @foreach($pageSizes as $size)
+                        <option value="{{ $size }}" @selected($jobs->perPage() === $size)>{{ $size }} entries</option>
+                    @endforeach
+                </select>
+            </form>
         </div>
 
         {{-- Batch Jobs Table --}}

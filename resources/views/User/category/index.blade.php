@@ -106,20 +106,22 @@
     /* Top products grid */
     .top-products-grid {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 15px;
     }
     @media(max-width: 991px) {
         .top-products-grid {
-            grid-template-columns: repeat(2, 1fr);
+            grid-template-columns: repeat(2, minmax(0, 1fr));
         }
     }
     @media(max-width: 575px) {
         .top-products-grid {
-            grid-template-columns: 1fr;
+            grid-template-columns: minmax(0, 1fr);
         }
     }
     .top-product-card {
+        min-width: 0;
+        max-width: 100%;
         border: 1px solid #e2e8f0;
         border-radius: 10px;
         padding: 16px;
@@ -170,9 +172,8 @@
         font-weight: 700;
         color: #002347;
         margin: 0 0 5px 0;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        white-space: normal;
+        overflow-wrap: anywhere;
         transition: color 0.2s ease;
     }
     .top-product-card:hover .top-product-info h6,

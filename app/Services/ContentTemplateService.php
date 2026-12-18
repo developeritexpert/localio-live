@@ -9,7 +9,6 @@ use App\Models\ContentTemplate;
 use App\Models\EntitySectionTranslation;
 use App\Models\ContentTemplateAssignment;
 use App\Models\Feature;
-use App\Models\StaticContentKey;
 use Illuminate\Support\Facades\DB;
 
 class ContentTemplateService
@@ -2996,10 +2995,9 @@ class ContentTemplateService
 
         // Global tags
         $currentYear = date('Y');
-        $c1Obj = StaticContentKey::where('key', 'country1')->first();
-        $c2Obj = StaticContentKey::where('key', 'country2')->first();
-        $c1 = $c1Obj ? $c1Obj->getTranslation($langId) : '';
-        $c2 = $c2Obj ? $c2Obj->getTranslation($langId) : '';
+        $context = MetaTagService::getGlobalContext($langId);
+        $c1 = $context['country1'];
+        $c2 = $context['country2'];
 
         $text = str_replace('[year]', $currentYear, $text);
         $text = str_replace('[Year]', $currentYear, $text);
@@ -3504,6 +3502,7 @@ class ContentTemplateService
         $reviews = $business->reviews ? $business->reviews->whereIn('status', ['published', 'active']) : collect();
         $averageRating = floatval($business->admin_rating > 0 ? $business->admin_rating : 4.0);
 
+        $scoresLoaded = false;
         foreach ($defaultCriteria as $crit) {
             $critKey = $crit->key;
             $critId = $crit->id;
@@ -3521,6 +3520,11 @@ class ContentTemplateService
             // 2. Determine criterion score
             $critScore = 0.0;
             if ($reviews->isNotEmpty()) {
+                // Batch the first time a non-manual criterion needs the review scores.
+                if (!$scoresLoaded) {
+                    (new \Illuminate\Database\Eloquent\Collection($reviews))->loadMissing('ratings.criteria');
+                    $scoresLoaded = true;
+                }
                 $scores = [];
                 foreach ($reviews as $rev) {
                     $rMatch = $rev->ratings->first(fn($r) => optional($r->criteria)->default_key === $critKey || strtolower((string) optional($r->criteria)->name) === strtolower($crit->name));
@@ -3617,6 +3621,17 @@ class ContentTemplateService
                 'end_text'      => $subtext,
                 'under_10_text' => $under10Text,
             ];
+        }
+
+        // Custom criteria can also have manual text without a default template.
+        foreach ($existingManualTexts as $key => $manual) {
+            if (!isset($result[$key]) && ($manual->intro_text || $manual->end_text)) {
+                $result[$key] = [
+                    'intro_text' => $manual->intro_text ?? '',
+                    'end_text' => $manual->end_text ?? '',
+                    'under_10_text' => '',
+                ];
+            }
         }
 
         return $result;

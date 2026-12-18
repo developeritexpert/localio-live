@@ -39,6 +39,7 @@
     {{-- <script src="https://cdn.ckeditor.com/ckeditor5/42.0.0/classic/ckeditor.js"></script> --}}
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
 
+@include('partials.pagination-styles')
 </head>
 
 <body class="nk-body bg-lighter npc-general has-sidebar ">

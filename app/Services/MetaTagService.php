@@ -49,10 +49,13 @@ class MetaTagService
     public static function getGlobalContext(int $langId = 1): array
     {
         $currentYear = date('Y');
-        $c1Obj = \App\Models\StaticContentKey::where('key', 'country1')->first();
-        $c2Obj = \App\Models\StaticContentKey::where('key', 'country2')->first();
-        $c1 = $c1Obj ? $c1Obj->getTranslation($langId) : '';
-        $c2 = $c2Obj ? $c2Obj->getTranslation($langId) : '';
+        [$c1, $c2] = pageLookup("global_countries.$langId", function () use ($langId) {
+            $keys = \App\Models\StaticContentKey::whereIn('key', ['country1', 'country2'])->get()->keyBy('key');
+            return [
+                $keys->get('country1')?->getTranslation($langId) ?? '',
+                $keys->get('country2')?->getTranslation($langId) ?? '',
+            ];
+        });
 
         return [
             'year'     => $currentYear,

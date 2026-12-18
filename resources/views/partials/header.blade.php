@@ -444,6 +444,13 @@ function msp_backToMain() {
 </script>
 
 <!-- mobile nav -->
+<style>
+    @media (max-width: 991.98px) {
+        #mobile-sidebar .mobile-subcat-parent-link {
+            color: rgba(255, 255, 255, 0.9) !important;
+        }
+    }
+</style>
 <div class="mobile-sidebar" id="mobile-sidebar">
 <div class="mobile-sidebar-track" id="mobile-sidebar-track">
 <div class="mobile-sidebar-view mobile-view-main" id="mobile-view-main">

@@ -72,10 +72,9 @@
                 <div class="top-rated-heading-block">
                        @php
                                 $currentLangId = $lang_id ?? getCurrentLanguageID();
-                                $c1Obj = \App\Models\StaticContentKey::where('key', 'country1')->first();
-                                $c2Obj = \App\Models\StaticContentKey::where('key', 'country2')->first();
-                                $c1 = $c1Obj ? $c1Obj->getTranslation($currentLangId) : '';
-                                $c2 = $c2Obj ? $c2Obj->getTranslation($currentLangId) : '';
+                                $globalContext = \App\Services\MetaTagService::getGlobalContext($currentLangId);
+                                $c1 = $globalContext['country1'];
+                                $c2 = $globalContext['country2'];
                                 $currentYear = date('Y');
 
                                 $applyDynamicVars = function($text) use ($c1, $c2, $currentYear) {
@@ -541,7 +540,7 @@
                                                 ->concat($allFeatureItems->reject(fn($f) => in_array($f['id'], $selectedStr, true))->take(60))
                                                 ->values();
                                             $renderedFeatureIds = $initialFeatures->pluck('id')->all();
-                                            $remainingFeaturesJson = $allFeatureItems->reject(fn($f) => in_array($f['id'], $renderedFeatureIds, true))->values()->all();
+                                            $remainingFeaturesJson = $allFeatureItems->reject(fn($f) => in_array($f['id'], $renderedFeatureIds, true))->map(fn($f) => [$f['id'], $f['name']])->values()->all();
                                         @endphp
                                         <div class="filter-section mt-3 mb-3" wire:ignore id="featuresFilterSection">
                                             <p class="fw-semibold text-dark mb-3" style="font-size: 16px;">
@@ -596,21 +595,19 @@
                                 @if(!empty($selectedFeatures) && count($selectedFeatures) > 0)
                                     <div class="active-feature-chips d-flex align-items-center flex-wrap gap-2 mb-3">
                                         <span class="text-muted small fw-semibold" style="font-size: 13px;">{{ static_text('selected_features_label') ?: 'Selected features:' }}</span>
-                                        @foreach($availableFeatures ?? [] as $fItem)
+                                        @foreach($selectedFeatureItems as $fItem)
                                             @php
                                                 $fId = data_get($fItem, 'id');
                                                 $fName = data_get($fItem, 'name', 'Feature');
                                             @endphp
-                                            @if(in_array((string)$fId, array_map('strval', $selectedFeatures ?? [])))
-                                                <button type="button"
-                                                        wire:key="active-feature-chip-{{ $fId }}"
-                                                        class="active-feat-chip"
-                                                        wire:click="toggleFeature({{ $fId }})"
-                                                        title="Click to remove {{ $fName }}">
-                                                    <span>{{ $fName }}</span>
-                                                    <i class="fas fa-times text-muted" style="font-size: 11px;"></i>
-                                                </button>
-                                            @endif
+                                            <button type="button"
+                                                    wire:key="active-feature-chip-{{ $fId }}"
+                                                    class="active-feat-chip"
+                                                    wire:click="toggleFeature({{ $fId }})"
+                                                    title="Click to remove {{ $fName }}">
+                                                <span>{{ $fName }}</span>
+                                                <i class="fas fa-times text-muted" style="font-size: 11px;"></i>
+                                            </button>
                                         @endforeach
                                         <a href="javascript:void(0)" wire:click="clearAllFeatures" class="clear-features-link">{{ static_text('clear_features_button') ?: 'Clear features' }}</a>
                                     </div>
@@ -709,16 +706,13 @@
                                     wire:key="product-{{ $item->id }}">
                                     <div class="auto-choice-card" style="position: relative; ">
                                         @php
-                                        $topAffId = $this->topAffiliatedBusinessId;
                                         $isRecommended = $item->is_affiliate && ($item->id == $topAffId || ($topAffId
                                         === null && $index === 0));
                                         @endphp
                                         <div class="card-compare-m">
                                             @php
-                                            $activeReviews = $item->reviews ? $item->reviews->where('status', 'active')
-                                            : collect();
-                                            $totalRevCount = $activeReviews->count();
-                                            $recCount = $activeReviews->where('recommend', 1)->count();
+                                            $totalRevCount = $item->local_reviews_count;
+                                            $recCount = $item->recommended_count;
                                             $recPercent = $totalRevCount > 0 ? round(($recCount / $totalRevCount) * 100)
                                             : 0;
                                             @endphp
@@ -761,7 +755,7 @@
                                                         style="border: none; padding: 0; margin-bottom: 0;">
                                                         <div class="inn_sl_hed" style="width: 100%;">
                                                             <a
-                                                                href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations()->first()->slug]) }}">
+                                                                href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations->first()->slug]) }}">
                                                                 <div class="top-product-logo">
                                                                     <x-business-logo :business="$item" />
                                                                 </div>
@@ -907,7 +901,7 @@
                                                             </svg>
                                                         </a>
                                                         @endif
-                                                        <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations()->first()->slug]) }}"
+                                                        <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations->first()->slug]) }}"
                                                             class="cta cta_outline justify-content-center"
                                                             style="display: flex !important; width: 100%; align-items: center; border: 1px solid #06498b; color: #06498b;">
                                                             {{ static_text('profile_and_reviews') ?: 'Profile & reviews' }}
@@ -994,69 +988,12 @@
                                 @endforeach
                                 @endif
                                 <!-- Pagination Links -->
-                                @php
-                                $currentPage = $products->currentPage();
-                                $lastPage = $products->lastPage() ?? 1;
-                                $maxVisible = 7;
-
-                                $startPage = max(1, $currentPage - floor($maxVisible / 2));
-                                $endPage = min($lastPage, $startPage + $maxVisible - 1);
-
-                                if ($endPage - $startPage + 1 < $maxVisible) { $startPage=max(1, $endPage - $maxVisible
-                                    + 1); } $showLeftDots=$startPage> 2;
-                                    $showRightDots = $endPage < $lastPage - 1; @endphp @if ($lastPage> 1)
-                                        <div class="btn-pages">
-                                            {{-- Previous Button (only if there's a previous page) --}}
-                                            @if ($currentPage > 1)
-                                            <a href="{{ $this->getCleanUrl($currentPage - 1) }}"
-                                                aria-label="Previous page"
-                                                wire:click.prevent="previousPage"
-                                                class="pagination-btn pagination-arrow">
-                                                <i class="fa-solid fa-chevron-left"></i>
-                                            </a>
-                                            @endif
-
-                                            {{-- First Page --}}
-                                            @if ($startPage > 1)
-                                            <a href="{{ $this->getCleanUrl(1) }}"
-                                                wire:click.prevent="gotoPage(1)"
-                                                class="pagination-btn {{ $currentPage == 1 ? 'active' : '' }}">1</a>
-
-                                            @if ($showLeftDots)
-                                            <span class="pagination-dots">...</span>
-                                            @endif
-                                            @endif
-
-                                            {{-- Page Numbers --}}
-                                            @for ($page = $startPage; $page <= $endPage; $page++)
-                                            <a href="{{ $this->getCleanUrl($page) }}"
-                                                wire:click.prevent="gotoPage({{ $page }})"
-                                                class="pagination-btn {{ $currentPage == $page ? 'active' : '' }}">
-                                                {{ $page }}</a>
-                                            @endfor
-
-                                            {{-- Last Page --}}
-                                            @if ($endPage < $lastPage)
-                                                @if ($showRightDots)
-                                                <span class="pagination-dots">...</span>
-                                                @endif
-
-                                                <a href="{{ $this->getCleanUrl($lastPage) }}"
-                                                    wire:click.prevent="gotoPage({{ $lastPage }})"
-                                                    class="pagination-btn {{ $currentPage == $lastPage ? 'active' : '' }}">{{ $lastPage }}</a>
-                                            @endif
-
-                                            {{-- Next Button (only if there's a next page) --}}
-                                            @if ($currentPage < $lastPage)
-                                            <a href="{{ $this->getCleanUrl($currentPage + 1) }}"
-                                                aria-label="Next page"
-                                                wire:click.prevent="nextPage"
-                                                class="pagination-btn pagination-arrow next">
-                                                <i class="fa-solid fa-chevron-right"></i>
-                                            </a>
-                                            @endif
-                                        </div>
-                                        @endif
+                                @include('partials.listing-pagination', [
+                                    'currentPage' => $products->currentPage(),
+                                    'lastPage' => $products->lastPage() ?? 1,
+                                    'livePagination' => true,
+                                    'pageUrl' => fn($number) => $this->getCleanUrl($number),
+                                ])
 
                             </div>
                             @else
@@ -1065,21 +1002,19 @@
                                 @if(!empty($selectedFeatures) && count($selectedFeatures) > 0)
                                     <div class="active-feature-chips d-flex align-items-center flex-wrap gap-2 mb-3">
                                         <span class="text-muted small fw-semibold" style="font-size: 13px;">{{ static_text('selected_features_label') ?: 'Selected features:' }}</span>
-                                        @foreach($availableFeatures ?? [] as $fItem)
+                                        @foreach($selectedFeatureItems as $fItem)
                                             @php
                                                 $fId = data_get($fItem, 'id');
                                                 $fName = data_get($fItem, 'name', 'Feature');
                                             @endphp
-                                            @if(in_array((string)$fId, array_map('strval', $selectedFeatures ?? [])))
-                                                <button type="button"
-                                                        wire:key="active-feature-chip-no-results-{{ $fId }}"
-                                                        class="active-feat-chip"
-                                                        wire:click="toggleFeature({{ $fId }})"
-                                                        title="Click to remove {{ $fName }}">
-                                                    <span>{{ $fName }}</span>
-                                                    <i class="fas fa-times text-muted" style="font-size: 11px;"></i>
-                                                </button>
-                                            @endif
+                                            <button type="button"
+                                                    wire:key="active-feature-chip-no-results-{{ $fId }}"
+                                                    class="active-feat-chip"
+                                                    wire:click="toggleFeature({{ $fId }})"
+                                                    title="Click to remove {{ $fName }}">
+                                                <span>{{ $fName }}</span>
+                                                <i class="fas fa-times text-muted" style="font-size: 11px;"></i>
+                                            </button>
                                         @endforeach
                                         <a href="javascript:void(0)" wire:click="clearAllFeatures" class="clear-features-link">{{ static_text('clear_features_button') ?: 'Clear features' }}</a>
                                     </div>
@@ -1149,12 +1084,12 @@
                         // Fetch criteria ratings
                         $criteriaRatings = [];
                         foreach($biz->category->ratingCriteria ?? [] as $criterion) {
-                            $avg = $biz->reviews()->join('review_ratings', 'reviews.id', '=', 'review_ratings.review_id')->where('review_ratings.criteria_id', $criterion->id)->avg('review_ratings.rating');
+                            $avg = ($criteriaAverages[$biz->id][$criterion->id] ?? null);
                             if ($avg !== null) {
                                 $criteriaRatings[$criterion->name] = round($avg, 1);
                             }
                         }
-                        $recommendPercent = $biz->reviews()->count() > 0 ? round(($biz->reviews()->where('recommend', 1)->count() / $biz->reviews()->count()) * 100) : 0;
+                        $recommendPercent = $biz->reviews_count ? round(100 * $biz->recommended_count / $biz->reviews_count) : 0;
                     @endphp
                     
                     <div class="image_revie_inr m-30 {{ !$loop->last ? 'border-bottom border-gray-200' : '' }}">
@@ -1208,8 +1143,7 @@
                                     
                                     <!-- Pros and Cons Section -->
                                     @php
-                                        $bizReviews = $biz->reviews ? $biz->reviews->whereIn('status', ['published', 'active']) : collect();
-                                        $bizRevCount = $bizReviews->count();
+                                        $bizRevCount = $biz->approved_reviews_count;
                                         $topPros = collect();
                                         $topCons = collect();
 
@@ -1326,9 +1260,7 @@
         @if(isset($topAffiliatedBusinesses) && count($topAffiliatedBusinesses) > 0)
             @php
                 $hasUnder10Reviews = collect($topAffiliatedBusinesses)->contains(function ($biz) {
-                    $revCount = ($biz->relationLoaded('reviews') && $biz->reviews->isNotEmpty())
-                        ? $biz->reviews->whereIn('status', ['published', 'active'])->count()
-                        : $biz->reviews()->whereIn('status', ['published', 'active'])->count();
+                    $revCount = $biz->approved_reviews_count;
                     return $revCount < 10;
                 });
 
@@ -1391,7 +1323,7 @@
                                             $bName = $biz->translations->first()->name ?? $biz->name ?? '';
                                             $bSlug = $biz->translations->first()->slug ?? $biz->slug ?? '';
                                             $affiliateUrl = $biz->getTrackedUrl() ?? $biz->affiliate_link ?? $biz->permanent_url ?? route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bSlug]);
-                                            $recommendPercent = $biz->reviews()->count() > 0 ? round(($biz->reviews()->where('recommend', 1)->count() / $biz->reviews()->count()) * 100) : 0;
+                                            $recommendPercent = $biz->reviews_count ? round(100 * $biz->recommended_count / $biz->reviews_count) : 0;
 
                                             $bizStartingPrice = $allStartingPrices->get($biz->id)['starting_price'] ?? null;
                                             if (!$bizStartingPrice && $biz->products) {
@@ -1433,7 +1365,7 @@
                                         @foreach($allCriteria as $criterion)
                                             @php
                                                 $avg = $biz->should_show_detailed_ratings
-                                                    ? $biz->reviews()->join('review_ratings', 'reviews.id', '=', 'review_ratings.review_id')->where('review_ratings.criteria_id', $criterion->id)->avg('review_ratings.rating')
+                                                    ? ($criteriaAverages[$biz->id][$criterion->id] ?? null)
                                                     : null;
                                             @endphp
                                             <td class="text-center" style="padding: 14px; color: #5b6b7a; font-weight:500">
@@ -1516,10 +1448,7 @@
                                                 $bSlug = $biz->translations->first()->slug ?? $biz->slug ?? '';
                                                 $affiliateUrl = $biz->getTrackedUrl() ?? $biz->affiliate_link ?? $biz->permanent_url ?? route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bSlug]);
                                                 
-                                                $bReviews = ($biz->relationLoaded('reviews') && $biz->reviews->isNotEmpty())
-                                                    ? $biz->reviews->whereIn('status', ['published', 'active'])
-                                                    : $biz->reviews()->whereIn('status', ['published', 'active'])->get();
-                                                $bReviewCount = $bReviews->count();
+                                                $bReviewCount = $biz->approved_reviews_count;
 
                                                 $resolvedTopProsCons = $biz->resolveDisplayProsCons($bReviewCount, false);
                                                 $topPro = $resolvedTopProsCons['pros']->first();
@@ -2405,7 +2334,7 @@ function switchCategoryPreview(bizId, imgSrc, thumbElement) {
             return remainingFeaturesQueue;
         }
         try {
-            remainingFeaturesQueue = JSON.parse(el.textContent || '[]') || [];
+            remainingFeaturesQueue = JSON.parse(el.textContent || '[]').map(([id, name]) => ({id, name}));
         } catch (e) {
             remainingFeaturesQueue = [];
         }

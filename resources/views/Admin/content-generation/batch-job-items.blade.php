@@ -120,9 +120,9 @@
                                     </td>
                                     <td class="text-soft small">{{ $item->updated_at->diffForHumans() }}</td>
                                     <td class="text-end">
-                                        <div class="d-inline-flex gap-1">
+                                        <div class="d-inline-flex" style="gap:10px;">
                                             @if($item->status === 'completed' && !empty($item->result))
-                                                <a href="{{ route('content-gen.view-result', $item->id) }}" class="btn btn-xs btn-outline-primary" title="View Result">
+                                                <a href="{{ route('content-gen.view-result', $item->id) }}" class="btn btn-xs btn-primary" title="View Result">
                                                     <em class="icon ni ni-eye me-1"></em> View
                                                 </a>
                                                 <form action="{{ route('content-gen.apply-result', $item->id) }}" method="POST" class="d-inline" onsubmit="return confirm('Apply this result to the live business record?');">
@@ -137,7 +137,7 @@
                                                 <input type="hidden" name="business_id" value="{{ $item->resource_id }}">
                                                 <input type="hidden" name="field" value="{{ $item->content_field }}">
                                                 <input type="hidden" name="provider" value="{{ $job->provider }}">
-                                                <button type="submit" class="btn btn-xs btn-outline-warning" title="Re-generate">
+                                                <button type="submit" class="btn btn-xs btn-warning" title="Re-generate">
                                                     <em class="icon ni ni-reload"></em>
                                                 </button>
                                             </form>
