@@ -1296,9 +1296,91 @@ class ContentGenerationController extends Controller
     }
 
     /**
+     * Join aggregated active, primary/parent-category-allowed Pros & Cons counts.
+     */
+    private function joinBusinessProConStats($query): void
+    {
+        $stats = DB::table('business_pro_cons as bpc')
+            ->join('businesses as b', 'b.id', '=', 'bpc.business_id')
+            ->join('categories as bc', 'bc.id', '=', 'b.category_id')
+            ->join('category_pro_cons as cpc', function ($join) {
+                $join->on('cpc.id', '=', 'bpc.category_pro_con_id')
+                    ->where('cpc.status', 1)
+                    ->where(function ($q) {
+                        $q->whereColumn('cpc.category_id', 'b.category_id')
+                            ->orWhereColumn('cpc.category_id', 'bc.parent_id');
+                    });
+            })
+            ->groupBy('bpc.business_id')
+            ->selectRaw("bpc.business_id, SUM(bpc.type = 'pro') AS pros_count, SUM(bpc.type = 'con') AS cons_count");
+
+        $query->leftJoinSub($stats, 'pc_stats', function ($join) {
+            $join->on('pc_stats.business_id', '=', 'businesses.id');
+        });
+    }
+
+    /**
+     * Whether the request includes any Pros / Cons filter or sort parameter.
+     */
+    private function hasProConFilterOrSort(Request $request): bool
+    {
+        return $request->filled('pro_con_filter')
+            || ($request->filled('pros_min') && is_numeric($request->pros_min))
+            || ($request->filled('pros_max') && is_numeric($request->pros_max))
+            || ($request->filled('cons_min') && is_numeric($request->cons_min))
+            || ($request->filled('cons_max') && is_numeric($request->cons_max))
+            || in_array($request->get('sort'), ['pros_count', 'cons_count'], true);
+    }
+
+    /**
+     * Single-pass queue summary for business content fields.
+     *
+     * @return array{completed: array<int, int>, busy: array<int, int>}
+     */
+    private function getBusinessQueueStateIds(): array
+    {
+        $fields = self::CONTENT_FIELDS;
+        $placeholders = implode(',', array_fill(0, count($fields), '?'));
+        $params = array_merge(['business'], $fields);
+
+        $rows = DB::select("
+            SELECT resource_id,
+                   SUM(CASE WHEN completed_cnt > 0 THEN 1 ELSE 0 END) AS completed_fields,
+                   MAX(CASE WHEN latest_status IN ('pending', 'processing') THEN 1 ELSE 0 END) AS has_active,
+                   MAX(CASE WHEN latest_status = 'failed' THEN 1 ELSE 0 END) AS has_failed
+            FROM (
+                SELECT resource_id,
+                       content_field,
+                       SUM(status = 'completed') AS completed_cnt,
+                       SUBSTRING_INDEX(GROUP_CONCAT(status ORDER BY COALESCE(updated_at, '1970-01-01') DESC, id DESC), ',', 1) AS latest_status
+                FROM ai_content_queue
+                WHERE resource_type = ?
+                  AND content_field IN ({$placeholders})
+                GROUP BY resource_id, content_field
+            ) per_field
+            GROUP BY resource_id
+        ", $params);
+
+        $fieldCount = count($fields);
+        $completed = [];
+        $busy = [];
+
+        foreach ($rows as $row) {
+            $bizId = (int) $row->resource_id;
+            if ((int) $row->completed_fields >= $fieldCount) {
+                $completed[] = $bizId;
+            } elseif ((int) $row->has_active === 1 && (int) $row->has_failed === 0) {
+                $busy[] = $bizId;
+            }
+        }
+
+        return ['completed' => $completed, 'busy' => $busy];
+    }
+
+    /**
      * Apply the businesses content-generation listing filters to a query.
      */
-    private function applyBusinessListFilters(Request $request, $query): void
+    private function applyBusinessListFilters(Request $request, $query, bool $proConJoined = false): void
     {
         if ($request->filled('category_id')) {
             $catId = (int) $request->category_id;
@@ -1306,17 +1388,69 @@ class ContentGenerationController extends Controller
             $allCategoryIds = array_merge([$catId], $subIds);
 
             $query->where(function ($q) use ($allCategoryIds) {
-                $q->whereIn('category_id', $allCategoryIds)
+                $q->whereIn('businesses.category_id', $allCategoryIds)
                   ->orWhereHas('subCategories', fn($sq) => $sq->whereIn('categories.id', $allCategoryIds));
             });
         }
         if ($request->filled('status')) {
-            $query->where('status', $request->status);
+            $query->where('businesses.status', $request->status);
         }
         if ($request->filled('search')) {
             $query->whereHas('translations', function ($q) use ($request) {
                 $q->where('lang_id', 1)->where('name', 'like', '%' . $request->search . '%');
             });
+        }
+
+        $needsProCon = $request->filled('pro_con_filter')
+            || ($request->filled('pros_min') && is_numeric($request->pros_min))
+            || ($request->filled('pros_max') && is_numeric($request->pros_max))
+            || ($request->filled('cons_min') && is_numeric($request->cons_min))
+            || ($request->filled('cons_max') && is_numeric($request->cons_max));
+
+        if ($needsProCon) {
+            if (!$proConJoined) {
+                $this->joinBusinessProConStats($query);
+            }
+
+            $prosExpr = 'COALESCE(pc_stats.pros_count, 0)';
+            $consExpr = 'COALESCE(pc_stats.cons_count, 0)';
+
+            switch ($request->get('pro_con_filter')) {
+                case 'cons_gt_pros':
+                    $query->whereRaw("{$consExpr} > {$prosExpr}");
+                    break;
+                case 'pros_gt_cons':
+                    $query->whereRaw("{$prosExpr} > {$consExpr}");
+                    break;
+                case 'equal':
+                    $query->whereRaw("{$prosExpr} = {$consExpr}");
+                    break;
+                case 'none':
+                    $query->whereRaw("{$prosExpr} = 0 AND {$consExpr} = 0");
+                    break;
+                case 'no_pros':
+                    $query->whereRaw("{$prosExpr} = 0");
+                    break;
+                case 'no_cons':
+                    $query->whereRaw("{$consExpr} = 0");
+                    break;
+                case 'both':
+                    $query->whereRaw("{$prosExpr} > 0 AND {$consExpr} > 0");
+                    break;
+            }
+
+            if ($request->filled('pros_min') && is_numeric($request->pros_min)) {
+                $query->whereRaw("{$prosExpr} >= ?", [max(0, (int) $request->pros_min)]);
+            }
+            if ($request->filled('pros_max') && is_numeric($request->pros_max)) {
+                $query->whereRaw("{$prosExpr} <= ?", [max(0, (int) $request->pros_max)]);
+            }
+            if ($request->filled('cons_min') && is_numeric($request->cons_min)) {
+                $query->whereRaw("{$consExpr} >= ?", [max(0, (int) $request->cons_min)]);
+            }
+            if ($request->filled('cons_max') && is_numeric($request->cons_max)) {
+                $query->whereRaw("{$consExpr} <= ?", [max(0, (int) $request->cons_max)]);
+            }
         }
     }
 
@@ -1325,82 +1459,160 @@ class ContentGenerationController extends Controller
      */
     private function submittableBusinesses(Request $request)
     {
-        $query = Business::query();
+        $query = Business::query()->select('businesses.id');
         $this->applyBusinessListFilters($request, $query);
 
-        // Only the newest status for each field matters. A failed field
-        // permits resubmission even if another field is still processing.
-        $busy = DB::table('ai_content_queue as item')->select('resource_id')
-            ->where('resource_type', 'business')->whereIn('content_field', self::CONTENT_FIELDS)
-            ->whereIn('status', ['pending', 'processing', 'failed'])
-            ->whereNotExists(function ($newer) {
-                $newer->selectRaw('1')->from('ai_content_queue as newer')
-                    ->whereColumn('newer.resource_type', 'item.resource_type')
-                    ->whereColumn('newer.resource_id', 'item.resource_id')
-                    ->whereColumn('newer.content_field', 'item.content_field')
-                    ->whereRaw("(COALESCE(newer.updated_at, '1970-01-01'), newer.id)
-                        > (COALESCE(item.updated_at, '1970-01-01'), item.id)");
-            })
-            ->groupBy('resource_id')
-            ->havingRaw("MAX(CASE WHEN status IN ('pending','processing') THEN 1 ELSE 0 END) = 1")
-            ->havingRaw("MAX(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) = 0");
+        $state = $this->getBusinessQueueStateIds();
+        $excludeIds = array_values(array_unique(array_merge($state['completed'], $state['busy'])));
 
-        return $query->whereNotIn('id', $this->completedBusinessSubquery())->whereNotIn('id', $busy);
+        if (!empty($excludeIds)) {
+            $query->whereNotIn('businesses.id', $excludeIds);
+        }
+
+        return $query;
     }
 
     public function businesses(Request $request)
     {
         $fields = self::CONTENT_FIELDS;
 
-        $completedSubquery = $this->completedBusinessSubquery();
+        // Single-pass queue state eliminates 5 repeated full scans of ai_content_queue.
+        $queueState = $this->getBusinessQueueStateIds();
+        $completedIds = $queueState['completed'];
+        $busyIds = $queueState['busy'];
+        $completedMap = array_flip($completedIds);
+        $busyMap = array_flip($busyIds);
 
         $baseQuery = Business::query();
-        $this->applyBusinessListFilters($request, $baseQuery);
+        $joinProCon = $this->hasProConFilterOrSort($request);
+        if ($joinProCon) {
+            $this->joinBusinessProConStats($baseQuery);
+        }
+        $this->applyBusinessListFilters($request, $baseQuery, $joinProCon);
 
-        $pendingCount   = (clone $baseQuery)->whereNotIn('id', $completedSubquery)->count();
-        $completedCount = (clone $baseQuery)->whereIn('id', $completedSubquery)->count();
-        $allCount       = $pendingCount + $completedCount;
-        $submittablePendingCount = $this->submittableBusinesses($request)->count();
+        // Compute Pending / Completed / All / Submittable counts from one lightweight ID scan.
+        $filteredIds = (clone $baseQuery)->pluck('businesses.id');
+        $allCount = $filteredIds->count();
+        $completedCount = 0;
+        $busyCount = 0;
+        foreach ($filteredIds as $id) {
+            $bizId = (int) $id;
+            if (isset($completedMap[$bizId])) {
+                $completedCount++;
+            } elseif (isset($busyMap[$bizId])) {
+                $busyCount++;
+            }
+        }
+        $pendingCount = $allCount - $completedCount;
+        $submittablePendingCount = $pendingCount - $busyCount;
 
         $activeTab = $request->get('tab', 'pending');
         if (!in_array($activeTab, ['pending', 'completed', 'all'])) {
             $activeTab = 'pending';
         }
 
-        $query = (clone $baseQuery)->with([
-            'category',
-            'translations' => function ($q) {
-                $q->where('lang_id', 1)->select('business_id', 'name', 'lang_id');
-            },
-        ]);
-
-        if ($activeTab === 'pending') {
-            $query->whereNotIn('id', $completedSubquery);
-        } elseif ($activeTab === 'completed') {
-            $query->whereIn('id', $completedSubquery);
+        $selectColumns = [
+            'businesses.id',
+            'businesses.category_id',
+            'businesses.status',
+            'businesses.icon_id',
+            'businesses.admin_rating',
+            'businesses.admin_business_url',
+            'businesses.permanent_url',
+        ];
+        if ($joinProCon) {
+            $selectColumns[] = DB::raw('COALESCE(pc_stats.pros_count, 0) AS pros_count');
+            $selectColumns[] = DB::raw('COALESCE(pc_stats.cons_count, 0) AS cons_count');
         }
 
-        $perPage = (int)$request->input('per_page', 30);
+        $query = (clone $baseQuery)
+            ->select($selectColumns)
+            ->with([
+                'category:id,parent_id',
+                'category.categoryTranslations' => function ($q) {
+                    $q->where('lang_id', 1)->select('id', 'category_id', 'lang_id', 'name');
+                },
+                'translations' => function ($q) {
+                    $q->where('lang_id', 1)->select('id', 'business_id', 'name', 'lang_id');
+                },
+            ]);
+
+        if ($activeTab === 'pending') {
+            if (!empty($completedIds)) {
+                $query->whereNotIn('businesses.id', $completedIds);
+            }
+        } elseif ($activeTab === 'completed') {
+            if (empty($completedIds)) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereIn('businesses.id', $completedIds);
+            }
+        }
+
+        $sort = $request->get('sort', 'id');
+        $direction = strtolower((string) $request->get('dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+        if ($sort === 'pros_count') {
+            $query->orderByRaw('COALESCE(pc_stats.pros_count, 0) ' . $direction)->orderByDesc('businesses.id');
+        } elseif ($sort === 'cons_count') {
+            $query->orderByRaw('COALESCE(pc_stats.cons_count, 0) ' . $direction)->orderByDesc('businesses.id');
+        } else {
+            $sort = 'id';
+            $query->orderBy('businesses.id', 'desc');
+        }
+
+        $perPage = (int) $request->input('per_page', 30);
         if (!in_array($perPage, [30, 50, 100, 200, 500])) {
             $perPage = 30;
         }
 
-        $businesses = $query->orderBy('id', 'desc')->paginate($perPage)->withQueryString();
+        $businesses = $query->paginate($perPage)->withQueryString();
+
+        // When not joining pc_stats for filtering/sorting, fetch Pros/Cons counts only for the visible page rows.
+        if (!$joinProCon && $businesses->isNotEmpty()) {
+            $pageIds = $businesses->pluck('id')->all();
+            $proConRows = DB::table('business_pro_cons as bpc')
+                ->join('businesses as b', 'b.id', '=', 'bpc.business_id')
+                ->join('categories as bc', 'bc.id', '=', 'b.category_id')
+                ->join('category_pro_cons as cpc', function ($join) {
+                    $join->on('cpc.id', '=', 'bpc.category_pro_con_id')
+                        ->where('cpc.status', 1)
+                        ->where(function ($q) {
+                            $q->whereColumn('cpc.category_id', 'b.category_id')
+                                ->orWhereColumn('cpc.category_id', 'bc.parent_id');
+                        });
+                })
+                ->whereIn('bpc.business_id', $pageIds)
+                ->groupBy('bpc.business_id', 'bpc.type')
+                ->selectRaw('bpc.business_id, bpc.type, COUNT(*) as total')
+                ->get();
+
+            $pcMap = [];
+            foreach ($proConRows as $row) {
+                $pcMap[(int) $row->business_id][$row->type] = (int) $row->total;
+            }
+            $businesses->getCollection()->each(function ($business) use ($pcMap) {
+                $business->pros_count = $pcMap[(int) $business->id]['pro'] ?? 0;
+                $business->cons_count = $pcMap[(int) $business->id]['con'] ?? 0;
+            });
+        }
 
         $businessIds = $businesses->pluck('id')->toArray();
-        $queueItems = AiContentQueue::select(['id', 'resource_id', 'content_field', 'status', 'updated_at', 'error_message'])
-            ->selectRaw('SUBSTR(result, 1, 120) AS result')
-            ->where('resource_type', 'business')->orderByDesc('id')
-            ->whereIn('resource_id', $businessIds)
-            ->get()
-            ->groupBy('resource_id');
-
         $fieldStatusMap = [];
-        foreach ($queueItems as $businessId => $items) {
-            foreach ($items as $item) {
-                if (!isset($fieldStatusMap[$businessId][$item->content_field]) ||
-                    $item->updated_at > $fieldStatusMap[$businessId][$item->content_field]->updated_at) {
-                    $fieldStatusMap[$businessId][$item->content_field] = $item;
+        if (!empty($businessIds)) {
+            $queueItems = AiContentQueue::select(['id', 'resource_id', 'content_field', 'status', 'updated_at', 'error_message'])
+                ->selectRaw('SUBSTR(result, 1, 120) AS result')
+                ->where('resource_type', 'business')
+                ->orderByDesc('id')
+                ->whereIn('resource_id', $businessIds)
+                ->get()
+                ->groupBy('resource_id');
+
+            foreach ($queueItems as $businessId => $items) {
+                foreach ($items as $item) {
+                    if (!isset($fieldStatusMap[$businessId][$item->content_field]) ||
+                        $item->updated_at > $fieldStatusMap[$businessId][$item->content_field]->updated_at) {
+                        $fieldStatusMap[$businessId][$item->content_field] = $item;
+                    }
                 }
             }
         }
@@ -1411,15 +1623,19 @@ class ContentGenerationController extends Controller
         }
 
         $lastPollAt = Cache::get('ai_batch_last_poll');
-        $categories = Category::whereNull('parent_id')
+
+        // Load only id, parent_id, and name (avoids massive text_sections/faqs blobs and 570+ Blade N+1 queries).
+        $categories = Category::select('id', 'parent_id')
+            ->whereNull('parent_id')
             ->with([
-                'translation' => fn($q) => $q->where('lang_id', 1),
-                'children.translation' => fn($q) => $q->where('lang_id', 1),
+                'categoryTranslations' => fn ($q) => $q->where('lang_id', 1)->select('id', 'category_id', 'lang_id', 'name'),
+                'children' => fn ($q) => $q->select('id', 'parent_id')->orderBy('id'),
+                'children.categoryTranslations' => fn ($q) => $q->where('lang_id', 1)->select('id', 'category_id', 'lang_id', 'name'),
             ])
             ->orderBy('id')
             ->get();
 
-        $batchSize = (int)(WebSetting::where('key', 'ai_batch_size')->value('value') ?: 1);
+        $batchSize = (int) (WebSetting::where('key', 'ai_batch_size')->value('value') ?: 1);
 
         $recentImports = DB::table('business_imports')->where('user_id', auth()->id())
             ->orderByDesc('id')->limit(5)->get();
@@ -1427,7 +1643,8 @@ class ContentGenerationController extends Controller
         return view('Admin.content-generation.businesses', compact(
             'recentImports',
             'businesses', 'fieldStatusMap', 'categories', 'fields', 'configuredPrompts', 'lastPollAt', 'batchSize',
-            'activeTab', 'pendingCount', 'completedCount', 'allCount', 'perPage', 'submittablePendingCount'
+            'activeTab', 'pendingCount', 'completedCount', 'allCount', 'perPage', 'submittablePendingCount',
+            'sort', 'direction'
         ));
     }
 
