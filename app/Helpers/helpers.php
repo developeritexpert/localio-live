@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Redis;
 use App\Models\StaticContentKey;
 use App\Services\AssetManager;
+use App\Services\PublicReferenceData;
 
 function getCurrentLocale($type = "lang_code")
 {
@@ -134,20 +135,31 @@ function getCurrentCountry()
     $langId = getCurrentLanguageID();
 
     return pageLookup("country.$langId", function () use ($langId) {
+        if (app()->bound(PublicReferenceData::class)) {
+            return app(PublicReferenceData::class)->countryId($langId);
+        }
         $countryId = CountryLanguage::where('language_id', $langId)->value('country_id');
         return $countryId ? Country::whereKey($countryId)->value('id') : null;
     });
 }
 
+function pageLanguage(?string $code): ?Language
+{
+    return app(PublicReferenceData::class)->language($code);
+}
+
 function pageLanguageId(string $code)
 {
+    if (app()->bound(PublicReferenceData::class)) {
+        return pageLookup("language.$code", fn() => pageLanguage($code)?->id);
+    }
     return pageLookup("language.$code", fn() => Language::where('lang_code', $code)->value('id'));
 }
 
 function getLanguageRole()
 {
     $locale = Cookie::get('lang_code', config('app.locale'));
-    $siteLanguage = Language::where('lang_code', $locale)->first();
+    $siteLanguage = pageLanguage($locale);
     if ($siteLanguage && $siteLanguage->primary !== 1) {
         return $siteLanguage->lang_code;
     } else {
@@ -218,7 +230,7 @@ function getCurrentSiteLanguage()
 {
     $locale = Cookie::get('lang_code', config('app.locale'));
     try {
-        return Language::where('lang_code', $locale)->first();
+        return pageLanguage($locale);
     } catch (\Throwable $e) {
         return null;
     }
@@ -314,7 +326,7 @@ function saveLog($fileName = null, $message = null, $name = null, $payload = [],
 function getLanguages($codes = false)
 {
     try {
-        return Language::where('status', 1)->get();
+        return app(PublicReferenceData::class)->languages();
     } catch (\Throwable $e) {
         return collect();
     }
@@ -778,9 +790,16 @@ if (!function_exists('get_rating_label')) {
 
             $langId = getCurrentLanguageID();
 
-            $separator = pageLookup("rating_separator.$langId", fn() =>
-                \App\Models\Language::with('country')->find($langId)?->country?->rating_separator ?? '.'
-            );
+            $separator = pageLookup("rating_separator.$langId", function () use ($langId) {
+                if (app()->bound(PublicReferenceData::class)) {
+                    $data = app(PublicReferenceData::class);
+                    $language = $data->languages()->find($langId);
+                    if ($language) {
+                        return $data->country($language->country_id)?->rating_separator ?? '.';
+                    }
+                }
+                return Language::with('country')->find($langId)?->country?->rating_separator ?? '.';
+            });
 
             return number_format(
                 (float) $rating,

@@ -91,7 +91,7 @@ class CategoryController extends Controller
      }
 
      private function renderCategoryDetailView($lang_code, $slug, $page = null, $feature_slug = null, $parent_slug = null){
-       $matchedLang = Language::where('lang_code', $lang_code)->first();
+       $matchedLang = pageLanguage($lang_code);
        $lang_id = $matchedLang ? $matchedLang->id : getCurrentLanguageID();
        $category = Category::whereHas('translations', function ($query) use ($slug, $lang_id) {
            $query->where('slug', $slug)->where('lang_id', $lang_id);
@@ -142,7 +142,7 @@ class CategoryController extends Controller
            return redirect()->to('/' . $lang_code . '/' . $category_slug . '/' . $feature_slug, 301);
        }
 
-       $matchedLang = Language::where('lang_code', $lang_code)->first();
+       $matchedLang = pageLanguage($lang_code);
        $lang_id = $matchedLang ? $matchedLang->id : getCurrentLanguageID();
        $category = Category::whereHas('translations', function ($query) use ($subcategory_slug, $lang_id) {
            $query->where('slug', $subcategory_slug)->where('lang_id', $lang_id);
@@ -319,7 +319,7 @@ class CategoryController extends Controller
 
     public function categoryFaqs($locale, $slug)
     {
-        $matchedLang = Language::where('lang_code', $locale)->first();
+        $matchedLang = pageLanguage($locale);
         $lang_id = $matchedLang ? $matchedLang->id : getCurrentLanguageID();
 
         $category = Category::with(['imageMedia', 'topRatedImageMedia', 'faqOverlayMedia'])->whereHas('categoryTranslations', function ($query) use ($slug, $lang_id) {
@@ -417,7 +417,7 @@ class CategoryController extends Controller
 
         $recentReviews = ReviewDisplayService::getHighlightedReviews($recentReviews, $locale, $lang_id, 2);
 
-        $languageObj = \App\Models\Language::where('lang_code', $locale)->first();
+        $languageObj = pageLanguage($locale);
         $faqSlug = !empty($languageObj->faq_slug) ? $languageObj->faq_slug : 'faqs';
         $discSlug = !empty($languageObj->discussions_slug) ? $languageObj->discussions_slug : 'discussions';
 

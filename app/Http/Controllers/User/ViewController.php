@@ -410,7 +410,7 @@ class ViewController extends Controller
     {
         $lang_id = getCurrentLanguageID();
 
-        $languageObj = Language::where('lang_code', $locale)->first();
+        $languageObj = pageLanguage($locale);
         $expectedSlug = !empty($languageObj->faq_slug) ? $languageObj->faq_slug : 'faqs';
 
         $business = $this->subpageBusiness($business_slug, $lang_id)
@@ -625,7 +625,7 @@ class ViewController extends Controller
 
     public function handleBusinessSubPage(Request $request, $locale, $business_slug, $second_segment)
     {
-        $languageObj = Language::where('lang_code', $locale)->first();
+        $languageObj = pageLanguage($locale);
         $lang_id = $languageObj ? $languageObj->id : getCurrentLanguageID();
         $expectedFaqSlug = !empty($languageObj->faq_slug) ? $languageObj->faq_slug : 'faqs';
         $expectedAlternativesSlug = !empty($languageObj->alternatives_slug) ? $languageObj->alternatives_slug : 'alternatives';
