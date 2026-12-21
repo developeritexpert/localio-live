@@ -747,7 +747,14 @@ Route::get('/sitemap-{any}.xml', function ($any) {
 })->where('any', '.*');
 
 // --------------- USER ROUTES ----------------------
-Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically','CaptureAdClickId']], function () {
+// Match before the optional locale homepage, which otherwise redirects this request.
+$refreshCsrf = static function () {
+    return response()->json(['token' => csrf_token()])
+        ->header('Cache-Control', 'private, no-store, no-cache, must-revalidate, max-age=0');
+};
+Route::get('/refresh-csrf', $refreshCsrf);
+
+Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically','CaptureAdClickId']], function () use ($refreshCsrf) {
 
     Route::get('/', [ViewController::class, 'home'])->name('home');
     Route::get('/write-review', [ViewController::class, 'writeReviewPage'])->name('write-review');
@@ -970,9 +977,8 @@ Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically'
     Route::get('/claim-business/verify-link/{token}', [BusinessClaimController::class, 'verifyLink'])->name('claim.verify_link');
     Route::post('/claim-business/resend-code', [BusinessClaimController::class, 'resendCode'])->name('claim.resend_code');
     Route::get('/claim-business/{slug?}', [BusinessClaimController::class, 'index'])->name('claim.index');
-    Route::get('/refresh-csrf', function () {
-        return response()->json(['token' => csrf_token()]);
-    });
+    Route::get('/refresh-csrf', $refreshCsrf);
+
 
     // Dynamic 2-Segment Wildcard Routes (Must be AFTER fixed 2-segment routes)
     Route::get('/{comparison_slug}/{comparison_businesses}', [ProductController::class, 'productComparisonSeo'])
@@ -1009,11 +1015,6 @@ Route::post('/business-discussion/vote', [ViewController::class, 'voteDiscussion
 Route::post('/business-discussion/pin', [ViewController::class, 'pinDiscussionOrComment'])->name('business.discussion.pin');
 Route::delete('/business-discussion/{id}', [ViewController::class, 'destroyDiscussion'])->name('business.discussion.destroy');
 Route::delete('/business-discussion/comment/{id}', [ViewController::class, 'destroyDiscussionComment'])->name('business.discussion.comment.destroy');
-
-
-Route::get('/refresh-csrf', function () {
-    return response()->json(['token' => csrf_token()]);
-});
 
 
 // Ad tracking handling
