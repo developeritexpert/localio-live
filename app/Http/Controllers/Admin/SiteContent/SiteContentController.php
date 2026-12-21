@@ -189,7 +189,7 @@ class SiteContentController extends Controller
             }
         }
     }
-    cache()->forget('static_texts_all');
+    invalidateStaticTexts();
 
     // Handle the permanent_url field
     if ($request->has('permanent_url') && !empty($request->get('permanent_url'))) {

@@ -26,7 +26,7 @@
     $catSlug = $catTrans->slug ?? $business->category->slug ?? null;
     $parentCatName = $parentCatTrans->name ?? '';
     $parentCatSlug = $parentCatTrans->slug ?? $business->category->parent->slug ?? null;
-    $bTranslation = $business->translations->firstWhere('language_id', $lang_id) ?? $business->translations->first();
+    $bTranslation = $business->translations->firstWhere('lang_id', $lang_id) ?? $business->translations->first();
     $bName = $bTranslation->name ?? 'Business';
     $reviewsWord = static_text('reviews_word') !== 'reviews_word' ? static_text('reviews_word') : 'reviews';
     $subHeadline = static_text('business_reviews_subheadline') !== 'business_reviews_subheadline' 
@@ -101,7 +101,7 @@
                         </li>
                     @endif
                     <li class="breadcrumb-item">
-                        <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $business->translations->first()->slug ?? '']) }}" style="color: #64748b; text-decoration: none;">{{ $bName }}</a>
+                        <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $productSlug]) }}" style="color: #64748b; text-decoration: none;">{{ $bName }}</a>
                     </li>
                     <li class="breadcrumb-item active" aria-current="page" style="color: #002347; font-weight: 500;">
                         Reviews
