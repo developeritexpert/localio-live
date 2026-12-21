@@ -65,8 +65,11 @@
 
         $faqList = [];
         $rawFaqs = $business->faqs()->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)])->where('status', 1)->get();
+        // Fetch missing schema translations together, preserving the existing first-row fallback.
+        $missing = $rawFaqs->filter(fn ($faq) => $faq->translations->isEmpty());
+        $missing->load('translations');
         foreach ($rawFaqs as $fItem) {
-            $fTrans = $fItem->translations->first() ?? $fItem->translations()->first();
+            $fTrans = $fItem->translations->first();
             if ($fTrans && !empty($fTrans->question) && !empty($fTrans->answer)) {
                 $faqList[] = [
                     'question' => $fTrans->question,

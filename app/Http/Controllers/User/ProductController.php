@@ -573,7 +573,9 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
                       });
                 })
                 ->frontendVisible($lang_id)
-                ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)])
+                ->select('id', 'icon_id')
+                ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)
+                    ->select('business_id', 'lang_id', 'name', 'slug')])
                 ->get()
                 ->map(function($b) use ($lang_id) {
                     $t = $b->translations->firstWhere('lang_id', $lang_id) ?? $b->translations->first();
@@ -719,7 +721,9 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
                       });
                 })
                 ->frontendVisible($lang_id)
-                ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)])
+                ->select('id', 'icon_id')
+                ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)
+                    ->select('business_id', 'lang_id', 'name', 'slug')])
                 ->get()
                 ->map(function($b) use ($lang_id) {
                     $t = $b->translations->firstWhere('lang_id', $lang_id) ?? $b->translations->first();
