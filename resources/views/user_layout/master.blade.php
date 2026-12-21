@@ -1260,7 +1260,7 @@ window.addEventListener('load', function() {
     <script src="https://unpkg.com/aos@2.3.1/dist/aos.js" defer></script>
 
     <script src="{{ asset('front/js/script.js') }}?v=5" defer></script>
-    <script src="{{ asset('front/js/tracking.js') }}?v=5" defer></script>
+    <script src="{{ asset('front/js/tracking.js') }}?v=6" defer></script>
 
     <script>
     document.addEventListener('DOMContentLoaded', function() {
@@ -1516,30 +1516,6 @@ window.addEventListener('load', function() {
             }
         });
     });
-    </script>
-    <script>
-    setInterval(() => {
-        fetch('/refresh-csrf')
-            .then(response => response.json())
-            .then(data => {
-                const token = data.token;
-
-                // ✅ Update meta tag
-                const csrfTag = document.querySelector('meta[name="csrf-token"]');
-                if (csrfTag) {
-                    csrfTag.setAttribute('content', token);
-                }
-
-                // ✅ Update Livewire's token (important!)
-                if (window.Livewire) {
-                    window.Livewire.findAllComponents().forEach(component => {
-                        component.csrftoken = token;
-                    });
-                }
-
-                console.log('✅ CSRF refreshed');
-            });
-    }, 10 * 60 * 1000); // every 10 minutes
     </script>
 
 

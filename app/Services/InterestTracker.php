@@ -13,7 +13,7 @@ use Psy\Readline\Hoa\Console;
 
 class InterestTracker
 {
-    private const DNS_BACKOFF = 'activity:redis:dns-failure';
+    private const REDIS_BACKOFF = 'activity:redis:unavailable';
     private $redis;
     
     private function redis()
@@ -33,20 +33,22 @@ class InterestTracker
             return;
         }
 
-        // Keep the backoff independent of Redis. Only handle DNS failures
+        // Keep the backoff independent of Redis. Only pause on connection failures
         // before activity writes, never replay a partially processed event.
         $local = Cache::store('file');
-        if ($local->has(self::DNS_BACKOFF)) {
+        if ($local->has(self::REDIS_BACKOFF)) {
             return false;
         }
         try {
             $duplicate = $this->isDuplicateActivity($userId, $sessionId, $activityData);
         } catch (\Throwable $error) {
-            if (!str_contains($error->getMessage(), 'getaddrinfo')) {
+            if (!$error instanceof \RedisException
+                && !$error instanceof \Predis\Connection\ConnectionException
+                && !str_contains($error->getMessage(), 'getaddrinfo')) {
                 throw $error;
             }
-            $local->put(self::DNS_BACKOFF, true, 30);
-            Log::warning('Activity tracking paused for 30 seconds: Redis DNS lookup failed.');
+            $local->put(self::REDIS_BACKOFF, true, 30);
+            Log::warning('Activity tracking paused for 30 seconds: Redis unavailable.');
             return false;
         }
         if ($duplicate) {
@@ -139,14 +141,8 @@ class InterestTracker
 
         $duplicateKey = "activity_duplicate:{$signature}";
         
-        // Check if this exact activity happened recently
-        if ($this->redis()->exists($duplicateKey)) {
-            return true; // This is a duplicate
-        }
-        
-        // Mark this activity to prevent duplicates for next 5 minutes
-        $this->redis()->setex($duplicateKey, 300, 1);
-        return false;
+        // Reserve the existing five-minute window in one atomic Redis command.
+        return !$this->redis()->set($duplicateKey, 1, 'EX', 300, 'NX');
     }
 
     private function updateInterestScores($userId, $activity)

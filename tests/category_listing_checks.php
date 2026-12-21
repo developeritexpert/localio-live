@@ -110,13 +110,13 @@ Illuminate\Support\Facades\Log::swap(new Psr\Log\NullLogger());
 $redis = new class {
     public int $calls = 0;
     public function connection() { return $this; }
-    public function exists($key) {
+    public function set($key, $value, $unit, $ttl, $mode) {
+        same([$value, $unit, $ttl, $mode], [1, 'EX', 300, 'NX']);
         if (++$this->calls === 1) {
             throw new RuntimeException('getaddrinfo failed');
         }
-        return $this->calls >= 3;
+        return $this->calls === 2;
     }
-    public function setex(...$args) {}
     public function lpush(...$args) {}
     public function expire(...$args) {}
 };

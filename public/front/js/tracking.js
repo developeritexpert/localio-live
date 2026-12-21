@@ -1,3 +1,7 @@
+(() => {
+if (window.localioTrackerScheduled) return;
+window.localioTrackerScheduled = true;
+
 class UserTracker {
     constructor() {
         this.userId = window.userId || null;
@@ -63,9 +67,15 @@ class UserTracker {
     }
 
     trackClicks() {
+        let lastClick = null;
         document.addEventListener('click', (e) => {
             const target = e.target.closest('[data-track]');
             if (target) {
+                // Collapse rapid repeats on the same control, not clicks on different controls.
+                const now = Date.now();
+                if (lastClick && lastClick.target === target && lastClick.data === target.dataset.track
+                    && now - lastClick.time < 500) return;
+                lastClick = { target, data: target.dataset.track, time: now };
                 const trackData = JSON.parse(target.dataset.track);
                 // console.log(trackData);
                 this.sendActivity({
@@ -179,11 +189,15 @@ class UserTracker {
 }
 
 // Initialize tracker after critical load window so /api/track-activity never blocks LCP
-window.addEventListener('load', () => {
+function scheduleTracker() {
     const startTracker = () => new UserTracker();
     if ('requestIdleCallback' in window) {
         requestIdleCallback(startTracker, { timeout: 2000 });
     } else {
         setTimeout(startTracker, 1500);
     }
-});
+}
+
+if (document.readyState === 'complete') scheduleTracker();
+else window.addEventListener('load', scheduleTracker, { once: true });
+})();
