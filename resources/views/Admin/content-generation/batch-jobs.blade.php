@@ -697,7 +697,7 @@ const LocalioBatchUploader = (function() {
         maxRetryAfterMs: 120000,
         jitterMs: 250,
         zipChunkSizeBytes: 1024 * 1024,
-        pollIntervalMs: 3000,
+        pollIntervalMs: 15000,
         retryableStatuses: [429, 502, 503, 504],
     };
 
@@ -1385,11 +1385,14 @@ document.addEventListener("DOMContentLoaded", function() {
                     btnSubmit.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Processing in Background...`;
                     updateProgressCounters(startJson.total_files || 0, 0, 0, startJson.total_files || 0, []);
 
-                    // Poll background worker status (3s interval, skip when tab hidden, backoff on transient errors)
+                    // Poll background worker status (15s interval, skip when tab hidden, backoff on transient errors)
                     const statusUrlBase = "{{ url('/admin-dashboard/content-generation/batch-jobs/zip-import') }}";
                     let pollFailures = 0;
+                    let pollBusy = false;
                     const pollTimer = setInterval(async () => {
                         if (typeof document !== 'undefined' && document.hidden) return;
+                        if (pollBusy) return;
+                        pollBusy = true;
                         try {
                             const stRes = await fetch(`${statusUrlBase}/${encodeURIComponent(importId)}/status?_=${Date.now()}`, {
                                 cache: "no-store",
@@ -1443,6 +1446,8 @@ document.addEventListener("DOMContentLoaded", function() {
                         } catch (pollErr) {
                             pollFailures++;
                             console.warn("ZIP status poll error:", pollErr);
+                        } finally {
+                            pollBusy = false;
                         }
                     }, LocalioBatchUploader.DEFAULT_CONFIG.pollIntervalMs);
                 } catch (zipErr) {
@@ -1471,14 +1476,17 @@ document.addEventListener("DOMContentLoaded", function() {
         });
     }
 
-    // Auto-poll active background ZIP import banner if running (3s interval, skips hidden tabs)
+    // Auto-poll active background ZIP import banner if running (15s interval, skips hidden tabs)
     const bgBanner = document.getElementById("bgZipImportBanner");
     if (bgBanner && bgBanner.dataset.running === "1" && bgBanner.dataset.importId) {
         const importId = bgBanner.dataset.importId;
         const statusUrlBase = "{{ url('/admin-dashboard/content-generation/batch-jobs/zip-import') }}";
         let bannerPollFailures = 0;
+        let bannerBusy = false;
         const bannerTimer = setInterval(async () => {
             if (typeof document !== 'undefined' && document.hidden) return;
+            if (bannerBusy) return;
+            bannerBusy = true;
             try {
                 const res = await fetch(`${statusUrlBase}/${encodeURIComponent(importId)}/status?_=${Date.now()}`, {
                     cache: "no-store",
@@ -1506,6 +1514,8 @@ document.addEventListener("DOMContentLoaded", function() {
                 }
             } catch (e) {
                 bannerPollFailures++;
+            } finally {
+                bannerBusy = false;
             }
         }, LocalioBatchUploader.DEFAULT_CONFIG.pollIntervalMs);
     }

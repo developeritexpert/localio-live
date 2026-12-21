@@ -34,6 +34,24 @@
             </div>
         </div>
 
+        @foreach($recentImports as $import)
+            <div class="alert {{ $import->status === 'failed' ? 'alert-danger' : ($import->skipped ? 'alert-warning' : 'alert-info') }} mb-2" role="status">
+                <strong>Import #{{ $import->id }} &middot; {{ $import->status === 'completed' && $import->skipped ? 'Completed with skips' : ucfirst($import->status) }}</strong>
+                {{ $import->processed }} of {{ $import->total }} processed &middot; {{ $import->created }} created &middot;
+                {{ $import->updated }} updated &middot; {{ $import->skipped }} skipped
+                @if($import->status === 'failed')
+                    <p>Earlier chunks were saved. Check the import ID in the server log before retrying.</p>
+                @endif
+                @if($import->skip_examples)
+                    <details><summary>Skipped entries (first 10)</summary>
+                        @foreach(json_decode($import->skip_examples, true) as $example)
+                            <div>{{ $example }}</div>
+                        @endforeach
+                    </details>
+                @endif
+            </div>
+        @endforeach
+
         @if(session('success'))
             <div class="alert alert-success alert-dismissible fade show mb-3" role="alert">
                 <em class="icon ni ni-check-circle me-1"></em> {!! session('success') !!}
