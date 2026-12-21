@@ -67,11 +67,15 @@ class ActivityController extends Controller
             $activity['metadata']['lang_id'] = $language->id ?? null;
             $activity['metadata']['country'] = $country;
                     
-            $this->tracker->trackActivity(
+            $tracked = $this->tracker->trackActivity(
                 $validated['user_id'] ?? null,
                 $validated['session_id'],
                 $activity
             );
+
+            if ($tracked === false) {
+                return response()->json(['status' => 'error', 'message' => 'Tracking temporarily unavailable.']);
+            }
 
             return response()->json(['status' => 'success']);
         } catch (\Throwable $th) {

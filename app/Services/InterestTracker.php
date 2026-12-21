@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Facades\Cache;
 use App\Models\UserActivity;
 use App\Models\UserInterest;
 use Carbon\Carbon;
@@ -12,11 +13,12 @@ use Psy\Readline\Hoa\Console;
 
 class InterestTracker
 {
+    private const DNS_BACKOFF = 'activity:redis:dns-failure';
     private $redis;
     
-    public function __construct()
+    private function redis()
     {
-        $this->redis = Redis::connection();
+        return $this->redis ??= Redis::connection();
     }
 
     /**
@@ -31,8 +33,23 @@ class InterestTracker
             return;
         }
 
-        // Prevent duplicate activities
-        if ($this->isDuplicateActivity($userId, $sessionId, $activityData)) {
+        // Keep the backoff independent of Redis. Only handle DNS failures
+        // before activity writes, never replay a partially processed event.
+        $local = Cache::store('file');
+        if ($local->has(self::DNS_BACKOFF)) {
+            return false;
+        }
+        try {
+            $duplicate = $this->isDuplicateActivity($userId, $sessionId, $activityData);
+        } catch (\Throwable $error) {
+            if (!str_contains($error->getMessage(), 'getaddrinfo')) {
+                throw $error;
+            }
+            $local->put(self::DNS_BACKOFF, true, 30);
+            Log::warning('Activity tracking paused for 30 seconds: Redis DNS lookup failed.');
+            return false;
+        }
+        if ($duplicate) {
             Log::info('Skipping duplicate activity', [
                 'user_id' => $userId,
                 'session_id' => $sessionId,
@@ -57,8 +74,8 @@ class InterestTracker
     
         try {
             // Store in Redis for temporary tracking
-            $this->redis->lpush($key, json_encode($activity));
-            $this->redis->expire($key, 86400);
+            $this->redis()->lpush($key, json_encode($activity));
+            $this->redis()->expire($key, 86400);
     
             // Store in database
             UserActivity::create($activity);
@@ -123,12 +140,12 @@ class InterestTracker
         $duplicateKey = "activity_duplicate:{$signature}";
         
         // Check if this exact activity happened recently
-        if ($this->redis->exists($duplicateKey)) {
+        if ($this->redis()->exists($duplicateKey)) {
             return true; // This is a duplicate
         }
         
         // Mark this activity to prevent duplicates for next 5 minutes
-        $this->redis->setex($duplicateKey, 300, 1);
+        $this->redis()->setex($duplicateKey, 300, 1);
         return false;
     }
 
@@ -147,12 +164,12 @@ class InterestTracker
                 $key = "user_interest:{$userId}:{$type}:{$itemId}";
                 
                 // Get current score
-                $currentScore = $this->redis->get($key) ?: 0;
+                $currentScore = $this->redis()->get($key) ?: 0;
                 $newScore = floatval($currentScore) + floatval($score);
                 
                 // Set new score
-                $this->redis->set($key, $newScore);
-                $this->redis->expire($key, 2592000); // 30 days
+                $this->redis()->set($key, $newScore);
+                $this->redis()->expire($key, 2592000); // 30 days
                 
                 Log::info('Updated interest score', [
                     'user_id' => $userId,
@@ -215,11 +232,11 @@ class InterestTracker
         if (!$userId) return [];
 
         $pattern = $type ? "user_interest:{$userId}:{$type}:*" : "user_interest:{$userId}:*:*";
-        $keys = $this->redis->keys($pattern);
+        $keys = $this->redis()->keys($pattern);
 
         $interests = [];
         foreach ($keys as $key) {
-            $score = $this->redis->get($key);
+            $score = $this->redis()->get($key);
             if ($score > 0.5) { // Only meaningful scores
                 $parts = explode(':', $key);
                 if (count($parts) >= 4) {
@@ -251,9 +268,9 @@ class InterestTracker
         ];
 
         foreach ($patterns as $pattern) {
-            $keys = $this->redis->keys($pattern);
+            $keys = $this->redis()->keys($pattern);
             if (!empty($keys)) {
-                $this->redis->del($keys);
+                $this->redis()->del($keys);
             }
         }
         return ['Cleared Redis data for user', ['user_id' => $userId]];
@@ -265,8 +282,8 @@ class InterestTracker
         $key = "user_interest:{$userId}:{$interestType}:{$dealId}";
         // dd($key);
         // Delete Redis key
-        if ($this->redis->exists($key)) {
-            $this->redis->del($key);
+        if ($this->redis()->exists($key)) {
+            $this->redis()->del($key);
         }
     
         $deleted = UserInterest::where('user_id', $userId)

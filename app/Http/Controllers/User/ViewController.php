@@ -233,6 +233,7 @@ class ViewController extends Controller
                 'category.translations' => fn($q) => $q->where('lang_id', $lang_id),
                 'category.parent.translations' => fn($q) => $q->where('lang_id', $lang_id),
             ])->firstOrFail();
+        $productSlug = $business->translations->first()?->slug ?: $slug;
 
         // Calculate average rating based on active reviews
         $allReviews = Review::where('business_id', $business->id)->get();
@@ -371,7 +372,7 @@ class ViewController extends Controller
             return view('User.review.partials.reviews_list', compact('reviews', 'business'))->render();
         }
 
-        return view('User.review.user_review2', compact('totalReviews', 'ratingsCount', 'reviews', 'business', 'averageRating', 'ratingCount', 'criteria', 'recommendPercent', 'aggregatedPros', 'aggregatedCons'));
+        return view('User.review.user_review2', compact('productSlug', 'totalReviews', 'ratingsCount', 'reviews', 'business', 'averageRating', 'ratingCount', 'criteria', 'recommendPercent', 'aggregatedPros', 'aggregatedCons'));
     }
 
     //Review Transalation function
@@ -432,6 +433,7 @@ class ViewController extends Controller
                 },
                 'usps',
             ])->firstOrFail();
+        $productSlug = $business->translations->first()?->slug ?: $business_slug;
 
         $activeReviews = $business->reviews->whereIn('status', ['published', 'active']);
         $totalReviews = $activeReviews->count();
@@ -579,7 +581,11 @@ class ViewController extends Controller
         $catForExplore = $business->category ? ($business->category->parent ?? $business->category) : null;
         $exploreSubcategories = ['title' => '', 'items' => collect(), 'category' => $catForExplore];
         if ($catForExplore) {
-            $catForTrans = $catForExplore->translations->firstWhere('lang_id', $lang_id) ?? $catForExplore->translations->first();
+            // translations() is a hasOne. Restrict fallback to this category.
+            $catForTrans = $catForExplore->categoryTranslations()
+                ->whereIn('lang_id', [$lang_id, 1])
+                ->orderByRaw('CASE WHEN lang_id = ? THEN 0 ELSE 1 END', [$lang_id])
+                ->first();
             $catForName = $catForTrans->name ?? $catForExplore->name ?? '';
             $subcats = \App\Models\Category::where('parent_id', $catForExplore->id)
                 ->where('status', 1)
@@ -597,13 +603,15 @@ class ViewController extends Controller
                 }])
                 ->get();
             $exploreSubcategories = [
-                'title' => 'Explore ' . (!empty($catForName) ? $catForName : ($business->category->translations->firstWhere('lang_id', $lang_id)->name ?? '')) . ' categories',
+                'title' => 'Explore ' . (!empty($catForName) ? $catForName : ($business->category->translations->name ?? '')) . ' categories',
                 'items' => $subcats,
                 'category' => $catForExplore,
+                'translation' => $catForTrans,
             ];
         }
 
         return view('User.product.business_faqs', compact(
+            'productSlug',
             'business',
             'averageRating',
             'totalReviews',

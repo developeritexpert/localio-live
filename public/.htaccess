@@ -5,9 +5,27 @@
 
     RewriteEngine On
 
+    # Reject SEO audits and training crawls before Laravel. Keep robots.txt readable.
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{HTTP_USER_AGENT} (^|[^a-z0-9_-])(SemrushBot|GPTBot)([^a-z0-9_-]|$) [NC]
+    RewriteRule !^robots\.txt$ - [F,L]
+
+    # Only redirect explicit public-prefixed locale pages, never internal rewrites.
+    RewriteCond %{THE_REQUEST} "\s/public/"
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^([a-z]{2}-[a-z]{2}(?:/[a-zA-Z0-9_-]+)*)/?$ /$1 [R=302,L]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # REQUEST_URI may already contain the internal /public prefix.
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{THE_REQUEST} "\s/([a-z]{2}-[a-z]{2}(?:/[a-zA-Z0-9_-]+)*)/[?\s]"
+    RewriteRule ^ /%1 [L,R=301]
 
     # Redirect Trailing Slashes If Not A Folder...
     RewriteCond %{REQUEST_FILENAME} !-d
