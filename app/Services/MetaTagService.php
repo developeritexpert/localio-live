@@ -525,17 +525,26 @@ class MetaTagService
                 : $business->translations;
         }
 
-        if (!$targetTrans) {
+        // FAQ and review controllers already selected the published translations.
+        // Re-querying a missing locale here can expose a draft's manual metadata.
+        $usePublished = in_array($entityType, ['business_faqs', 'business_reviews'], true)
+            && $business->relationLoaded('translations')
+            && $business->translations instanceof \Illuminate\Database\Eloquent\Collection;
+        if (!$targetTrans && !$usePublished) {
             $targetTrans = BusinessTranslation::where('business_id', $business->id)
                 ->where('lang_id', $langId)
                 ->first();
         }
 
         $fallbackTrans = null;
-        if ((!$targetTrans || empty($targetTrans->name)) && $langId !== 1) {
-            $fallbackTrans = BusinessTranslation::where('business_id', $business->id)
-                ->where('lang_id', 1)
-                ->first();
+        if (!$targetTrans || empty($targetTrans->name)) {
+            if ($usePublished) {
+                $fallbackTrans = $business->translations->firstWhere('lang_id', pageLanguageId(config('app.fallback_locale')));
+            } elseif ($langId !== 1) {
+                $fallbackTrans = BusinessTranslation::where('business_id', $business->id)
+                    ->where('lang_id', 1)
+                    ->first();
+            }
         }
 
         $bizName = !empty($targetTrans?->name) 
