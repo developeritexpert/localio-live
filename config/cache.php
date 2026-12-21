@@ -17,9 +17,6 @@ return [
 
     'default' => env('CACHE_DRIVER', 'file'),
 
-    // Observation only. Never authorizes storing an HTML response.
-    'public_page_candidates' => env('PUBLIC_PAGE_CANDIDATES', false),
-
     // Opt in after validating the PHP web SAPI and the local Memcached socket.
     'content_memcached' => env('CONTENT_MEMCACHED', false),
 
