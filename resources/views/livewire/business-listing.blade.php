@@ -37,12 +37,31 @@
     </div>
 
 
-    <div class="d-flex justify-content-between gap-2 mb-3">
-        <select wire:model.live="perPage" class="form-select w-auto" aria-label="Businesses per page">
-            @foreach ([10, 25, 50, 100] as $size)
-                <option value="{{ $size }}">{{ $size }} per page</option>
-            @endforeach
-        </select>
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <select wire:model.live="perPage" class="form-select w-auto" aria-label="Businesses per page">
+                @foreach ([10, 25, 50, 100] as $size)
+                    <option value="{{ $size }}">{{ $size }} per page</option>
+                @endforeach
+            </select>
+            <select wire:model.live="selectedCategory" class="form-select w-auto" aria-label="Filter by category" style="max-width: 240px;">
+                <option value="">All Categories</option>
+                @foreach ($filterCategories as $cat)
+                    <option value="{{ $cat['id'] }}">{{ $cat['name'] }}</option>
+                @endforeach
+            </select>
+            <select wire:model.live="selectedSubCategory" class="form-select w-auto" aria-label="Filter by subcategory" style="max-width: 260px;">
+                <option value="">All Subcategories</option>
+                @foreach ($filterSubCategories as $subcat)
+                    <option value="{{ $subcat['id'] }}">{{ $subcat['name'] }}</option>
+                @endforeach
+            </select>
+            @if ($hasActiveFilters)
+                <button type="button" class="btn btn-outline-secondary btn-sm" wire:click="resetFilters">
+                    Clear
+                </button>
+            @endif
+        </div>
         <input type="search" class="form-control w-auto" wire:model.live.debounce.350ms="search"
             aria-label="Search businesses" placeholder="Search businesses">
     </div>
@@ -53,7 +72,25 @@
                 <table class="nowrap nk-tb-list nk-tb-ulist">
                     <thead>
                         <tr class="nk-tb-item nk-tb-head">
-                            @foreach (['name' => 'Name', 'status' => 'Status', 'category' => 'Primary Category', 'secondary' => 'Secondary Categories', 'is_affiliate' => 'Affiliate', 'updated_at' => 'Last Updated'] as $column => $label)
+                            @foreach (['name' => 'Name', 'status' => 'Status', 'category' => 'Primary Category', 'secondary' => 'Secondary Categories'] as $column => $label)
+                                <th class="nk-tb-col" aria-sort="{{ $sort === $column ? ($direction === 'asc' ? 'ascending' : 'descending') : 'none' }}">
+                                    <button type="button" class="btn p-0 sub-text" wire:click="sortBy('{{ $column }}')">
+                                        {{ $label }} {{ $sort === $column ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
+                                    </button>
+                                </th>
+                            @endforeach
+                            <th class="nk-tb-col text-nowrap" aria-sort="{{ in_array($sort, ['pros_count', 'cons_count'], true) ? ($direction === 'asc' ? 'ascending' : 'descending') : 'none' }}">
+                                <div class="d-inline-flex align-items-center gap-1">
+                                    <button type="button" class="btn p-0 sub-text" wire:click="sortBy('pros_count')" title="Sort by Pros count">
+                                        Pros {{ $sort === 'pros_count' ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
+                                    </button>
+                                    <span class="sub-text">/</span>
+                                    <button type="button" class="btn p-0 sub-text" wire:click="sortBy('cons_count')" title="Sort by Cons count">
+                                        Cons {{ $sort === 'cons_count' ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
+                                    </button>
+                                </div>
+                            </th>
+                            @foreach (['is_affiliate' => 'Affiliate', 'updated_at' => 'Last Updated'] as $column => $label)
                                 <th class="nk-tb-col" aria-sort="{{ $sort === $column ? ($direction === 'asc' ? 'ascending' : 'descending') : 'none' }}">
                                     <button type="button" class="btn p-0 sub-text" wire:click="sortBy('{{ $column }}')">
                                         {{ $label }} {{ $sort === $column ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
@@ -72,6 +109,12 @@
                                     @php
                                         $businessName = $business->translations->first()?->name ?? 'N/A';
                                         $internalBusinessUrl = $business->adminWebsiteUrl();
+                                        $primaryCatTrans = $business->category?->categoryTranslations
+                                            ? ($business->category->categoryTranslations->firstWhere('lang_id', $langId)
+                                                ?? $business->category->categoryTranslations->firstWhere('lang_id', 1)
+                                                ?? $business->category->categoryTranslations->first())
+                                            : null;
+                                        $primaryCatName = $primaryCatTrans?->name ?? 'N/A';
                                     @endphp
                                     <div class="user-card">
                                         <div class="user-info">
@@ -101,8 +144,7 @@
                                 <td class="nk-tb-col">
                                     <div class="user-card">
                                         <div class="user-info">
-                                            <span
-                                                class="tb-lead">{{ $business->category?->translations?->name ?? $business->category?->name ?? 'N/A' }}</span>
+                                            <span class="tb-lead">{{ $primaryCatName }}</span>
                                         </div>
                                     </div>
                                 </td>
@@ -112,7 +154,12 @@
                                             @php
                                                 $secondaryCats = $business->subCategories
                                                     ->filter(fn($sc) => !empty($sc->parent_id))
-                                                    ->map(fn($sc) => $sc->translations?->name ?? $sc->name)
+                                                    ->map(function ($sc) use ($langId) {
+                                                        $scTrans = $sc->categoryTranslations->firstWhere('lang_id', $langId)
+                                                            ?? $sc->categoryTranslations->firstWhere('lang_id', 1)
+                                                            ?? $sc->categoryTranslations->first();
+                                                        return $scTrans?->name;
+                                                    })
                                                     ->filter()
                                                     ->values();
                                             @endphp
@@ -120,6 +167,16 @@
                                                 {{ $secondaryCats->isNotEmpty() ? $secondaryCats->join(', ') : 'N/A' }}
                                             </span>
                                         </div>
+                                    </div>
+                                </td>
+                                <td class="nk-tb-col text-nowrap">
+                                    @php
+                                        $prosCount = (int) ($business->pros_count ?? 0);
+                                        $consCount = (int) ($business->cons_count ?? 0);
+                                    @endphp
+                                    <div class="d-flex align-items-center gap-1" title="{{ $prosCount }} Pros, {{ $consCount }} Cons">
+                                        <span class="badge badge-dim bg-outline-success">{{ $prosCount }} P</span>
+                                        <span class="badge badge-dim bg-outline-danger">{{ $consCount }} C</span>
                                     </div>
                                 </td>
                                 <td class="nk-tb-col">
