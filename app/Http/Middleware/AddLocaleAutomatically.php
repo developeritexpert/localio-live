@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\URL;
 use App\Services\PublicReferenceData;
+use App\Services\PublicPageCachePolicy;
 
 class AddLocaleAutomatically
 {
@@ -42,6 +43,11 @@ class AddLocaleAutomatically
         // -------------------------------------------------------------
         if (!empty($firstSegment) && in_array($firstSegment, $validLocales)) {
             $langObj = $validLanguages->first(fn($l) => strtolower(trim($l->lang_code)) === $firstSegment);
+            // Evaluate before locale writes. Keep normal session handling even for candidates.
+            if ($langObj && config('cache.public_page_candidates') === true) {
+                app(PublicPageCachePolicy::class)->inspect($request, $langObj);
+            }
+
             App::setLocale($firstSegment);
             URL::defaults(['locale' => $firstSegment]);
             session(['lang_code' => $firstSegment]);
