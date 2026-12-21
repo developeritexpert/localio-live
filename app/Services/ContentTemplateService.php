@@ -920,43 +920,30 @@ class ContentTemplateService
 
         // Fallback for business entity: if no assignment under 'business', check category assignment for business's primary category / subcategories
         if (!$assignment && $entityType === 'business') {
-            $biz = Business::find($entityId);
-            if ($biz) {
-                $candidateCatIds = [];
-                // 1. Subcategories belonging to the primary category
-                if ($biz->category_id && $biz->subCategories && $biz->subCategories->isNotEmpty()) {
-                    foreach ($biz->subCategories as $sc) {
-                        if ((int)$sc->parent_id === (int)$biz->category_id) {
-                            $candidateCatIds[] = $sc->id;
-                        }
-                    }
+            // Resolve category precedence once per public request, across all section fields.
+            $candidates = pageLookup("business-templates.$entityId.$langId", static function () use ($entityId, $langId) {
+                $biz = Business::with('subCategories:id,parent_id')->find($entityId, ['id', 'category_id']);
+                if (!$biz) {
+                    return collect();
                 }
-                // 2. The primary category itself
-                if ($biz->category_id) {
-                    $candidateCatIds[] = $biz->category_id;
-                }
-                // 3. Any other attached subcategories
-                if ($biz->subCategories && $biz->subCategories->isNotEmpty()) {
-                    foreach ($biz->subCategories as $sc) {
-                        if (!in_array($sc->id, $candidateCatIds)) {
-                            $candidateCatIds[] = $sc->id;
-                        }
-                    }
-                }
+                $ids = $biz->subCategories->where('parent_id', $biz->category_id)->pluck('id')
+                    ->push($biz->category_id)->merge($biz->subCategories->pluck('id'))->filter()->unique();
 
-                foreach ($candidateCatIds as $cId) {
-                    $candidateAsgn = ContentTemplateAssignment::where('entity_type', 'category')
-                        ->where('entity_id', $cId)
-                        ->where('lang_id', $langId)
-                        ->where('field_key', $fieldKey)
-                        ->with('template')
-                        ->first();
-                    if ($candidateAsgn && $candidateAsgn->template && $candidateAsgn->template->is_active) {
-                        if (!$sectionGroup || $candidateAsgn->template->section_group === $sectionGroup) {
-                            $assignment = $candidateAsgn;
-                            break;
-                        }
-                    }
+                $byCategory = ContentTemplateAssignment::where('entity_type', 'category')
+                    ->whereIn('entity_id', $ids)
+                    ->where('lang_id', $langId)
+                    ->with('template')
+                    ->get()->groupBy('entity_id');
+
+                return $ids->map(fn ($id) => $byCategory->get($id))->filter();
+            });
+
+            foreach ($candidates as $fields) {
+                $candidate = $fields->firstWhere('field_key', $fieldKey);
+                if ($candidate?->template?->is_active
+                    && (!$sectionGroup || $candidate->template->section_group === $sectionGroup)) {
+                    $assignment = $candidate;
+                    break;
                 }
             }
         }
@@ -2766,9 +2753,11 @@ class ContentTemplateService
             }
         }
 
-        return $category->categoryTranslations()->where('lang_id', $langId)->first()
-            ?? $category->categoryTranslations()->where('lang_id', 1)->first()
-            ?? $category->categoryTranslations()->first();
+        return pageLookup("template-category.{$category->id}.$langId", fn () =>
+            $category->categoryTranslations()->where('lang_id', $langId)->first()
+            ?? ($langId !== 1 ? $category->categoryTranslations()->where('lang_id', 1)->first() : null)
+            ?? $category->categoryTranslations()->first()
+        );
     }
 
         /**

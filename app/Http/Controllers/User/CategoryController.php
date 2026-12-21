@@ -134,7 +134,7 @@ class CategoryController extends Controller
        $metaTitle = $resolvedMeta['title'];
        $metaDescription = $resolvedMeta['description'];
 
-       return view('User.category.category_detail', compact('slug', 'parent_slug', 'page', 'feature_slug', 'metaTitle', 'metaDescription'));
+       return view('User.category.category_detail', compact('slug', 'parent_slug', 'page', 'feature_slug', 'metaTitle', 'metaDescription', 'category'));
      }
 
      public function subCategoryFeatureDetail($lang_code, $category_slug, $subcategory_slug, $feature_slug, $page = 1){
@@ -192,6 +192,7 @@ class CategoryController extends Controller
        }
 
        return view('User.category.category_detail', [
+           'category' => $category,
            'slug' => $subcategory_slug,
            'parent_slug' => $category_slug,
            'feature_slug' => $feature_slug,

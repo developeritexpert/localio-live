@@ -1066,11 +1066,13 @@ class CategoryPage extends Component
 
         // A child override wins even when its description is empty.
         $categoryId = $this->category->id;
-        return \App\Models\CategoryFeatureContent::where('feature_id', $featureId)
-            ->where('lang_id', $this->lang_id)
-            ->whereIn('category_id', array_filter([$categoryId, $this->category->parent_id]))
-            ->orderByRaw('CASE WHEN category_id = ? THEN 0 ELSE 1 END', [$categoryId])
-            ->first();
+        return pageLookup("feature-content.$categoryId.$featureId.{$this->lang_id}", fn () =>
+            \App\Models\CategoryFeatureContent::where('feature_id', $featureId)
+                ->where('lang_id', $this->lang_id)
+                ->whereIn('category_id', array_filter([$categoryId, $this->category->parent_id]))
+                ->orderByRaw('CASE WHEN category_id = ? THEN 0 ELSE 1 END', [$categoryId])
+                ->first()
+        );
     }
 
     public function getFeatureDescriptionProperty()
@@ -1141,9 +1143,11 @@ class CategoryPage extends Component
                   });
             })
             ->frontendVisible($lang_id)
+            // A correlated count keeps MySQL on the business/language index instead
+            // of scanning all translation rows before ranking the four candidates.
             ->whereHas('translations', function ($q) use ($lang_id) {
                 $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
-            })
+            }, '>', 0)
             ->select('id', 'icon_id', 'admin_rating')
             ->withCount(['reviews as active_reviews_count' => function ($q) {
                 $q->whereIn('status', ['published', 'active']);
