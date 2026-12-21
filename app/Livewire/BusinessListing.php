@@ -7,6 +7,7 @@ use Livewire\WithPagination;
 use Livewire\WithFileUploads;
 use App\Models\Business;
 use App\Models\BusinessLanguage;
+use App\Models\Category;
 use App\Models\Language;
 use App\Models\BusinessTranslation;
 use App\Models\Feature;
@@ -112,6 +113,8 @@ class BusinessListing extends Component
     // Data lists
     protected $paginationTheme = 'bootstrap';
     public string $search = '';
+    public string $selectedCategory = '';
+    public string $selectedSubCategory = '';
     public int $perPage = 10;
     public string $sort = 'updated_at';
     public string $direction = 'desc';
@@ -156,8 +159,27 @@ class BusinessListing extends Component
         $this->resetPage();
     }
 
+    public function updatedSelectedCategory()
+    {
+        $this->selectedSubCategory = '';
+        $this->resetPage();
+    }
+
+    public function updatedSelectedSubCategory()
+    {
+        $this->resetPage();
+    }
+
     public function updatedPerPage()
     {
+        $this->resetPage();
+    }
+
+    public function resetFilters()
+    {
+        $this->search = '';
+        $this->selectedCategory = '';
+        $this->selectedSubCategory = '';
         $this->resetPage();
     }
 
@@ -168,11 +190,101 @@ class BusinessListing extends Component
         $this->resetPage();
     }
 
+    private function resolveCategoryName(?Category $category, int $langId): string
+    {
+        if (!$category) {
+            return '';
+        }
+
+        if ($category->relationLoaded('categoryTranslations')) {
+            $trans = $category->categoryTranslations->firstWhere('lang_id', $langId)
+                ?? $category->categoryTranslations->firstWhere('lang_id', 1)
+                ?? $category->categoryTranslations->first();
+
+            return trim((string) ($trans?->name ?? ''));
+        }
+
+        return '';
+    }
+
+    private function allowedProConCountSubquery(string $type)
+    {
+        return DB::table('business_pro_cons as bpc')
+            ->join('category_pro_cons as cpc', 'cpc.id', '=', 'bpc.category_pro_con_id')
+            ->whereColumn('bpc.business_id', 'businesses.id')
+            ->where('bpc.type', $type)
+            ->where('cpc.status', 1)
+            ->where(function ($q) {
+                $q->whereColumn('cpc.category_id', 'businesses.category_id')
+                    ->orWhere(
+                        'cpc.category_id',
+                        '=',
+                        DB::raw('(SELECT c_parent.parent_id FROM categories c_parent WHERE c_parent.id = businesses.category_id LIMIT 1)')
+                    );
+            })
+            ->selectRaw('COUNT(*)');
+    }
+
     public function render()
     {
-        $query = Business::whereHas('translations', function ($query) {
+        $langId = (int) ($this->lang_id ?: 1);
+        $langIds = array_values(array_unique([$langId, 1]));
+
+        $allCategories = Category::select('id', 'parent_id')
+            ->with([
+                'categoryTranslations' => fn ($q) => $q
+                    ->select('id', 'category_id', 'lang_id', 'name')
+                    ->whereIn('lang_id', $langIds),
+            ])
+            ->get();
+
+        $childIdsByParent = [];
+        $filterCategories = [];
+        $allSubCategories = [];
+
+        foreach ($allCategories as $cat) {
+            $name = $this->resolveCategoryName($cat, $langId);
+            $label = $name !== '' ? $name : 'Category #' . $cat->id;
+            $option = [
+                'id' => (int) $cat->id,
+                'parent_id' => $cat->parent_id !== null ? (int) $cat->parent_id : null,
+                'name' => $label,
+            ];
+
+            if ($cat->parent_id === null) {
+                $filterCategories[] = $option;
+            } else {
+                $parentId = (int) $cat->parent_id;
+                $childIdsByParent[$parentId][] = (int) $cat->id;
+                $allSubCategories[] = $option;
+            }
+        }
+
+        usort($filterCategories, fn ($a, $b) => strnatcasecmp($a['name'], $b['name']));
+
+        $selectedCatId = ctype_digit($this->selectedCategory) ? (int) $this->selectedCategory : null;
+        $selectedSubId = ctype_digit($this->selectedSubCategory) ? (int) $this->selectedSubCategory : null;
+
+        $filterSubCategories = $selectedCatId
+            ? array_values(array_filter($allSubCategories, fn ($s) => $s['parent_id'] === $selectedCatId))
+            : $allSubCategories;
+
+        usort($filterSubCategories, fn ($a, $b) => strnatcasecmp($a['name'], $b['name']));
+
+        $translationOrder = 'CASE WHEN lang_id = ' . $langId . ' THEN 0 WHEN lang_id = 1 THEN 1 ELSE 2 END';
+
+        $query = Business::select([
+            'businesses.id',
+            'businesses.category_id',
+            'businesses.status',
+            'businesses.is_affiliate',
+            'businesses.affiliate_link',
+            'businesses.admin_business_url',
+            'businesses.permanent_url',
+            'businesses.updated_at',
+        ])->whereHas('translations', function ($query) use ($langId) {
             // Name-and-URL imports start with an unpublished translation.
-            $query->where('lang_id', $this->lang_id)
+            $query->where('lang_id', $langId)
                 ->where(function ($q) {
                     $q->where('status', 1)
                         ->orWhere(function ($draft) {
@@ -185,21 +297,61 @@ class BusinessListing extends Component
                         });
                 });
         })->with([
-            'translations' => function ($query) {
-                $query->where('lang_id', $this->lang_id);
-            },
-            'category.translations',
-            'subCategories.translations'
+            'translations' => fn ($q) => $q
+                ->select('id', 'business_id', 'lang_id', 'name')
+                ->where('lang_id', $langId),
+            'category:id,parent_id',
+            'category.categoryTranslations' => fn ($q) => $q
+                ->select('id', 'category_id', 'lang_id', 'name')
+                ->whereIn('lang_id', $langIds),
+            'subCategories' => fn ($q) => $q
+                ->select('categories.id', 'categories.parent_id'),
+            'subCategories.categoryTranslations' => fn ($q) => $q
+                ->select('id', 'category_id', 'lang_id', 'name')
+                ->whereIn('lang_id', $langIds),
+            'websites:id,business_id,is_affiliate',
         ]);
+
+        if ($selectedSubId) {
+            $query->where(function ($catFilter) use ($selectedSubId) {
+                $catFilter->where('businesses.category_id', $selectedSubId)
+                    ->orWhereExists(function ($exists) use ($selectedSubId) {
+                        $exists->select(DB::raw(1))
+                            ->from('business_sub_category as bsc')
+                            ->whereColumn('bsc.business_id', 'businesses.id')
+                            ->where('bsc.category_id', $selectedSubId);
+                    });
+            });
+        } elseif ($selectedCatId) {
+            $targetCategoryIds = array_values(array_unique(array_merge(
+                [$selectedCatId],
+                $childIdsByParent[$selectedCatId] ?? []
+            )));
+
+            $query->where(function ($catFilter) use ($targetCategoryIds) {
+                $catFilter->whereIn('businesses.category_id', $targetCategoryIds)
+                    ->orWhereExists(function ($exists) use ($targetCategoryIds) {
+                        $exists->select(DB::raw(1))
+                            ->from('business_sub_category as bsc')
+                            ->whereColumn('bsc.business_id', 'businesses.id')
+                            ->whereIn('bsc.category_id', $targetCategoryIds);
+                    });
+            });
+        }
 
         $term = trim($this->search);
         if ($term !== '') {
             $like = '%' . $term . '%';
-            $query->where(function ($filter) use ($like, $term) {
-                $filter->whereHas('translations', fn ($q) => $q->where('lang_id', $this->lang_id)->where('name', 'like', $like))
-                    ->orWhereHas('category.translations', fn ($q) => $q->where('name', 'like', $like))
-                    ->orWhereHas('subCategories.translations', fn ($q) => $q->where('name', 'like', $like))
-                    ->orWhere('updated_at', 'like', $like);
+            $looksLikeDate = preg_match('/^[0-9:\-\s]+$/', $term) === 1;
+
+            $query->where(function ($filter) use ($like, $term, $langId, $looksLikeDate) {
+                $filter->whereHas('translations', fn ($q) => $q->where('lang_id', $langId)->where('name', 'like', $like))
+                    ->orWhereHas('category.categoryTranslations', fn ($q) => $q->where('name', 'like', $like))
+                    ->orWhereHas('subCategories.categoryTranslations', fn ($q) => $q->where('name', 'like', $like));
+
+                if ($looksLikeDate) {
+                    $filter->orWhere('businesses.updated_at', 'like', $like);
+                }
 
                 foreach (['Unpublished', 'Published'] as $status => $label) {
                     if (strcasecmp($label, $term) === 0) {
@@ -209,25 +361,93 @@ class BusinessListing extends Component
             });
         }
 
+        $sortingByProCon = in_array($this->sort, ['pros_count', 'cons_count'], true);
+        if ($sortingByProCon) {
+            $query->addSelect([
+                'pros_count' => $this->allowedProConCountSubquery('pro'),
+                'cons_count' => $this->allowedProConCountSubquery('con'),
+            ]);
+        }
+
+        $direction = $this->direction === 'asc' ? 'asc' : 'desc';
+
         $column = match ($this->sort) {
-            'name' => BusinessTranslation::select('name')->whereColumn('business_id', 'businesses.id')
-                ->where('lang_id', $this->lang_id)->limit(1),
-            'category' => DB::table('category_translations')->select('name')
-                ->whereColumn('category_id', 'businesses.category_id')->orderBy('id')->limit(1),
+            'name' => BusinessTranslation::select('name')
+                ->whereColumn('business_id', 'businesses.id')
+                ->where('lang_id', $langId)
+                ->limit(1),
+            'category' => DB::table('category_translations')
+                ->select('name')
+                ->whereColumn('category_id', 'businesses.category_id')
+                ->orderByRaw($translationOrder)
+                ->limit(1),
             'secondary' => DB::table('business_sub_category as sc')
                 ->join('categories as c', 'c.id', '=', 'sc.category_id')
                 ->join('category_translations as ct', 'ct.category_id', '=', 'c.id')
-                ->whereColumn('sc.business_id', 'businesses.id')->whereNotNull('c.parent_id')
-                ->select('ct.name')->orderBy('ct.name')->limit(1),
-            'status', 'is_affiliate' => $this->sort,
-            default => 'updated_at',
+                ->whereColumn('sc.business_id', 'businesses.id')
+                ->whereNotNull('c.parent_id')
+                ->where('ct.lang_id', $langId)
+                ->select('ct.name')
+                ->orderBy('ct.name')
+                ->limit(1),
+            'is_affiliate' => DB::raw(
+                "CASE WHEN businesses.is_affiliate = 1
+                    OR (businesses.affiliate_link IS NOT NULL AND businesses.affiliate_link != '')
+                    OR EXISTS (SELECT 1 FROM business_websites bw WHERE bw.business_id = businesses.id AND bw.is_affiliate = 1)
+                THEN 1 ELSE 0 END"
+            ),
+            'pros_count' => 'pros_count',
+            'cons_count' => 'cons_count',
+            'status' => 'businesses.status',
+            default => 'businesses.updated_at',
         };
 
-        $businesses = $query->orderBy($column, $this->direction === 'asc' ? 'asc' : 'desc')
-            ->orderByDesc('id')
-            ->paginate(in_array($this->perPage, [10, 25, 50, 100], true) ? $this->perPage : 10);
+        $perPage = in_array($this->perPage, [10, 25, 50, 100], true) ? $this->perPage : 10;
 
-        return view('livewire.business-listing', compact('businesses'));
+        $businesses = $query->orderBy($column, $direction)
+            ->orderByDesc('businesses.id')
+            ->paginate($perPage);
+
+        // Compute Pros / Cons counts only for the visible page rows when not sorting by them.
+        if (!$sortingByProCon && $businesses->isNotEmpty()) {
+            $pageIds = $businesses->getCollection()->pluck('id')->all();
+            $proConCounts = DB::table('business_pro_cons as bpc')
+                ->join('businesses as b', 'b.id', '=', 'bpc.business_id')
+                ->join('categories as bc', 'bc.id', '=', 'b.category_id')
+                ->join('category_pro_cons as cpc', 'cpc.id', '=', 'bpc.category_pro_con_id')
+                ->whereIn('bpc.business_id', $pageIds)
+                ->where('cpc.status', 1)
+                ->where(function ($q) {
+                    $q->whereColumn('cpc.category_id', 'b.category_id')
+                        ->orWhere(function ($pq) {
+                            $pq->whereNotNull('bc.parent_id')
+                                ->whereColumn('cpc.category_id', 'bc.parent_id');
+                        });
+                })
+                ->groupBy('bpc.business_id', 'bpc.type')
+                ->selectRaw('bpc.business_id, bpc.type, COUNT(*) as total')
+                ->get();
+
+            $countsMap = [];
+            foreach ($proConCounts as $row) {
+                $countsMap[(int) $row->business_id][$row->type] = (int) $row->total;
+            }
+
+            $businesses->getCollection()->each(function ($business) use ($countsMap) {
+                $business->pros_count = $countsMap[(int) $business->id]['pro'] ?? 0;
+                $business->cons_count = $countsMap[(int) $business->id]['con'] ?? 0;
+            });
+        }
+
+        $hasActiveFilters = $term !== '' || $selectedCatId !== null || $selectedSubId !== null;
+
+        return view('livewire.business-listing', compact(
+            'businesses',
+            'filterCategories',
+            'filterSubCategories',
+            'hasActiveFilters',
+            'langId'
+        ));
     }
 
     public function translateBusiness($id)
