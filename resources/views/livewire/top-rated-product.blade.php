@@ -674,11 +674,12 @@
                             </p>
                             @endif
                             @if (!empty($products))
+                            @php $topAffId = $this->topAffiliatedBusinessId; @endphp
                             @foreach ($products as $index => $item)
                             <div class="automotive-card auto-bg" wire:key="product-{{ $item->id }}">
                                 <div class="auto-choice-card" style="position: relative; ">
                                     @php
-                                    $topAffId = $this->topAffiliatedBusinessId;
+                                    $detailSlug = $item->translations()->first()->slug;
                                     $isRecommended = $item->is_affiliate && ($item->id == $topAffId || ($topAffId ===
                                     null && $index === 0));
                                     @endphp
@@ -731,7 +732,7 @@
                                                     style="border: none; padding: 0; margin-bottom: 0;">
                                                     <div class="inn_sl_hed" style="width: 100%;">
                                                         <a
-                                                            href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations()->first()->slug]) }}">
+                                                            href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $detailSlug]) }}">
                                                             <div class="top-product-logo">
                                                                 <x-business-logo :business="$item" />
                                                             </div>
@@ -874,7 +875,7 @@
                                                     </a>
                                                     @endif
                                                     @php $__itemName = $item->translations->first()->name ?? ''; @endphp
-                                                    <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations()->first()->slug]) }}"
+                                                    <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $detailSlug]) }}"
                                                         class="cta cta_outline justify-content-center"
                                                         aria-label="{{ $__itemName ? e($__itemName) . ' - ' . (static_text('profile_and_reviews') ?: 'Profile & reviews') : (static_text('profile_and_reviews') ?: 'Profile & reviews') }}"
                                                         style="display: flex !important; width: 100%; align-items: center; border: 1px solid #06498b; color: #06498b;">
@@ -1083,9 +1084,6 @@
 
                     <div class="top-products-grid">
                         @foreach($cat->top_businesses ?? [] as $business)
-                        @php
-                        $hasTrackedUrl = !empty($business->getTrackedUrl());
-                        @endphp
                         <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $business->translations->first()->slug ?? $business->slug]) }}"
                             class="top-product-card d-flex flex-column justify-content-between p-3 text-decoration-none"
                             style="background: #f8fafc !important; border: 1px solid #e2e8f0; border-radius: 8px; color: inherit; display: flex;">
