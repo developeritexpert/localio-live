@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Business;
 use App\Models\Category;
-use App\Models\Language;
 use Illuminate\Support\Facades\Request;
 
 class SeoService
@@ -208,7 +207,7 @@ class SeoService
         }
 
         $baseUrl = self::getBaseUrl();
-        $activeLangs = Language::where('status', 1)->get();
+        $activeLangs = app(PublicReferenceData::class)->languages();
 
         // If on a business profile, filter languages to where the business is available
         if ($business instanceof Business && (int) $business->active_all_countries !== 1) {

@@ -5,7 +5,7 @@
 
 @section('structured_data')
 @php
-    $matchedLang = \App\Models\Language::where('lang_code', request()->segment(1))->first();
+    $matchedLang = pageLanguage(request()->segment(1));
     $cLangId = $matchedLang ? $matchedLang->id : getCurrentLanguageID();
     $currCat = \App\Models\Category::whereHas('translations', function($q) use ($slug, $cLangId) {
         $q->where('slug', $slug)->where('lang_id', $cLangId);

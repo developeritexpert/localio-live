@@ -6,7 +6,7 @@
     $bName = $bTranslation->name ?? $business->name ?? 'Business';
     $bSlug = $bTranslation->slug ?? $business->slug ?? '';
     $currentLocale = app()->getLocale();
-    $languageObj = \App\Models\Language::where('lang_code', $currentLocale)->first();
+    $languageObj = pageLanguage($currentLocale);
     $expectedFaqSlug = !empty($languageObj->faq_slug) ? $languageObj->faq_slug : 'faqs';
     $expectedAlternativesSlug = !empty($languageObj->alternatives_slug) ? $languageObj->alternatives_slug : 'alternatives';
     $expectedComparisonsSlug = !empty($languageObj->comparisons_slug) ? $languageObj->comparisons_slug : 'comparisons';
