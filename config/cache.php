@@ -17,6 +17,9 @@ return [
 
     'default' => env('CACHE_DRIVER', 'file'),
 
+    // Opt in after validating the PHP web SAPI and the local Memcached socket.
+    'content_memcached' => env('CONTENT_MEMCACHED', false),
+
     /*
     |--------------------------------------------------------------------------
     | Cache Stores

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AiBatchJob;
+use App\Services\BusinessImportQueue;
 use App\Models\AiContentQueue;
 use App\Models\AiPrompt;
 use App\Models\Business;
@@ -397,43 +398,46 @@ class ContentGenerationController extends Controller
         if ($request->hasFile('json_file')) {
             $rawJson = file_get_contents($request->file('json_file')->getRealPath());
         } elseif ($request->filled('json_data')) {
-            $rawJson = trim($request->json_data);
+            $rawJson = (string) $request->json_data;
         }
 
         if (empty($rawJson)) {
             return back()->with('error', 'Please provide JSON data by pasting it or by uploading a .json file.');
         }
 
-        // Clean any markdown code blocks if user pasted ```json ... ```
-        $cleanJson = preg_replace('/^```(?:json)?\s*/i', '', $rawJson);
-        $cleanJson = preg_replace('/\s*```$/', '', $cleanJson);
-        $cleanJson = trim($cleanJson);
-
+        // Preserve line breaks so errors refer to the original upload.
+        $cleanJson = preg_replace('/^\xEF\xBB\xBF/', '', $rawJson);
+        $cleanJson = preg_replace('/^\h*\x60{3}(?:jsonl?)?\h*/i', '', $cleanJson);
+        $cleanJson = preg_replace('/\x60{3}\s*$/', '', $cleanJson);
+        $invalidLines = [];
         $decoded = json_decode($cleanJson, true);
-        if (!is_array($decoded)) {
-            // Attempt auto-fix for missing commas between objects (e.g. "}\n{") and trailing commas
+        if (!is_array($decoded) && str_starts_with(ltrim($cleanJson), '[')) {
+            // Never interpret fragments of a broken JSON array as JSONL records.
             $fixedJson = preg_replace('/\}\s*\{/', '},{', $cleanJson);
             $fixedJson = preg_replace('/,\s*([\]\}])/', '$1', $fixedJson);
-            $decoded   = json_decode($fixedJson, true);
+            $decoded = json_decode($fixedJson, true);
+            if (!is_array($decoded)) {
+                return back()->with('error', 'Invalid JSON array: ' . json_last_error_msg());
+            }
         }
 
         if (!is_array($decoded)) {
-            // Attempt line-by-line JSONL parse
-            $lines = preg_split('/\r\n|\r|\n/', $cleanJson);
-            $jsonlItems = [];
-            foreach ($lines as $line) {
+            $decoded = [];
+            foreach (preg_split('/\r\n|\r|\n/', $cleanJson) as $index => $line) {
                 $line = trim($line);
-                if (empty($line)) continue;
-                $line = rtrim($line, ',');
-                $lineDecoded = json_decode($line, true);
-                if (is_array($lineDecoded)) {
-                    $jsonlItems[] = $lineDecoded;
+                if ($line === '') {
+                    continue;
                 }
+                $item = json_decode($line, true);
+                if (!is_array($item) || !str_starts_with($line, '{')) {
+                    $invalidLines[] = $index + 1;
+                    continue;
+                }
+                $decoded[] = $item;
             }
-            if (!empty($jsonlItems)) {
-                $decoded = $jsonlItems;
-            } else {
-                return back()->with('error', 'Invalid JSON syntax: ' . json_last_error_msg());
+            if (!$decoded) {
+                $lines = implode(', ', array_slice($invalidLines, 0, 10));
+                return back()->with('error', "No valid businesses found. Check JSONL lines: {$lines}.");
             }
         }
 
@@ -452,171 +456,29 @@ class ContentGenerationController extends Controller
 
         $defaultCategoryId  = $request->filled('category_id') ? (int)$request->category_id : null;
         $updateExisting     = $request->boolean('update_existing', false);
-        $createdCount       = 0;
-        $updatedCount       = 0;
-        $skippedCount       = 0;
-        $skippedBusinesses  = [];
-        $errors             = [];
-
-        DB::beginTransaction();
-        try {
-            foreach ($decoded as $index => $item) {
-                if (!is_array($item)) {
-                    $skippedCount++;
-                    continue;
-                }
-
-                // Flexible name and URL resolution (safely coerce scalars so invalid types never abort import)
-                $rawName = $item['business'] ?? $item['name'] ?? $item['business_name'] ?? $item['Business name'] ?? $item['businessName'] ?? $item['title'] ?? $item['company'] ?? $item['company_name'] ?? '';
-                $rawUrl      = $item['url'] ?? $item['business_url'] ?? $item['Business URL'] ?? $item['businessUrl'] ?? $item['website'] ?? $item['website_url'] ?? $item['domain'] ?? $item['link'] ?? '';
-                $rawAdminUrl = $item['admin_business_url'] ?? ($item['internal_business_url'] ?? ($item['internal_url'] ?? ($item['admin_url'] ?? null)));
-
-                $name = (is_string($rawName) || is_numeric($rawName)) ? trim((string)$rawName) : '';
-                if (mb_strlen($name) > 191) {
-                    $name = mb_substr($name, 0, 191);
-                }
-                // Invalid/malformed URLs become null rather than rejecting the business (can be fixed later by business batch)
-                $url         = $this->sanitizeBusinessUrl($rawUrl);
-                $adminBizUrl = $this->sanitizeBusinessUrl($rawAdminUrl, 500);
-
-                // Resolve primary category or primary subcategory from JSON item (invalid IDs resolve to null without rejecting)
-                $assignedCategory = null;
-                $rawSub = $item['primary_subcategory_id'] ?? ($item['subcategory_id'] ?? null);
-                if (!empty($rawSub) && ($cid = $this->resolveCategoryId($rawSub))) {
-                    $assignedCategory = $cid;
-                }
-                if (!$assignedCategory) {
-                    $rawCat = $item['primary_category_id'] ?? ($item['category_id'] ?? null);
-                    if (!empty($rawCat) && ($cid = $this->resolveCategoryId($rawCat))) {
-                        $assignedCategory = $cid;
-                    }
-                }
-                if (!$assignedCategory && isset($item['categories']) && is_array($item['categories'])) {
-                    $nestedSub = $item['categories']['primary_subcategory_id'] ?? ($item['categories']['subcategory_id'] ?? null);
-                    if (!empty($nestedSub) && ($cid = $this->resolveCategoryId($nestedSub))) {
-                        $assignedCategory = $cid;
-                    } else {
-                        $nestedCat = $item['categories']['primary_category_id'] ?? ($item['categories']['category_id'] ?? null);
-                        if (!empty($nestedCat) && ($cid = $this->resolveCategoryId($nestedCat))) {
-                            $assignedCategory = $cid;
-                        }
-                    }
-                }
-                if (!$assignedCategory) {
-                    $rawCatName = $item['subcategory_name'] ?? ($item['subcategory'] ?? ($item['category_name'] ?? ($item['category'] ?? null)));
-                    if (!empty($rawCatName) && ($cid = $this->resolveCategoryId($rawCatName))) {
-                        $assignedCategory = $cid;
-                    }
-                }
-                if (!$assignedCategory && !empty($defaultCategoryId) && Category::where('id', $defaultCategoryId)->exists()) {
-                    $assignedCategory = (int) $defaultCategoryId;
-                }
-
-                // If name is omitted but valid URL is provided, derive name cleanly from domain
-                if (empty($name) && !empty($url)) {
-                    $parsedHost = parse_url($url, PHP_URL_HOST);
-                    if (!empty($parsedHost)) {
-                        $cleanHost = preg_replace('#^www\.#i', '', $parsedHost);
-                        $hostParts = explode('.', $cleanHost);
-                        $name = ucfirst($hostParts[0] ?: $cleanHost);
-                    }
-                }
-
-                if (empty($name)) {
-                    $skippedCount++;
-                    $skippedBusinesses[] = "Item #" . ($index + 1) . " (missing business name and valid URL)";
-                    continue;
-                }
-
-                // Deduplicate strictly by Business Name OR normalized Business URL
-                $dedupMatch = $this->findExistingBusinessForDeduplication($name, $url);
-                $existingBiz = $dedupMatch['business'];
-                $matchReasons = $dedupMatch['reasons'];
-
-                $business = null;
-
-                if ($existingBiz) {
-                    $existingName = optional($existingBiz->translations()->where('lang_id', 1)->first())->name
-                        ?: optional($existingBiz->translations->first())->name
-                        ?: $name;
-                    $displayUrl = $url ?: $existingBiz->permanent_url;
-                    $bizLabel = $existingName . (!empty($displayUrl) ? " (" . preg_replace('#^https?://(www\.)?#i', '', $displayUrl) . ")" : "");
-                    if (!empty($matchReasons)) {
-                        $bizLabel .= " — " . implode(' & ', $matchReasons);
-                    }
-
-                    if (!$updateExisting) {
-                        $skippedCount++;
-                        $skippedBusinesses[] = $bizLabel;
-                        continue;
-                    }
-
-                    $business = $existingBiz;
-                    if (!empty($url) && !$this->isUrlOwnedByOtherBusiness($url, $business->id)) {
-                        $business->permanent_url = $url;
-                    }
-                    if (!empty($adminBizUrl)) {
-                        $business->admin_business_url = $adminBizUrl;
-                    }
-                    // Update category/subcategory if valid category provided in JSON (never auto-attach parent as secondary)
-                    if ($assignedCategory) {
-                        $business->category_id = $assignedCategory;
-                    }
-                    $business->save();
-
-                    if (!empty($name)) {
-                        BusinessTranslation::where('business_id', $business->id)
-                            ->where('lang_id', 1)
-                            ->update(['name' => $name]);
-                    }
-                    $updatedCount++;
-                } else {
-                    $baseSlug = Str::slug(str_replace('.', '-', $name));
-                    if (empty($baseSlug)) {
-                        $baseSlug = 'business-' . time() . '-' . rand(100, 999);
-                    }
-                    $slug = $baseSlug;
-                    $counter = 1;
-                    while (BusinessTranslation::where('slug', $slug)->exists()) {
-                        $slug = $baseSlug . '-' . $counter;
-                        $counter++;
-                    }
-
-                    $affLinkInitial = is_string($item['affiliate_link'] ?? ($item['affiliate_url'] ?? '')) ? trim((string)($item['affiliate_link'] ?? ($item['affiliate_url'] ?? ''))) : '';
-                    $isAffInitial = (!empty($affLinkInitial) || !empty($item['is_affiliate'])) ? 1 : 0;
-
-                    $business = Business::create([
-                        'permanent_url'        => $url ?: null,
-                        'admin_business_url'   => $adminBizUrl ?? $url,
-                        'affiliate_link'       => $affLinkInitial ?: null,
-                        'status'               => 0, // Inactive / Draft until content is added
-                        'created_by'           => auth()->id() ?? 1,
-                        'is_affiliate'         => $isAffInitial,
-                        'active_all_countries' => 1,
-                        'category_id'          => $assignedCategory,
-                    ]);
-
-                    BusinessTranslation::create([
-                        'business_id' => $business->id,
-                        'lang_id'     => 1,
-                        'name'        => $name,
-                        'slug'        => $slug,
-                        'status'      => 0, // Inactive / Draft until content is added
-                    ]);
-
-                    $business->languages()->syncWithoutDetaching([1]);
-                    $createdCount++;
-                }
-
-                // Ingest metadata/fields without activating draft status on JSON import
-                $this->applyBusinessFields($business, $item, false);
+        $userId = auth()->id();
+        if (count($decoded) > 1 || $invalidLines) {
+            abort_unless($userId, 403);
+            $id = app(BusinessImportQueue::class)->enqueue(array_values($decoded), $userId, $defaultCategoryId, $updateExisting, $invalidLines);
+            if ($invalidLines) {
+                $lines = implode(', ', array_slice($invalidLines, 0, 10));
+                $warning = "Import #{$id} queued with " . count($decoded) . ' valid JSON records. Skipped '
+                    . count($invalidLines) . " invalid lines (first 10): {$lines}.";
+                return redirect()->route('content-gen.businesses', $request->only('category_id', 'tab'))
+                    ->with('warning', $warning);
             }
+            return redirect()->route('content-gen.businesses', $request->only('category_id', 'tab'))
+                ->with('success', "Import #{$id} queued. Refresh to check progress. You can close this page.");
+        }
 
-            DB::commit();
-        } catch (\Exception $e) {
-            DB::rollBack();
-            Log::error("Failed to import businesses via JSON: " . $e->getMessage());
-            return back()->with('error', 'Error during JSON import: ' . $e->getMessage());
+        try {
+            $result = DB::transaction(fn() => $this->importBusinessRows($decoded, $defaultCategoryId, $updateExisting, $userId ?? 1));
+            $createdCount = $result['createdCount'];
+            $updatedCount = $result['updatedCount'];
+            $skippedBusinesses = $result['skippedBusinesses'];
+        } catch (\Throwable $e) {
+            report($e);
+            return back()->with('error', 'Business import failed. Please check the application log.');
         }
 
         $msgParts = [];
@@ -645,6 +507,181 @@ class ContentGenerationController extends Controller
         }
 
         return $redirect;
+    }
+
+    public function importBusinessRows(array $decoded, ?int $defaultCategoryId, bool $updateExisting, int $userId, int $offset = 0): array
+    {
+        $createdCount = $updatedCount = $skippedCount = 0;
+        $deadline = hrtime(true) + 15_000_000_000;
+        $skippedBusinesses = [];
+        $categories = [];
+        $resolve = static function ($value) use (&$categories) {
+            $key = serialize($value);
+            if (!array_key_exists($key, $categories)) {
+                $categories[$key] = self::resolveCategoryIdStatic($value);
+            }
+            return $categories[$key];
+        };
+        if ($defaultCategoryId && !Category::whereKey($defaultCategoryId)->exists()) {
+            $defaultCategoryId = null;
+        }
+
+        foreach ($decoded as $index => $item) {
+            if ($index > 0 && hrtime(true) >= $deadline) {
+                break;
+            }
+            if (!is_array($item)) {
+                $skippedCount++;
+                continue;
+            }
+
+            // Flexible name and URL resolution (safely coerce scalars so invalid types never abort import)
+            $rawName = $item['business'] ?? $item['name'] ?? $item['business_name'] ?? $item['Business name'] ?? $item['businessName'] ?? $item['title'] ?? $item['company'] ?? $item['company_name'] ?? '';
+            $rawUrl      = $item['url'] ?? $item['business_url'] ?? $item['Business URL'] ?? $item['businessUrl'] ?? $item['website'] ?? $item['website_url'] ?? $item['domain'] ?? $item['link'] ?? '';
+            $rawAdminUrl = $item['admin_business_url'] ?? ($item['internal_business_url'] ?? ($item['internal_url'] ?? ($item['admin_url'] ?? null)));
+
+            $name = (is_string($rawName) || is_numeric($rawName)) ? trim((string)$rawName) : '';
+            if (mb_strlen($name) > 191) {
+                $name = mb_substr($name, 0, 191);
+            }
+            // Invalid/malformed URLs become null rather than rejecting the business (can be fixed later by business batch)
+            $url         = $this->sanitizeBusinessUrl($rawUrl);
+            $adminBizUrl = $this->sanitizeBusinessUrl($rawAdminUrl, 500);
+
+            // Resolve primary category or primary subcategory from JSON item (invalid IDs resolve to null without rejecting)
+            $assignedCategory = null;
+            $rawSub = $item['primary_subcategory_id'] ?? ($item['subcategory_id'] ?? null);
+            if (!empty($rawSub) && ($cid = $resolve($rawSub))) {
+                $assignedCategory = $cid;
+            }
+            if (!$assignedCategory) {
+                $rawCat = $item['primary_category_id'] ?? ($item['category_id'] ?? null);
+                if (!empty($rawCat) && ($cid = $resolve($rawCat))) {
+                    $assignedCategory = $cid;
+                }
+            }
+            if (!$assignedCategory && isset($item['categories']) && is_array($item['categories'])) {
+                $nestedSub = $item['categories']['primary_subcategory_id'] ?? ($item['categories']['subcategory_id'] ?? null);
+                if (!empty($nestedSub) && ($cid = $resolve($nestedSub))) {
+                    $assignedCategory = $cid;
+                } else {
+                    $nestedCat = $item['categories']['primary_category_id'] ?? ($item['categories']['category_id'] ?? null);
+                    if (!empty($nestedCat) && ($cid = $resolve($nestedCat))) {
+                        $assignedCategory = $cid;
+                    }
+                }
+            }
+            if (!$assignedCategory) {
+                $rawCatName = $item['subcategory_name'] ?? ($item['subcategory'] ?? ($item['category_name'] ?? ($item['category'] ?? null)));
+                if (!empty($rawCatName) && ($cid = $resolve($rawCatName))) {
+                    $assignedCategory = $cid;
+                }
+            }
+            if (!$assignedCategory && !empty($defaultCategoryId)) {
+                $assignedCategory = (int) $defaultCategoryId;
+            }
+
+            // If name is omitted but valid URL is provided, derive name cleanly from domain
+            if (empty($name) && !empty($url)) {
+                $parsedHost = parse_url($url, PHP_URL_HOST);
+                if (!empty($parsedHost)) {
+                    $cleanHost = preg_replace('#^www\.#i', '', $parsedHost);
+                    $hostParts = explode('.', $cleanHost);
+                    $name = ucfirst($hostParts[0] ?: $cleanHost);
+                }
+            }
+
+            if (empty($name)) {
+                $skippedCount++;
+                $skippedBusinesses[] = "Item #" . ($offset + $index + 1) . " (missing business name and valid URL)";
+                continue;
+            }
+
+            // Deduplicate strictly by Business Name OR normalized Business URL
+            $dedupMatch = $this->findExistingBusinessForDeduplication($name, $url);
+            $existingBiz = $dedupMatch['business'];
+            $matchReasons = $dedupMatch['reasons'];
+
+            $business = null;
+
+            if ($existingBiz) {
+                $existingName = optional($existingBiz->translations()->where('lang_id', 1)->first())->name
+                    ?: optional($existingBiz->translations->first())->name
+                    ?: $name;
+                $displayUrl = $url ?: $existingBiz->permanent_url;
+                $bizLabel = $existingName . (!empty($displayUrl) ? " (" . preg_replace('#^https?://(www\.)?#i', '', $displayUrl) . ")" : "");
+                if (!empty($matchReasons)) {
+                    $bizLabel .= " — " . implode(' & ', $matchReasons);
+                }
+
+                if (!$updateExisting) {
+                    $skippedCount++;
+                    $skippedBusinesses[] = $bizLabel;
+                    continue;
+                }
+
+                $business = $existingBiz;
+                if (!empty($url) && !$this->isUrlOwnedByOtherBusiness($url, $business->id)) {
+                    $business->permanent_url = $url;
+                }
+                if (!empty($adminBizUrl)) {
+                    $business->admin_business_url = $adminBizUrl;
+                }
+                // Update category/subcategory if valid category provided in JSON (never auto-attach parent as secondary)
+                if ($assignedCategory) {
+                    $business->category_id = $assignedCategory;
+                }
+                $business->save();
+
+                if (!empty($name)) {
+                    BusinessTranslation::where('business_id', $business->id)
+                        ->where('lang_id', 1)
+                        ->update(['name' => $name]);
+                }
+                $updatedCount++;
+            } else {
+                $baseSlug = Str::slug(str_replace('.', '-', $name));
+                if (empty($baseSlug)) {
+                    $baseSlug = 'business-' . time() . '-' . rand(100, 999);
+                }
+                $slug = $baseSlug;
+                $counter = 1;
+                while (BusinessTranslation::where('slug', $slug)->exists()) {
+                    $slug = $baseSlug . '-' . $counter;
+                    $counter++;
+                }
+
+                $affLinkInitial = is_string($item['affiliate_link'] ?? ($item['affiliate_url'] ?? '')) ? trim((string)($item['affiliate_link'] ?? ($item['affiliate_url'] ?? ''))) : '';
+                $isAffInitial = (!empty($affLinkInitial) || !empty($item['is_affiliate'])) ? 1 : 0;
+
+                $business = Business::create([
+                    'permanent_url'        => $url ?: null,
+                    'admin_business_url'   => $adminBizUrl ?? $url,
+                    'affiliate_link'       => $affLinkInitial ?: null,
+                    'status'               => 0, // Inactive / Draft until content is added
+                    'created_by'           => $userId,
+                    'is_affiliate'         => $isAffInitial,
+                    'active_all_countries' => 1,
+                    'category_id'          => $assignedCategory,
+                ]);
+
+                BusinessTranslation::create([
+                    'business_id' => $business->id,
+                    'lang_id'     => 1,
+                    'name'        => $name,
+                    'slug'        => $slug,
+                    'status'      => 0, // Inactive / Draft until content is added
+                ]);
+
+                $business->languages()->syncWithoutDetaching([1]);
+                $createdCount++;
+            }
+
+            // Ingest metadata/fields without activating draft status on JSON import
+            $this->applyBusinessFields($business, $item, false);
+        }
+
+        return compact('createdCount', 'updatedCount', 'skippedCount', 'skippedBusinesses');
     }
 
     /**
@@ -863,11 +900,6 @@ class ContentGenerationController extends Controller
     /**
      * Safely resolve a category or subcategory ID from an ID or name string.
      */
-    private function resolveCategoryId(mixed $val): ?int
-    {
-        return self::resolveCategoryIdStatic($val);
-    }
-
     public static function resolveCategoryIdStatic(mixed $val): ?int
     {
         if (empty($val) || (!is_numeric($val) && !is_string($val))) {
@@ -982,10 +1014,6 @@ class ContentGenerationController extends Controller
         } else {
             $glanceUpdates['glance_option_4'] = null;
         }
-        if (!empty($glanceUpdates)) {
-            BusinessTranslation::where('business_id', $businessId)->where('lang_id', 1)->update($glanceUpdates);
-        }
-
         // Meta & Additional Info
         $metaTitle = $item['meta_title'] ?? null;
         $metaDesc  = $item['meta_description'] ?? ($item['meta_desc'] ?? null);
@@ -999,7 +1027,6 @@ class ContentGenerationController extends Controller
         if ($secKey !== null)    $transUpdates['secondary_keywords'] = is_array($secKey) ? implode(', ', $secKey) : $secKey;
         if ($hq !== null)        $transUpdates['headquarters'] = $hq;
         if (!empty($transUpdates)) {
-            BusinessTranslation::where('business_id', $businessId)->where('lang_id', 1)->update($transUpdates);
             $appliedCount++;
         }
 
@@ -1012,7 +1039,7 @@ class ContentGenerationController extends Controller
         // 2. Short description
         $shortDesc = $item['short_description'] ?? null;
         if (!empty($shortDesc)) {
-            BusinessTranslation::where('business_id', $businessId)->where('lang_id', 1)->update(['short_description' => $shortDesc]);
+            $transUpdates['short_description'] = $shortDesc;
             $appliedCount++;
         }
 
@@ -1020,7 +1047,7 @@ class ContentGenerationController extends Controller
         $longDesc = $item['long_description'] ?? ($item['long_preview_description'] ?? null);
         if (!empty($longDesc)) {
             $formattedLongDesc = \App\Services\ContentTemplateService::formatDescriptionText($longDesc);
-            BusinessTranslation::where('business_id', $businessId)->where('lang_id', 1)->update(['long_preview_description' => $formattedLongDesc]);
+            $transUpdates['long_preview_description'] = $formattedLongDesc;
             $appliedCount++;
         }
 
@@ -1028,7 +1055,7 @@ class ContentGenerationController extends Controller
         $whatIs = $item['what_is'] ?? ($item['description'] ?? null);
         if (!empty($whatIs)) {
             $formattedWhatIs = \App\Services\ContentTemplateService::formatDescriptionText($whatIs);
-            BusinessTranslation::where('business_id', $businessId)->where('lang_id', 1)->update(['description' => $formattedWhatIs]);
+            $transUpdates['description'] = $formattedWhatIs;
             $appliedCount++;
         }
 
@@ -1036,8 +1063,14 @@ class ContentGenerationController extends Controller
         $revDesc = $item['reviews_description'] ?? ($item['short_business_description_reviews'] ?? null);
         if (!empty($revDesc)) {
             $formattedRevDesc = \App\Services\ContentTemplateService::formatDescriptionText($revDesc);
-            BusinessTranslation::where('business_id', $businessId)->where('lang_id', 1)->update(['reviews_description' => $formattedRevDesc]);
+            $transUpdates['reviews_description'] = $formattedRevDesc;
             $appliedCount++;
+        }
+
+        // These fields share the same English translation and update predicate.
+        if ($glanceUpdates || $transUpdates) {
+            BusinessTranslation::where('business_id', $businessId)->where('lang_id', 1)
+                ->update($glanceUpdates + $transUpdates);
         }
 
         // 6. Rating
@@ -1288,57 +1321,31 @@ class ContentGenerationController extends Controller
     }
 
     /**
-     * Return IDs of filtered pending businesses whose overall status is not Processing.
+     * Filter pending businesses without hydrating their full queue history.
      */
-    private function getSubmittablePendingBusinessIds(Request $request): array
+    private function submittableBusinesses(Request $request)
     {
-        $fields = self::CONTENT_FIELDS;
-        $baseQuery = Business::query();
-        $this->applyBusinessListFilters($request, $baseQuery);
+        $query = Business::query();
+        $this->applyBusinessListFilters($request, $query);
 
-        $candidateIds = $baseQuery
-            ->whereNotIn('id', $this->completedBusinessSubquery())
-            ->orderBy('id', 'desc')
-            ->pluck('id')
-            ->toArray();
+        // Only the newest status for each field matters. A failed field
+        // permits resubmission even if another field is still processing.
+        $busy = DB::table('ai_content_queue as item')->select('resource_id')
+            ->where('resource_type', 'business')->whereIn('content_field', self::CONTENT_FIELDS)
+            ->whereIn('status', ['pending', 'processing', 'failed'])
+            ->whereNotExists(function ($newer) {
+                $newer->selectRaw('1')->from('ai_content_queue as newer')
+                    ->whereColumn('newer.resource_type', 'item.resource_type')
+                    ->whereColumn('newer.resource_id', 'item.resource_id')
+                    ->whereColumn('newer.content_field', 'item.content_field')
+                    ->whereRaw("(COALESCE(newer.updated_at, '1970-01-01'), newer.id)
+                        > (COALESCE(item.updated_at, '1970-01-01'), item.id)");
+            })
+            ->groupBy('resource_id')
+            ->havingRaw("MAX(CASE WHEN status IN ('pending','processing') THEN 1 ELSE 0 END) = 1")
+            ->havingRaw("MAX(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) = 0");
 
-        if (empty($candidateIds)) {
-            return [];
-        }
-
-        $queueRows = AiContentQueue::select(['id', 'resource_id', 'content_field', 'status', 'updated_at'])
-            ->where('resource_type', 'business')
-            ->whereIn('resource_id', $candidateIds)
-            ->whereIn('content_field', $fields)
-            ->orderBy('updated_at')
-            ->orderBy('id')
-            ->get();
-
-        $latestStatusMap = [];
-        foreach ($queueRows as $row) {
-            $latestStatusMap[$row->resource_id][$row->content_field] = $row->status;
-        }
-
-        $submittableIds = [];
-        foreach ($candidateIds as $bizId) {
-            $bizStatuses = $latestStatusMap[$bizId] ?? [];
-            $hasFailed = false;
-            $hasProcessing = false;
-            foreach ($fields as $f) {
-                $status = $bizStatuses[$f] ?? null;
-                if ($status === 'failed') {
-                    $hasFailed = true;
-                } elseif ($status === 'processing' || $status === 'pending') {
-                    $hasProcessing = true;
-                }
-            }
-            if ($hasProcessing && !$hasFailed) {
-                continue;
-            }
-            $submittableIds[] = $bizId;
-        }
-
-        return $submittableIds;
+        return $query->whereNotIn('id', $this->completedBusinessSubquery())->whereNotIn('id', $busy);
     }
 
     public function businesses(Request $request)
@@ -1352,8 +1359,8 @@ class ContentGenerationController extends Controller
 
         $pendingCount   = (clone $baseQuery)->whereNotIn('id', $completedSubquery)->count();
         $completedCount = (clone $baseQuery)->whereIn('id', $completedSubquery)->count();
-        $allCount       = (clone $baseQuery)->count();
-        $submittablePendingCount = count($this->getSubmittablePendingBusinessIds($request));
+        $allCount       = $pendingCount + $completedCount;
+        $submittablePendingCount = $this->submittableBusinesses($request)->count();
 
         $activeTab = $request->get('tab', 'pending');
         if (!in_array($activeTab, ['pending', 'completed', 'all'])) {
@@ -1381,7 +1388,9 @@ class ContentGenerationController extends Controller
         $businesses = $query->orderBy('id', 'desc')->paginate($perPage)->withQueryString();
 
         $businessIds = $businesses->pluck('id')->toArray();
-        $queueItems  = AiContentQueue::where('resource_type', 'business')
+        $queueItems = AiContentQueue::select(['id', 'resource_id', 'content_field', 'status', 'updated_at', 'error_message'])
+            ->selectRaw('SUBSTR(result, 1, 120) AS result')
+            ->where('resource_type', 'business')->orderByDesc('id')
             ->whereIn('resource_id', $businessIds)
             ->get()
             ->groupBy('resource_id');
@@ -1412,7 +1421,11 @@ class ContentGenerationController extends Controller
 
         $batchSize = (int)(WebSetting::where('key', 'ai_batch_size')->value('value') ?: 1);
 
+        $recentImports = DB::table('business_imports')->where('user_id', auth()->id())
+            ->orderByDesc('id')->limit(5)->get();
+
         return view('Admin.content-generation.businesses', compact(
+            'recentImports',
             'businesses', 'fieldStatusMap', 'categories', 'fields', 'configuredPrompts', 'lastPollAt', 'batchSize',
             'activeTab', 'pendingCount', 'completedCount', 'allCount', 'perPage', 'submittablePendingCount'
         ));
@@ -1487,7 +1500,7 @@ class ContentGenerationController extends Controller
 
         $pendingCount   = (clone $baseQuery)->where($noLogoCondition)->count();
         $completedCount = (clone $baseQuery)->where($hasLogoCondition)->count();
-        $allCount       = (clone $baseQuery)->count();
+        $allCount       = $pendingCount + $completedCount;
 
         $activeTab = $request->get('tab', 'pending');
         if (!in_array($activeTab, ['pending', 'completed', 'all'])) {
@@ -1920,7 +1933,7 @@ class ContentGenerationController extends Controller
         $fields   = $request->fields;
 
         if ($submitAllPending) {
-            $businessIds = $this->getSubmittablePendingBusinessIds($request);
+            $businessIds = $this->submittableBusinesses($request)->orderByDesc('id')->pluck('id')->all();
             if (empty($businessIds)) {
                 return back()->with('warning', 'No non-processing pending businesses found to submit.');
             }
@@ -1938,7 +1951,7 @@ class ContentGenerationController extends Controller
         // ---------------------------------------------------------------------
         if ($provider === 'manual') {
             $chunks = array_chunk($businessIds, $batchSize);
-            $createdJobs = [];
+            $countJobs = 0;
 
             $allFields = self::CONTENT_FIELDS;
             $isAll = empty(array_diff($allFields, $fields));
@@ -1951,10 +1964,10 @@ class ContentGenerationController extends Controller
                     'websites',
                     'category.translation' => fn($q) => $q->where('lang_id', 1),
                     'category.parent.translation' => fn($q) => $q->where('lang_id', 1),
-                ])->whereIn('id', $chunk)->get();
+                ])->whereIn('id', $chunk)->get()->keyBy('id');
 
                 foreach ($chunk as $bizId) {
-                    $b = $businessModels->firstWhere('id', $bizId);
+                    $b = $businessModels->get($bizId);
                     if (!$b) continue;
                     $bName = optional($b->translations->first())->name ?? $b->name ?? 'Business #' . $bizId;
                     // Official business URL only — never affiliate link!
@@ -2007,32 +2020,41 @@ class ContentGenerationController extends Controller
                     'businesses'       => $businessesData,
                 ];
 
-                $batchJob = AiBatchJob::create([
-                    'provider'      => 'manual',
-                    'batch_id'      => $batchJobCode,
-                    'prompt_type'   => implode(',', $fields),
-                    'status'        => 'pending',
-                    'submitted_at'  => now(),
-                    'total_items'   => count($businessesData) * count($fields),
-                    'input_payload' => json_encode($inputPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
-                ]);
+                $batchJob = DB::transaction(function () use ($batchJobCode, $fields, $businessesData, $inputPayload) {
+                    $batchJob = AiBatchJob::create([
+                        'provider'      => 'manual',
+                        'batch_id'      => $batchJobCode,
+                        'prompt_type'   => implode(',', $fields),
+                        'status'        => 'pending',
+                        'submitted_at'  => now(),
+                        'total_items'   => count($businessesData) * count($fields),
+                        'input_payload' => json_encode($inputPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
+                    ]);
 
-                foreach ($businessesData as $bItem) {
-                    foreach ($fields as $field) {
-                        AiContentQueue::create([
-                            'batch_job_id'      => $batchJob->id,
-                            'resource_type'     => 'business',
-                            'resource_id'       => $bItem['business_id'],
-                            'content_field'     => $field,
-                            'openai_request_id' => "biz_{$bItem['business_id']}_{$field}",
-                            'status'            => 'pending',
-                        ]);
+                    $rows = [];
+                    $timestamp = now();
+                    foreach ($businessesData as $bItem) {
+                        foreach ($fields as $field) {
+                            $rows[] = [
+                                'batch_job_id'      => $batchJob->id,
+                                'resource_type'     => 'business',
+                                'resource_id'       => $bItem['business_id'],
+                                'content_field'     => $field,
+                                'openai_request_id' => "biz_{$bItem['business_id']}_{$field}",
+                                'status'            => 'pending',
+                                'created_at' => $timestamp,
+                                'updated_at' => $timestamp,
+                            ];
+                        }
                     }
-                }
-                $createdJobs[] = $batchJob;
+                    foreach (array_chunk($rows, 100) as $group) {
+                        AiContentQueue::insert($group);
+                    }
+                    return $batchJob;
+                });
+                $countJobs++;
             }
 
-            $countJobs = count($createdJobs);
             return redirect()->route('content-gen.batch-jobs')->with('success', "Created {$countJobs} manual batch job(s) ({$batchSize} businesses per batch). You can now download the JSONs and upload the results!");
         }
 
@@ -2245,11 +2267,12 @@ class ContentGenerationController extends Controller
             $tab = 'pending';
         }
 
-        $onlyPendingCount = AiBatchJob::where('status', 'pending')->count();
-        $processingCount  = AiBatchJob::where('status', 'processing')->count();
-        $pendingCount     = $onlyPendingCount + $processingCount;
-        $completedCount   = AiBatchJob::where('status', 'completed')->count();
-        $totalCount       = AiBatchJob::count();
+        $counts = AiBatchJob::selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status');
+        $onlyPendingCount = (int) $counts->get('pending', 0);
+        $processingCount = (int) $counts->get('processing', 0);
+        $pendingCount = $onlyPendingCount + $processingCount;
+        $completedCount = (int) $counts->get('completed', 0);
+        $totalCount = $counts->sum();
 
         $pageSizes = [30, 100, 200, 500];
         $perPage = filter_var($request->query('per_page'), FILTER_VALIDATE_INT);

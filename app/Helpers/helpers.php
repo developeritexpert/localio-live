@@ -537,6 +537,36 @@ function getBusinessesWithStartingPrice($businesses)
 
     return $result;
 }
+// The normal store owns expiry and invalidation. Memcached is an optional
+// read-through layer only for public, rebuildable data.
+function publicContentCache(string $key, int $seconds, Closure $load)
+{
+    $useMemory = app()->bound('config') && config('cache.content_memcached', false);
+    $memory = null;
+    if ($useMemory) {
+        try {
+            $memory = cache()->store('memcached');
+            $value = $memory->get($key);
+            if ($value !== null) {
+                return $value;
+            }
+        } catch (\Throwable $e) {
+            $memory = null;
+        }
+    }
+
+    $value = cache()->remember($key, $seconds, $load);
+    if ($memory !== null) {
+        try {
+            $memory->put($key, $value, min(60, $seconds));
+        } catch (\Throwable $e) {
+            // A cache outage must not fail a public page or repeat the query.
+        }
+    }
+
+    return $value;
+}
+
 function invalidateStaticTexts(): void
 {
     // Existing dictionaries expire naturally. A new generation also refreshes
@@ -555,7 +585,7 @@ function static_text($key, $replace = [])
         'static_texts_generation', fn() => bin2hex(random_bytes(12))
     ));
     $cacheKey = "static_texts_{$generation}_{$langId}";
-    $all = pageLookup($cacheKey, fn() => cache()->remember($cacheKey, now()->addHours(6), function () use ($langId) {
+    $all = pageLookup($cacheKey, fn() => publicContentCache($cacheKey, 21600, function () use ($langId) {
         $query = StaticContentKey::query()->select('id', 'key', 'default_value');
         if ($langId !== 1) {
             $query->with(['translations' => fn($q) => $q->where('lang_id', $langId)
