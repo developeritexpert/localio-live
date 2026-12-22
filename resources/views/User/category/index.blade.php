@@ -329,17 +329,4 @@
         $('body').addClass('CatgryPgCls');
     });
 </script>
-<script>
-    public function selectCategory($categoryId)
-{
-    $this->selectedCategoryId = $categoryId;
-
-    usleep(400000); // 0.4 sec artificial delay — sirf better UX feel ke liye
-
-    $this->subCategories = Category::where('parent_id', $categoryId)
-        ->where('status', 1)
-        ->with('translations', 'imageMedia')
-        ->get();
-}
-</script>
 @endsection

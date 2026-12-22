@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Models\Business;
 use App\Models\Category;
+use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
 class CategorySidebar extends Component
@@ -35,9 +36,7 @@ class CategorySidebar extends Component
             ->whereHas('translations', function ($q) use ($lang_id) {
                 $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
             })
-            ->with(['translations' => function ($q) use ($lang_id) {
-                $q->where('lang_id', $lang_id);
-            }, 'imageMedia'])
+            ->with($this->boxTranslations($lang_id))
             ->get();
 
         $this->subCategories = $this->withTopBusinesses($parents, $lang_id, $country_id);
@@ -59,12 +58,21 @@ class CategorySidebar extends Component
             ->whereHas('translations', function ($q) use ($lang_id) {
                 $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
             })
-            ->with(['translations' => function ($q) use ($lang_id) {
-                $q->where('lang_id', $lang_id);
-            }, 'imageMedia'])
+            ->with($this->boxTranslations($lang_id))
             ->get();
 
         $this->subCategories = $this->withTopBusinesses($categories, $lang_id, $country_id);
+    }
+
+    private function boxTranslations($langId): array
+    {
+        // Keep the original unfiltered hasOne fallback separate from the localized copy.
+        $fields = ['id', 'category_id', 'lang_id', 'name', 'slug', 'all_categories_description', 'description'];
+
+        return [
+            'translations' => fn ($query) => $query->select($fields)->where('lang_id', $langId),
+            'translation' => fn ($query) => $query->select($fields),
+        ];
     }
 
     private function withTopBusinesses($categories, $lang_id, $country_id)
@@ -74,9 +82,9 @@ class CategorySidebar extends Component
         }
 
         $ids = $categories->modelKeys();
-        $children = Category::whereIn('parent_id', $ids)->where('status', 1)->get(['id', 'parent_id']);
+        $children = Category::whereIn('parent_id', $ids)->where('status', 1)->toBase()->get(['id', 'parent_id']);
         $childrenByParent = $children->groupBy('parent_id');
-        $allCatIds = array_merge($ids, $children->modelKeys());
+        $allCatIds = array_merge($ids, $children->pluck('id')->all());
 
         $businesses = Business::select([
             'id', 'category_id', 'admin_rating', 'affiliate_link', 'is_affiliate', 'icon_id',
@@ -99,33 +107,44 @@ class CategorySidebar extends Component
                         $cq->where('country_id', $country_id);
                     });
             })
-            ->with([
-                'websites:id,business_id,is_affiliate',
-                'translations' => fn($q) => $q->select('id', 'business_id', 'lang_id', 'name', 'slug')
-                    ->where('lang_id', $lang_id),
-                'subCategories' => function ($q) {
-                    $q->select('categories.id');
-                }
-            ])
+            ->withExists(['websites as website_affiliate' => fn ($q) => $q->where('is_affiliate', 1)])
             ->withCount(['reviews as active_reviews_count' => function ($q) {
                 $q->where('status', 'active');
             }])
             ->withAvg(['reviews as average_rating' => function ($q) {
                 $q->where('status', 'active');
             }], 'rating')
-            ->get();
+            ->toBase()->get()->keyBy('id');
 
-        // A business may appear in several categories, but only once per box.
+        // Rank compact rows. Reuse the existing rating accessor without hydrating every business.
+        $ratingModel = new Business();
         $byCategory = [];
-        foreach ($businesses as $business) {
-            $business->average_rating = $business->display_rating ?? 0.0;
-            $memberships = $business->subCategories->modelKeys();
-            $memberships[] = $business->category_id;
-            foreach ($memberships as $id) {
-                $byCategory[$id][$business->id] = $business;
-            }
+        $candidates = [];
+        foreach ($businesses as $row) {
+            $ratingModel->setRawAttributes((array) $row);
+            $candidate = (object) [
+                'id' => $row->id,
+                'is_affiliate' => !empty($row->is_affiliate) || !empty($row->affiliate_link) || $row->website_affiliate,
+                'average_rating' => $ratingModel->display_rating ?? 0.0,
+                'active_reviews_count' => $row->active_reviews_count,
+            ];
+            $candidates[$row->id] = $candidate;
+            $byCategory[$row->category_id][$row->id] = $candidate;
         }
 
+        // Business::subCategories excludes parent categories. Only IDs are needed here.
+        $memberships = DB::table('business_sub_category as link')
+            ->join('categories as c', 'c.id', '=', 'link.category_id')
+            ->whereNotNull('c.parent_id')
+            ->whereIntegerInRaw('link.category_id', $allCatIds)
+            ->whereIntegerInRaw('link.business_id', $businesses->keys()->all())
+            ->get(['link.business_id', 'link.category_id']);
+        foreach ($memberships as $link) {
+            $byCategory[$link->category_id][$link->business_id] = $candidates[$link->business_id];
+        }
+
+        $selections = [];
+        $selectedRows = [];
         foreach ($categories as $category) {
             $subcategories = $childrenByParent->get($category->id, collect());
             $direct = $byCategory[$category->id] ?? [];
@@ -138,7 +157,20 @@ class CategorySidebar extends Component
             if ($direct) {
                 $groups[] = $direct;
             }
-            $category->top_businesses = $this->selectTopBusinessesForCategory($groups);
+            $selected = $this->selectTopBusinessesForCategory($groups);
+            $selections[$category->id] = $selected->pluck('id');
+            foreach ($selected as $winner) {
+                $selectedRows[$winner->id] = $businesses[$winner->id];
+            }
+        }
+
+        // Hydrate each winning business once, even when it appears in several boxes.
+        $cards = Business::hydrate(array_values($selectedRows))->load([
+            'translations' => fn ($q) => $q->select('id', 'business_id', 'lang_id', 'name', 'slug')
+                ->where('lang_id', $lang_id),
+        ])->keyBy('id');
+        foreach ($categories as $category) {
+            $category->top_businesses = $selections[$category->id]->map(fn ($id) => $cards[$id]);
         }
 
         return $categories;
