@@ -1162,15 +1162,22 @@ public function updateLine(Request $request)
     // dd($request->all());
 
     try {
-        StaticContentKey::updateOrCreate(
-            ['key' => 'faq_title'],
-            ['default_value' => $request->title]
-        );
+        DB::transaction(function () use ($request) {
+            $title = StaticContentKey::updateOrCreate(
+                ['key' => 'faq_title'],
+                ['default_value' => $request->title]
+            );
 
-        StaticContentKey::updateOrCreate(
-            ['key' => 'faq_description'],
-            ['default_value' => $request->description]
-        );
+            $description = StaticContentKey::updateOrCreate(
+                ['key' => 'faq_description'],
+                ['default_value' => $request->description]
+            );
+
+            if ($title->wasRecentlyCreated || $title->wasChanged('default_value')
+                || $description->wasRecentlyCreated || $description->wasChanged('default_value')) {
+                DB::afterCommit(static fn () => invalidateStaticTexts());
+            }
+        });
 
         return response()->json(['success' => true]);
     } catch (\Exception $e) {

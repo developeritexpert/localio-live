@@ -140,7 +140,7 @@ verifyImport($zips->getStatus('imp_2')['processed_files'] === 10, 'scheduled sli
 verifyImport($tester->execute(['--cleanup' => true]) === 0 && $zips->getStatus('imp_2')['status'] === 'queued', 'retain pending work');
 echo "Scheduler checks passed\n";
 
-$app['config']['cache.content_memcached'] = true;
+$app['config']['cache.app_data_store'] = 'memcached';
 $cache = new class extends Illuminate\Cache\Repository {
     public bool $broken = false;
     public $fast;
@@ -159,7 +159,7 @@ $app->instance('cache', $cache);
 $loads = 0;
 $load = function () use (&$loads) { return ['calls' => ++$loads]; };
 verifyImport(publicContentCache('dictionary', 120, $load) === ['calls' => 1], 'fill cache');
-verifyImport($cache->fast->has('dictionary'), 'fast store was populated');
+verifyImport($cache->fast->has('localio:data:v1:'.hash('sha256', 'dictionary')), 'fast store was populated');
 $cache->broken = true;
 verifyImport(publicContentCache('dictionary', 120, $load) === ['calls' => 1], 'normal store fallback');
 verifyImport(publicContentCache('next', 120, $load) === ['calls' => 2], 'unavailable store loads once');

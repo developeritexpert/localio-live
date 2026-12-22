@@ -27,18 +27,23 @@ class CategoryController extends Controller
     {
         $lang = Session::get('current_lang');
         $lang_id = getCurrentLanguageID();
-        $categoryImages = CategoryPageContent::where('lang_id', 1)
-            ->whereIn('meta_key', ['header_image', 'header_bg_image'])
-            ->get();
+        [$categoryImages, $headerImage, $backgroundImage, $categoriesContents] = \App\Services\PublicDataCache::editorial(
+            "category-index:v1:$lang_id", 60, function () use ($lang_id) {
+                $categoryImages = CategoryPageContent::where('lang_id', 1)
+                    ->whereIn('meta_key', ['header_image', 'header_bg_image'])
+                    ->get();
 
-        $headerImage = $categoryImages->where('meta_key', 'header_image')->first();
-        $backgroundImage = $categoryImages->where('meta_key', 'header_bg_image')->first();
+                $headerImage = $categoryImages->where('meta_key', 'header_image')->first();
+                $backgroundImage = $categoryImages->where('meta_key', 'header_bg_image')->first();
 
-        $categoriesContents = CategoryPageContent::where('lang_id', $lang_id)->where('type', 'text')->pluck('meta_value', 'meta_key');
+                $categoriesContents = CategoryPageContent::where('lang_id', $lang_id)->where('type', 'text')->pluck('meta_value', 'meta_key');
 
-        if ($categoriesContents->isEmpty()) {
-            $categoriesContents = CategoryPageContent::where('lang_id', 1)->where('type', 'text')->pluck('meta_value', 'meta_key');
-        }
+                if ($categoriesContents->isEmpty()) {
+                    $categoriesContents = CategoryPageContent::where('lang_id', 1)->where('type', 'text')->pluck('meta_value', 'meta_key');
+                }
+                return [$categoryImages, $headerImage, $backgroundImage, $categoriesContents];
+            }
+        );
         // $categories = Category::whereHas('translations', function ($query) use ($lang_id) {
         //     $query->where('lang_id', $lang_id);
         // })

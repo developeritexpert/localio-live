@@ -217,7 +217,7 @@
     $lang = getCurrentLocale();
     $currentCountryId = getCurrentCountry();
 
-    $layoutChrome = Cache::remember("layout_chrome_v1_{$lang_id}_{$currentCountryId}", 600, function () use ($lang_id) {
+    $layoutChrome = \App\Services\PublicDataCache::editorial("layout_chrome_v1_{$lang_id}_{$currentCountryId}", 600, function () use ($lang_id) {
         $headerLogo = \App\Models\HeaderContent::where([['lang_id', 1], ['meta_key', 'header_logo']])->first();
         $headerContent = \App\Models\HeaderContent::where([['lang_id', $lang_id], ['type', 'text']])->pluck('meta_value', 'meta_key');
         if ($headerContent->isEmpty()) {

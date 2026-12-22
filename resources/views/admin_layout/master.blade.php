@@ -1054,9 +1054,7 @@
                                             </div>
                                             <div class="dropdown-inner">
                                                 <ul class="link-list">
-                                                    <li><a href="{{ url('/logout') }}"><em
-                                                                class="icon ni ni-signout"></em><span>Sign
-                                                                out</span></a></li>
+                                                    <li><x-logout-form :dashboard="true" /></li>
                                                 </ul>
                                             </div>
                                         </div>

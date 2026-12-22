@@ -553,30 +553,7 @@ function getBusinessesWithStartingPrice($businesses)
 // read-through layer only for public, rebuildable data.
 function publicContentCache(string $key, int $seconds, Closure $load)
 {
-    $useMemory = app()->bound('config') && config('cache.content_memcached', false);
-    $memory = null;
-    if ($useMemory) {
-        try {
-            $memory = cache()->store('memcached');
-            $value = $memory->get($key);
-            if ($value !== null) {
-                return $value;
-            }
-        } catch (\Throwable $e) {
-            $memory = null;
-        }
-    }
-
-    $value = cache()->remember($key, $seconds, $load);
-    if ($memory !== null) {
-        try {
-            $memory->put($key, $value, min(60, $seconds));
-        } catch (\Throwable $e) {
-            // A cache outage must not fail a public page or repeat the query.
-        }
-    }
-
-    return $value;
+    return \App\Services\PublicDataCache::remember($key, $seconds, $load);
 }
 
 function invalidateStaticTexts(): void

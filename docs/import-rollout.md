@@ -31,7 +31,7 @@ The standalone checks use temporary data only. The first uses real queue and dat
        resources/views/Admin/content-generation/batch-jobs.blade.php
 
 3. Check php artisan schedule:list for batch-results:process every minute and daily cleanup. A dedicated queue daemon is unnecessary. Keep CACHE_DRIVER=file, SESSION_DRIVER=file and QUEUE_CONNECTION=sync.
-4. For the optional translation cache, confirm Memcached in the web PHP runtime and use a distinct CACHE_PREFIX per environment before enabling CONTENT_MEMCACHED=true. Rebuild cached configuration if applicable. The default is off. Never flush the shared Memcached service.
+4. For the optional translation cache, confirm Memcached in the web PHP runtime and use a distinct CACHE_PREFIX per environment before enabling APP_DATA_CACHE_STORE=memcached (see [public data cache](public-data-cache.md)). Rebuild cached configuration if applicable. The default is off. Never flush the shared Memcached service.
 
 ## Staging acceptance
 
@@ -45,4 +45,4 @@ The standalone checks use temporary data only. The first uses real queue and dat
 
 Business chunks commit independently. After three failed attempts the import is marked failed. Earlier committed records remain. Review the import ID and logs before re-uploading. Reconcile existing records before enabling updates. Completed and failed records and remaining payloads expire after seven days through daily cleanup. ZIP progress is checkpointed after each JSON entry and relies on existing result deduplication on crash recovery.
 
-For a cache issue, disable CONTENT_MEMCACHED and refresh cached configuration. For a worker issue, stop new uploads and pause this import command while investigating. Allow the running slice to finish, back up both import tables and storage/app/batch_zip_imports, and restore the previous files together. Keep the new tables until pending work has been reconciled. The old scheduler cannot process the new business queue and may process entire ZIP archives in one run. Rolling back application code does not undo committed business edits.
+For a cache issue, set APP_DATA_CACHE_STORE=file and refresh cached configuration. For a worker issue, stop new uploads and pause this import command while investigating. Allow the running slice to finish, back up both import tables and storage/app/batch_zip_imports, and restore the previous files together. Keep the new tables until pending work has been reconciled. The old scheduler cannot process the new business queue and may process entire ZIP archives in one run. Rolling back application code does not undo committed business edits.

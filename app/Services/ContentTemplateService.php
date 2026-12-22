@@ -955,6 +955,20 @@ class ContentTemplateService
             }
         }
 
+        // Only the unassigned default is independent of the entity and visitor.
+        if (!app()->bound('cache') || !app()->bound('request') || !request()->isMethod('GET')
+            || request()->is('admin-dashboard/*')) {
+            return self::defaultTemplate($fieldKey, $langId, $sectionGroup);
+        }
+
+        return PublicDataCache::editorial(
+            'template:'.serialize([$fieldKey, $langId, $sectionGroup]), 120,
+            fn () => self::defaultTemplate($fieldKey, $langId, $sectionGroup)
+        );
+    }
+
+    private static function defaultTemplate(string $fieldKey, int $langId, ?string $sectionGroup): ?ContentTemplate
+    {
         // 2. Default to Option #1 on frontend if not assigned or deleted
         // Note: We DO NOT persist this to ContentTemplateAssignment so backend continues to show "-"
         $query = ContentTemplate::where('field_key', $fieldKey)

@@ -46,7 +46,9 @@ Route::get('/switch-language/{lang_code}', [ViewController::class, 'changeLangua
 // Route for search results page
 
 
-Route::get('/logout', [AuthenticationController::class, 'logout'])->name('logout');
+Route::post('/logout', [AuthenticationController::class, 'logout'])
+    ->middleware('auth:web')
+    ->name('logout');
 Route::post('loginprocc', [AuthenticationController::class, 'loginProcc'])->name('login_process');
 Route::get('admin/verify-2fa', [AuthenticationController::class, 'showAdmin2faForm'])->name('admin.2fa.show');
 Route::post('admin/verify-2fa', [AuthenticationController::class, 'verifyAdmin2fa'])->name('admin.2fa.verify');
