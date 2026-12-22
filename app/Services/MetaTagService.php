@@ -1054,4 +1054,48 @@ class MetaTagService
 
         return trim(preg_replace('/\s+/', ' ', $clean));
     }
+
+    /**
+     * Read-only, cached SEO title & description resolver for the Claim Business page.
+     * Never writes to the database during public GET requests.
+     *
+     * @return array{title: string, description: string}
+     */
+    public static function resolveClaimBusinessMeta(int $langId = 1): array
+    {
+        $langId = $langId > 0 ? $langId : 1;
+        $version = \Illuminate\Support\Facades\Cache::rememberForever(
+            'meta_rule_claim_business_ver',
+            fn () => 'v1'
+        );
+        $cacheKey = "meta_rule_claim_business_{$version}_{$langId}";
+
+        return \Illuminate\Support\Facades\Cache::remember($cacheKey, 3600, function () use ($langId) {
+            $defaults = MetaTagRule::getDefaultsFor('claim_business');
+
+            try {
+                $rule = MetaTagRule::where('entity_type', 'claim_business')
+                    ->where('lang_id', $langId)
+                    ->first();
+
+                if (!$rule && $langId !== 1) {
+                    $rule = MetaTagRule::where('entity_type', 'claim_business')
+                        ->where('lang_id', 1)
+                        ->first();
+                }
+            } catch (\Throwable $e) {
+                $rule = null;
+            }
+
+            $rawTitle = trim((string) ($rule?->title_primary ?: $defaults['title_primary']));
+            $rawDesc = trim((string) ($rule?->description_primary ?: $defaults['description_primary']));
+
+            $context = self::getGlobalContext($langId);
+
+            return [
+                'title' => self::replacePlaceholders($rawTitle, $context) ?: $defaults['title_primary'],
+                'description' => self::replacePlaceholders($rawDesc, $context) ?: $defaults['description_primary'],
+            ];
+        });
+    }
 }

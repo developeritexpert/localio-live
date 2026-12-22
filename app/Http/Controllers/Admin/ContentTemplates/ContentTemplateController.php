@@ -226,6 +226,43 @@ class ContentTemplateController extends Controller
     public function businessDiscussions(Request $request) { return $this->genericBusinessView($request, 'business_discussions', \App\Services\ContentTemplateService::BUSINESS_DISCUSSIONS_FIELDS, 'Business Discussions'); }
     public function comparison(Request $request) { return $this->genericCategoryView($request, 'comparison', \App\Services\ContentTemplateService::COMPARISON_FIELDS, 'A vs B Comparisons'); }
 
+    /**
+     * Claim Business Page Content Templates (page-level copy per language).
+     */
+    public function claimBusiness(Request $request)
+    {
+        $lang_id = (int) $request->get('lang_id', session('lang_id', 1));
+        $selectedLanguage = Language::find($lang_id);
+        if (!$selectedLanguage) {
+            $selectedLanguage = Language::where('lang_code', 'en-us')->first() ?? Language::first();
+            $lang_id = $selectedLanguage ? (int) $selectedLanguage->id : 1;
+        }
+
+        $languages = Language::where('status', 1)->orderBy('name', 'asc')->get();
+        if ($languages->isEmpty()) {
+            $languages = Language::all();
+        }
+
+        ContentTemplateService::ensureTemplatesExistForLanguage('claim_business', $lang_id);
+
+        $templates = ContentTemplate::where('section_group', 'claim_business')
+            ->where('lang_id', $lang_id)
+            ->orderBy('field_key')
+            ->orderBy('option_number')
+            ->get()
+            ->groupBy('field_key');
+
+        $fieldDefs = ContentTemplateService::CLAIM_BUSINESS_FIELDS;
+
+        return view('Admin.content-templates.claim-business', compact(
+            'templates',
+            'fieldDefs',
+            'languages',
+            'lang_id',
+            'selectedLanguage'
+        ));
+    }
+
     private function genericCategoryView(Request $request, $sectionGroup, $fieldDefs, $title)
     {
         $lang_id = (int) $request->get('lang_id', session('lang_id', 1));
@@ -507,8 +544,9 @@ class ContentTemplateController extends Controller
                     $standard = [
                         'category', 'category_faqs', 'category_discussions',
                         'business_profile', 'business_alternatives', 'business_faqs',
-                        'business_compare', 'business_reviews', 'business_discussions',
-                        'features', 'criteria_ratings', 'comparison'
+                        'business_compare', 'business_reviews', 'business_pricing',
+                        'business_discussions', 'features', 'criteria_ratings',
+                        'comparison', 'claim_business'
                     ];
                     if (in_array($value, $standard) || str_starts_with($value, 'criteria_ratings_')) {
                         return true;
@@ -567,6 +605,10 @@ class ContentTemplateController extends Controller
             }
         }
 
+        if ($request->section_group === 'claim_business') {
+            ContentTemplateService::invalidateClaimBusinessCache();
+        }
+
         return redirect()->back()
             ->with('success', "Template Option #{$template->option_number} created successfully." . ($request->filled('assign_to_business_id') ? " Assigned to selected business(es)." : ""))
             ->with('open_manage_field', $request->field_key);
@@ -618,6 +660,10 @@ class ContentTemplateController extends Controller
             }
         }
 
+        if ($template->section_group === 'claim_business') {
+            ContentTemplateService::invalidateClaimBusinessCache();
+        }
+
         return redirect()->back()
             ->with('success', "Template Option #{$template->option_number} updated successfully." . ($request->filled('assign_to_business_id') ? " Assigned to selected business(es)." : ""))
             ->with('open_manage_field', $template->field_key);
@@ -635,6 +681,10 @@ class ContentTemplateController extends Controller
         $deletedOptionNumber = $template->option_number;
 
         $template->delete();
+
+        if ($sectionGroup === 'claim_business') {
+            ContentTemplateService::invalidateClaimBusinessCache();
+        }
 
         // Renumber remaining options sequentially (1..N)
         $remainingTemplates = ContentTemplate::where('section_group', $sectionGroup)
