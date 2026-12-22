@@ -61,8 +61,6 @@
                             <a href="{{ route('write-review', ['locale' => app()->getLocale()]) }}"
                                 class="cta cta_trans">Write review</a>
                             <x-user-profile />
-                            <!-- <a href="{{ url('/logout') }}"
-                                        class="cta cta_orange">{{ $headerContent['sign_out_btn_lable'] ?? 'Sign out' }}</a> -->
                             @endif
                         </div>
                     </div>
@@ -315,9 +313,7 @@
                                         </div>
 
                                         <div class="dash-icon">
-                                            <a class="dropdown-item" href="{{ route('logout') }}">
-                                                <i class="fa fa-power-off"></i>Sign out
-                                            </a>
+                                            <x-logout-form />
                                         </div>
                                     </div>
                                 </div>

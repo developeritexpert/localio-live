@@ -13,7 +13,6 @@ use Illuminate\Support\Facades\Hash;
 use App\Models\User;
 use App\Models\DesignTemplate;
 use App\Models\Basket;
-use  Illuminate\Support\Facades\Session;
 use Laravel\Socialite\Facades\Socialite;
 use App\Models\OtpVerification;
 use App\Mail\ForgetPasswordMail;
@@ -25,7 +24,6 @@ use App;
 use App\Models\Language;
 use App\Models\MetaVendor;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rules\Password;
 
@@ -355,13 +353,11 @@ class AuthenticationController extends Controller
     }
 
 
-    public function logout() {
-        Auth::logout();
-        Session::flush();
-        Artisan::call('cache:clear');
-        Artisan::call('config:clear');
-        Artisan::call('route:clear');
-        Artisan::call('view:clear');
+    public function logout(Request $request)
+    {
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
 
         return redirect()->route('home')->with('success', "You have logged out successfully");
     }

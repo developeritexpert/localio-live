@@ -326,8 +326,7 @@
                     </div>
 
                 <div class="dash-icon">
-                    <a class="dropdown-item" href="{{ route('logout') }}"><i
-                            class="fa fa-power-off"></i>Sign out</a>
+                    <x-logout-form />
                 </div>
             </div>
         </div>
