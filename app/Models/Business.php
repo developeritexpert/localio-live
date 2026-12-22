@@ -238,14 +238,14 @@ class Business extends Model
     }
 
     /**
-     * Resolve display pros & cons respecting the 10-review threshold and primary/parent category restriction.
+     * Resolve display pros & cons respecting the 10-review threshold, primary/parent category
+     * restriction, and the rule that displayed cons can never exceed displayed pros (0 pros => 0 cons).
      *
      * @return array{pros: \Illuminate\Support\Collection, cons: \Illuminate\Support\Collection, aggregated: \Illuminate\Support\Collection}
      */
     public function resolveDisplayProsCons(?int $approvedReviewCount = null, bool $includeFallbackReviewCount = false): array
     {
         $reviewCount = $approvedReviewCount ?? (int) $this->approved_reviews_count;
-        $aggregated = $this->getAggregatedReviewProCons();
 
         $mapManual = function ($items, ?int $fallbackCount = null) {
             return $items->map(function ($item) use ($fallbackCount) {
@@ -264,30 +264,43 @@ class Business extends Model
             })->values();
         };
 
+        $capCons = function ($pros, $cons) {
+            $proCount = $pros->count();
+            return $proCount > 0 ? $cons->take($proCount)->values() : collect();
+        };
+
         if ($reviewCount < 10) {
+            $pros = $mapManual($this->getAllowedProCons('pro'));
+            $cons = $pros->isNotEmpty()
+                ? $capCons($pros, $mapManual($this->getAllowedProCons('con')))
+                : collect();
+
             return [
-                'pros'       => $mapManual($this->getAllowedProCons('pro')),
-                'cons'       => $mapManual($this->getAllowedProCons('con')),
-                'aggregated' => $aggregated,
+                'pros'       => $pros,
+                'cons'       => $cons,
+                'aggregated' => collect(),
             ];
         }
 
+        $aggregated = $this->getAggregatedReviewProCons();
         $pros = $aggregated->where('type', 'pro')->values();
         $cons = $aggregated->where('type', 'con')->values();
 
         if ($aggregated->isEmpty()) {
             $fallbackCount = $includeFallbackReviewCount ? 1 : null;
             $allowedPros = $this->getAllowedProCons('pro');
-            $allowedCons = $this->getAllowedProCons('con');
-            if ($allowedPros->isNotEmpty() || $allowedCons->isNotEmpty()) {
+            if ($allowedPros->isNotEmpty()) {
                 $pros = $mapManual($allowedPros, $fallbackCount);
-                $cons = $mapManual($allowedCons, $fallbackCount);
+                $cons = $mapManual($this->getAllowedProCons('con'), $fallbackCount);
+            } else {
+                $pros = collect();
+                $cons = collect();
             }
         }
 
         return [
             'pros'       => $pros,
-            'cons'       => $cons,
+            'cons'       => $capCons($pros, $cons),
             'aggregated' => $aggregated,
         ];
     }

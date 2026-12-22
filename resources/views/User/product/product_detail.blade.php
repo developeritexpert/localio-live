@@ -1533,7 +1533,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 #featureTabList .feature-tab-link:hover {
                                     color: #002347 !important;
                                     background: transparent !important;
-                                    border-bottom: 2px solid transparent !important;
+                                    border-bottom: 2px solid #002347 !important;
                                 }
                                 #featureTabList .feature-tab-link.active {
                                     background: transparent !important;
