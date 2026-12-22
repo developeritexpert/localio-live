@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Http\Controllers\PublicCacheProbeController;
+use App\Services\PublicPageCachePolicy;
+use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
 use Illuminate\Http\Request;
@@ -30,7 +33,23 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
+        if (config('public_pages.diagnostics') === true) {
+            $this->app['events']->listen(RequestHandled::class, static function (RequestHandled $event) {
+                if ($event->request->getPathInfo() === PublicPageCachePolicy::PILOT && random_int(1, 100) === 1) {
+                    logger()->info('Public page pilot', [
+                        'candidate' => PublicPageCachePolicy::candidateLocale($event->request) !== null,
+                        'blockers' => PublicPageCachePolicy::blockers($event->response),
+                    ]);
+                }
+            });
+        }
+
         $this->routes(function () {
+            // This synthetic endpoint alone runs outside the web group.
+            if ($path = PublicCacheProbeController::path()) {
+                Route::get($path, PublicCacheProbeController::class)->name('public-cache-probe');
+            }
+
             Route::middleware('api')
                 ->prefix('api')
                 ->group(base_path('routes/api.php'));
