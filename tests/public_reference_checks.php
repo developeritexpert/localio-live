@@ -26,7 +26,7 @@ config([
     'cache.default' => 'reference_local',
     'cache.stores.reference_local' => ['driver' => 'file', 'path' => $cachePath],
     'cache.stores.memcached' => ['driver' => 'test_memory'],
-    'cache.content_memcached' => true,
+    'cache.app_data_store' => 'memcached',
     'session.driver' => 'array',
 ]);
 
@@ -124,7 +124,7 @@ checkReference(pageLanguage('fr-be') === null && !$data->country(2), 'Deletion')
 $new = Country::create(['name'=>'Canada','status'=>1]);
 Language::create(['lang_code'=>'en-ca','country_id'=>$new->id,'name'=>'Canada','status'=>1]);
 checkReference($data->footerCountries()->find($new->id)->language->lang_code === 'en-ca', 'Creation');
-config(['cache.content_memcached' => false]);
+config(['cache.app_data_store' => 'file']);
 $data = $newRequest('en-us');
 checkReference(getCurrentCountry() === 1 && $data->footerCountries()->find($new->id)->name === 'Canada', 'File-only lookup');
 $db->flushQueryLog();

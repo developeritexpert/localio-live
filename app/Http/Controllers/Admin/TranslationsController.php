@@ -387,24 +387,33 @@ class TranslationsController extends Controller
         $langId = $lang ? $lang->id : 1;
         $updated = 0;
 
-        foreach ($strings as $item) {
-            $key = $item['key'] ?? null;
-            $val = $item['translated_val'] ?? ($item['value'] ?? null);
+        $changed = false;
+        try {
+            foreach ($strings as $item) {
+                $key = $item['key'] ?? null;
+                $val = $item['translated_val'] ?? ($item['value'] ?? null);
 
-            if ($key && !empty($val)) {
-                $keyModel = StaticContentKey::where('key', $key)->first();
-                if ($keyModel) {
-                    StaticContentTranslation::updateOrCreate(
-                        [
-                            'static_content_key_id' => $keyModel->id,
-                            'lang_id'               => $langId,
-                        ],
-                        [
-                            'value' => $val,
-                        ]
-                    );
-                    $updated++;
+                if ($key && !empty($val)) {
+                    $keyModel = StaticContentKey::where('key', $key)->first();
+                    if ($keyModel) {
+                        $translation = StaticContentTranslation::updateOrCreate(
+                            [
+                                'static_content_key_id' => $keyModel->id,
+                                'lang_id'               => $langId,
+                            ],
+                            [
+                                'value' => $val,
+                            ]
+                        );
+                        $changed = $changed || $translation->wasRecentlyCreated || $translation->wasChanged('value');
+                        $updated++;
+                    }
                 }
+            }
+        } finally {
+            // Earlier rows may already be committed if a later import row fails.
+            if ($changed) {
+                DB::afterCommit(static fn () => invalidateStaticTexts());
             }
         }
 

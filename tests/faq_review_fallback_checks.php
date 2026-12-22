@@ -41,7 +41,7 @@ if (!$app->environment('local', 'testing') || config('database.default') !== 'my
     throw new RuntimeException('Requires a loopback local/test MySQL database.');
 }
 
-config(['session.driver' => 'array', 'cache.default' => 'array', 'cache.content_memcached' => false,
+config(['session.driver' => 'array', 'cache.default' => 'array', 'cache.app_data_store' => 'file',
     'app.debug' => false, 'logging.default' => 'null']);
 DB::beginTransaction();
 try {

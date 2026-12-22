@@ -501,7 +501,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
         }
         // Pre-load heading content so the LCP section renders before Livewire hydration
         $lang_id = getCurrentLanguageID();
-        $topProductContents = \Illuminate\Support\Facades\Cache::remember("top_product_contents_v1_{$lang_id}", 300, function () use ($lang_id) {
+        $topProductContents = \App\Services\PublicDataCache::editorial("top_product_contents_v1_{$lang_id}", 300, function () use ($lang_id) {
             return \App\Models\TopProductContent::where('lang_id', $lang_id)
                 ->pluck('meta_value', 'meta_key')
                 ->toArray();
@@ -517,6 +517,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
         $lang_id=getCurrentLanguageID();
         $comparedProductIds = session()->get('compared_products', []);
         $businesses = Business::with([
+            'websites',
             'category.parent.translations' => function ($query) use ($lang_id) {
                 $query->where('lang_id', $lang_id);
             },
@@ -652,6 +653,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
         }
         
         $businesses = Business::with([
+            'websites',
             'category.ratingCriteria',
             'category.translations' => function ($query) use ($lang_id) {
                 $query->where('lang_id', $lang_id);

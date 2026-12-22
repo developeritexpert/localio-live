@@ -1176,7 +1176,7 @@ class TopRatedProduct extends Component
     public function getTextSectionsProperty()
     {
         $lang_id = $this->lang_id ?: getCurrentLanguageID();
-        return \Illuminate\Support\Facades\Cache::remember("top_rated_text_sections_v1_{$lang_id}", 300, function () use ($lang_id) {
+        return \App\Services\PublicDataCache::editorial("top_rated_text_sections_v1_{$lang_id}", 300, function () use ($lang_id) {
             $content = \App\Models\TopProductContent::where('meta_key', 'top_rated_text_sections')
                 ->where('lang_id', $lang_id)
                 ->first();
@@ -1215,7 +1215,7 @@ class TopRatedProduct extends Component
     public function getFaqsProperty()
     {
         $lang_id = $this->lang_id ?: getCurrentLanguageID();
-        return \Illuminate\Support\Facades\Cache::remember("top_rated_faqs_v1_{$lang_id}", 300, function () use ($lang_id) {
+        return \App\Services\PublicDataCache::editorial("top_rated_faqs_v1_{$lang_id}", 300, function () use ($lang_id) {
             $content = \App\Models\TopProductContent::where('meta_key', 'top_rated_faqs')
                 ->where('lang_id', $lang_id)
                 ->first();
@@ -1251,7 +1251,7 @@ class TopRatedProduct extends Component
     public function getTopProductContentsProperty()
     {
         $lang_id = $this->lang_id ?: getCurrentLanguageID();
-        return \Illuminate\Support\Facades\Cache::remember("top_product_contents_v1_{$lang_id}", 300, function () use ($lang_id) {
+        return \App\Services\PublicDataCache::editorial("top_product_contents_v1_{$lang_id}", 300, function () use ($lang_id) {
             return \App\Models\TopProductContent::where('lang_id', $lang_id)
                 ->pluck('meta_value', 'meta_key')
                 ->toArray();

@@ -427,7 +427,7 @@ class Business extends Model
             return 1;
         }
         if ($this->relationLoaded('websites')) {
-            return $this->websites->contains(fn($w) => !empty($w->is_affiliate)) ? 1 : 0;
+            return $this->websites->contains(fn ($w) => (int) $w->is_affiliate === 1) ? 1 : 0;
         }
         if ($this->exists && method_exists($this, 'websites') && $this->websites()->where('is_affiliate', 1)->exists()) {
             return 1;

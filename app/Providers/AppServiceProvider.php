@@ -68,6 +68,18 @@ class AppServiceProvider extends ServiceProvider
             $model::deleted($invalidate);
         }
 
+        $invalidateEditorial = static function ($model) {
+            $model->getConnection()->afterCommit(static fn () => \App\Services\PublicDataCache::invalidateEditorial());
+        };
+        foreach ([
+            \App\Models\ContentTemplate::class, \App\Models\HeaderContent::class,
+            \App\Models\FooterContent::class, \App\Models\LearnMoreContent::class,
+            \App\Models\TopProductContent::class, \App\Models\CategoryPageContent::class,
+        ] as $model) {
+            $model::saved($invalidateEditorial);
+            $model::deleted($invalidateEditorial);
+        }
+
         if ($this->app->runningInConsole()) {
             return;
         }

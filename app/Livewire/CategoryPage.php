@@ -1367,7 +1367,7 @@ class CategoryPage extends Component
         sort($catIds);
 
         $cacheKey = 'cat_avail_feats_v2_' . md5(implode(',', $catIds)) . '_' . $this->lang_id;
-        $this->memoizedAvailableFeatures = Cache::remember($cacheKey, 120, function () use ($catIds) {
+        $this->memoizedAvailableFeatures = \App\Services\PublicDataCache::remember($cacheKey, 120, function () use ($catIds) {
             // Start at the matching categories instead of checking every feature for membership.
             $linked = DB::table('businesses as b')
                 ->join('business_feature as bf', 'bf.business_id', '=', 'b.id')
