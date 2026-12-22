@@ -1716,17 +1716,17 @@
                                 <!-- Business 1 -->
                                 <div class="d-flex align-items-center gap-2" style="min-width: 0; flex: 1 1 0%;">
                                     <div class="top-product-medium-logo">
-                                        <x-business-logo :business="$comp['business_1']" :name="$comp['business_1_name']" />
+                                        <x-business-logo :business="$comp['business_1'] ?? null" :name="$comp['business_1_name']" :icon="$comp['business_1_icon'] ?? null" />
                                     </div>
 
                                     <div style="min-width: 0;">
                                         <div class="fw-semibold text-dark text-truncate" style="font-size: 13px; color: #1e293b !important;" title="{{ $comp['business_1_name'] }}">
                                             {{ $comp['business_1_name'] }}
                                         </div>
-                                        @if($comp['business_1']->should_show_rating ?? ($comp['business_1_show_rating'] ?? false))
+                                        @if($comp['business_1_show_rating'] ?? ($comp['business_1']->should_show_rating ?? false))
                                         <div class="d-flex align-items-center gap-1" style="font-size: 12px; color: #64748b;">
                                             <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                            <span>{{ formatRating($comp['business_1']->display_rating ?? $comp['business_1_rating']) }}</span>
+                                            <span>{{ formatRating($comp['business_1_rating'] ?? ($comp['business_1']->display_rating ?? null)) }}</span>
                                         </div>
                                         @endif
                                     </div>
@@ -1738,16 +1738,16 @@
                                 <!-- Business 2 -->
                                 <div class="d-flex align-items-center gap-2 justify-content-end" style="min-width: 0; flex: 1 1 0%;">
                                     <div class="top-product-medium-logo">
-                                        <x-business-logo :business="$comp['business_2']" :name="$comp['business_2_name']" />
+                                        <x-business-logo :business="$comp['business_2'] ?? null" :name="$comp['business_2_name']" :icon="$comp['business_2_icon'] ?? null" />
                                     </div>
                                     <div style="min-width: 0;">
                                         <div class="fw-semibold text-dark text-truncate" style="font-size: 13px; color: #1e293b !important;" title="{{ $comp['business_2_name'] }}">
                                             {{ $comp['business_2_name'] }}
                                         </div>
-                                        @if($comp['business_2']->should_show_rating ?? ($comp['business_2_show_rating'] ?? false))
+                                        @if($comp['business_2_show_rating'] ?? ($comp['business_2']->should_show_rating ?? false))
                                         <div class="d-flex align-items-center gap-1" style="font-size: 12px; color: #64748b;">
                                             <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                            <span>{{ formatRating($comp['business_2']->display_rating ?? $comp['business_2_rating']) }}</span>
+                                            <span>{{ formatRating($comp['business_2_rating'] ?? ($comp['business_2']->display_rating ?? null)) }}</span>
                                         </div>
                                         @endif
                                     </div>
@@ -1764,6 +1764,7 @@
                 </div>
 
                 <!-- Interactive Compare Tool (Bottom of Section) -->
+                @if(!empty($allSearchableBusinesses) && count($allSearchableBusinesses) >= 2)
                 @php
                     $resolvedCompTool = \App\Services\ContentTemplateService::resolveCategorySection($category, 'compare_tool', $currentLangId);
                     $compToolHeadline = !empty($resolvedCompTool['headline']) ? $resolvedCompTool['headline'] : (!empty($catTrans->compare_tool_headline)
@@ -1848,6 +1849,7 @@
                         </div>
                     </div>
                 </div>
+                @endif
 
 
             </div>

@@ -532,6 +532,33 @@ class Business extends Model
     }
 
     /**
+     * Limit query to businesses that have a visible rating (display_rating > 0):
+     * either admin_rating > 0 or >= 10 published/active reviews with AVG(rating) > 0.
+     * Uses a cached ID list for the 10+ reviews branch to avoid per-row correlated subqueries.
+     */
+    public function scopeHasDisplayRating($query)
+    {
+        $reviewRatedIds = \Illuminate\Support\Facades\Cache::remember('biz_ids_10_plus_reviews_v1', 300, function () {
+            return \Illuminate\Support\Facades\DB::table('reviews')
+                ->whereIn('status', ['published', 'active'])
+                ->groupBy('business_id')
+                ->havingRaw('COUNT(*) >= 10 AND AVG(rating) > 0')
+                ->pluck('business_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+        });
+
+        return $query->where(function ($q) use ($reviewRatedIds) {
+            if (!empty($reviewRatedIds)) {
+                $q->where('businesses.admin_rating', '>', 0)
+                  ->orWhereIntegerInRaw('businesses.id', $reviewRatedIds);
+            } else {
+                $q->where('businesses.admin_rating', '>', 0);
+            }
+        });
+    }
+
+    /**
      * Whether rating stars and number should be shown.
      */
     public function getShouldShowRatingAttribute(): bool
