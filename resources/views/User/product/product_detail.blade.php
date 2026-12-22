@@ -223,7 +223,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                             </h1>
                                         </div>
                                         @if(!empty($finalBizSubtext))
-                                            <p class="text-muted size18 hide-on-sticky" style="color: #666; font-size: 18px; margin-bottom: 0;">
+                                            <p class="text-muted size18 hide-on-sticky" style="color: #666; font-size: 18px; margin-bottom: 0; text-decoration: none !important;">
                                                 {!! $finalBizSubtext !!}
                                             </p>
                                         @endif
