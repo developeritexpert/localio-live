@@ -2217,27 +2217,27 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                    
                                                     <div class="col-lg-6 col-md-6 col-12">
                                                         <a href="{{ $seoUrl }}" class="comparison-box-link text-decoration-none d-block h-100">
-                                                            <div class="comparison-box p-3 rounded-3 border h-100 d-flex flex-column justify-content-between"
+                                                            <div class="comparison-box p-3 rounded-3 border h-100 d-flex flex-column justify-content-center"
                                                                 style="background-color: #fff !important; border-radius: 12px !important; border: 1px solid #e2e8f0 !important;">
 
-                                                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                                                <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; column-gap: 10px; width: 100%;">
 
                                                                     <div class="d-flex align-items-center gap-2" style="min-width: 0;">
-                                                                        <div class="top-product-medium-logo">
+                                                                        <div class="top-product-medium-logo flex-shrink-0">
                                                                             <x-business-logo :business="$business" :name="$bName" />
                                                                         </div>
 
                                                                         <div style="min-width: 0;">
-                                                                            <div class="fw-semibold text-truncate"
-                                                                                style="font-size: 13px; color: #002347 !important;">
+                                                                            <div class="fw-bold text-truncate"
+                                                                                style="font-size: 13px; color: #002347 !important;" title="{{ $bName }}">
                                                                                 {{ $bName }}
                                                                             </div>
 
                                                                             @if($business->should_show_rating)
                                                                             <div class="d-flex align-items-center gap-1"
-                                                                                style="font-size: 12px; color: #5b6b7a;">
+                                                                                style="font-size: 12px; color: #002347;">
                                                                                 <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                                                                <span>{{ formatRating($business->display_rating) }}</span>
+                                                                                <span class="fw-bold">{{ formatRating($business->display_rating) }}</span>
                                                                             </div>
                                                                             @endif
                                                                         </div>
@@ -2249,25 +2249,31 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                                     </div>
 
                                                                     <div class="d-flex align-items-center gap-2" style="min-width: 0;">
-                                                                        <div class="top-product-medium-logo">
+                                                                        <div class="top-product-medium-logo flex-shrink-0">
                                                                             <x-business-logo :business="$peer" :name="$peerName" />
                                                                         </div>
 
                                                                         <div style="min-width: 0;">
-                                                                            <div class="fw-semibold text-truncate"
-                                                                                style="font-size: 13px; color: #1e293b !important;">
+                                                                            <div class="fw-bold text-truncate"
+                                                                                style="font-size: 13px; color: #002347 !important;" title="{{ $peerName }}">
                                                                                 {{ $peerName }}
                                                                             </div>
 
                                                                             @if($peer->should_show_rating)
                                                                             <div class="d-flex align-items-center gap-1"
-                                                                                style="font-size: 12px; color: #5b6b7a;">
+                                                                                style="font-size: 12px; color: #002347;">
                                                                                 <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                                                                <span>{{ formatRating($peer->display_rating) }}</span>
+                                                                                <span class="fw-bold">{{ formatRating($peer->display_rating) }}</span>
                                                                             </div>
                                                                             @endif
                                                                         </div>
                                                                     </div>
+
+                                                                    <span class="comparison-box-arrow flex-shrink-0 d-inline-flex align-items-center justify-content-center" style="color: #002347;" aria-hidden="true">
+                                                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                                            <polyline points="9 18 15 12 9 6"></polyline>
+                                                                        </svg>
+                                                                    </span>
 
                                                                 </div>
 
