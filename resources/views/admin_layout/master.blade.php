@@ -445,6 +445,11 @@
                                                 <span class="nk-menu-text">Features</span>
                                             </a>
                                         </li>
+                                        <li class="nk-menu-item {{ request()->routeIs('admin.meta-tags.claim-business') ? 'active' : '' }}">
+                                            <a href="{{ route('admin.meta-tags.claim-business') }}" class="nk-menu-link">
+                                                <span class="nk-menu-text">Claim Business</span>
+                                            </a>
+                                        </li>
                                     </ul>
                                 </li>
 
@@ -518,6 +523,11 @@
                                         <li class="nk-menu-item {{ request()->routeIs('admin.content-templates.business-discussions') ? 'active' : '' }}">
                                             <a href="{{ route('admin.content-templates.business-discussions') }}" class="nk-menu-link">
                                                 <span class="nk-menu-text">Business Discussions</span>
+                                            </a>
+                                        </li>
+                                        <li class="nk-menu-item {{ request()->routeIs('admin.content-templates.claim-business') ? 'active' : '' }}">
+                                            <a href="{{ route('admin.content-templates.claim-business') }}" class="nk-menu-link">
+                                                <span class="nk-menu-text">Claim Business</span>
                                             </a>
                                         </li>
                                     </ul>

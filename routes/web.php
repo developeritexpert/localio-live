@@ -525,6 +525,7 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
         Route::get('/business-reviews', [ContentTemplateController::class, 'businessReviews'])->name('admin.content-templates.business-reviews');
         Route::get('/business-pricing', [ContentTemplateController::class, 'businessPricing'])->name('admin.content-templates.business-pricing');
         Route::get('/business-discussions', [ContentTemplateController::class, 'businessDiscussions'])->name('admin.content-templates.business-discussions');
+        Route::get('/claim-business', [ContentTemplateController::class, 'claimBusiness'])->name('admin.content-templates.claim-business');
         Route::get('/criteria-ratings', [ContentTemplateController::class, 'criteriaRatings'])->name('admin.content-templates.criteria-ratings');
         Route::post('/criteria-ratings/copy', [ContentTemplateController::class, 'copyCriteriaTemplates'])->name('admin.content-templates.criteria-ratings.copy');
 
@@ -601,6 +602,9 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
         Route::post('/features/update-single', [MetaTagController::class, 'updateSingleFeatureMeta'])->name('admin.meta-tags.features.update-single');
         Route::post('/features/reset-single', [MetaTagController::class, 'resetFeatureMeta'])->name('admin.meta-tags.features.reset-single');
         Route::post('/features/update-bulk', [MetaTagController::class, 'updateBulkFeaturesMeta'])->name('admin.meta-tags.features.update-bulk');
+
+        // Claim Business Page
+        Route::get('/claim-business', [MetaTagController::class, 'claimBusiness'])->name('admin.meta-tags.claim-business');
     });
 
     // All Categories Page Content Route

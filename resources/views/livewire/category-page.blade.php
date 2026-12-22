@@ -22,6 +22,12 @@
     background-color: #f7f9fb;
     border-bottom: 1px solid #e8eef6;
 }
+        .top-rated-heading-sec.is-subpage {
+            padding-bottom: 18px !important;
+        }
+        .top-rated-heading-sec.is-subpage h1 {
+            margin-bottom: 0 !important;
+        }
 
     </style>
 @endpush
@@ -36,8 +42,11 @@
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
     @endif
+        @php
+            $isFirstCategoryPage = $isFirstPage ?? (((int) ($products->currentPage() ?? ($page ?? 1))) === 1);
+        @endphp
         <!-- section top-rated automaotive -->
-        <section class="top-rated-heading-sec cat_main_page_sec">
+        <section class="top-rated-heading-sec cat_main_page_sec{{ $isFirstCategoryPage ? '' : ' is-subpage' }}">
             <div class="container">
                 <div class=" bread_row row align-items-center mb-2">
                     <div class="col-8 ">
@@ -97,6 +106,7 @@
                                 {{ $applyDynamicVars($baseTitle) }}
                             </h1>
 
+                            @if($isFirstCategoryPage)
                             <p class="size-16 txt-gry">Last updated {{ now()->subDay()->format('F j, Y') }}</p>
                     <div class="host-parra row ">
                         <div class="col-md-6 text-start">
@@ -117,6 +127,7 @@
                             @endif
                         </div>
                     </div>
+                            @endif
                 </div>
             </div>
         </section>
@@ -124,6 +135,7 @@
             style="padding-top:25px !important; background-color: #fdfdfd !important;">
             <div class="top-auto-btm">
                 <div class="container">
+                    @if($isFirstCategoryPage)
                     <div class="d-flex flex-wrap justify-content-between align-items-start" style="margin-bottom: 16px; border-bottom: 1px solid #e8eef6 !important; padding-bottom: 20px;">
                         @php
     $resolvedTopRated = \App\Services\ContentTemplateService::resolveCategorySection($category, 'compare_top_rated', $currentLangId);
@@ -164,6 +176,7 @@
                             </div>
                         </div>
                     </div>
+                    @endif
                     <div class="top-auto-choice">
                         <!-- <div class="top-rated-heading-block" style="padding-bottom: 16px; margin-bottom: 24px; border-bottom: 1px solid #e8eef6 !important;">
                                 <div class="row align-items-start">
