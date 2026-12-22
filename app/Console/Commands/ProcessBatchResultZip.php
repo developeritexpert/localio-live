@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Http\Controllers\Admin\ContentGenerationController;
 use App\Services\BatchZipImportService;
 use App\Services\BusinessImportQueue;
+use App\Services\BatchWorkQueue;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -12,9 +13,9 @@ class ProcessBatchResultZip extends Command
 {
     protected $signature = 'batch-results:process {importId? : Process one slice of a specific ZIP} {--cleanup : Remove old terminal imports}';
 
-    protected $description = 'Run one bounded business or batch ZIP import slice.';
+    protected $description = 'Run one bounded import, manual submission or export slice.';
 
-    public function handle(BatchZipImportService $zips, BusinessImportQueue $businesses): int
+    public function handle(BatchZipImportService $zips, BusinessImportQueue $businesses, BatchWorkQueue $work): int
     {
         // The scheduler and explicit CLI invocations must share the same lock.
         $lock = fopen(storage_path('app/content-import.lock'), 'c+');
@@ -29,6 +30,7 @@ class ProcessBatchResultZip extends Command
         try {
             if ($this->option('cleanup')) {
                 $zips->cleanupExpiredImports();
+                $work->cleanup();
                 DB::table('business_imports')->whereIn('status', ['completed', 'failed'])
                     ->where('updated_at', '<', now()->subDays(7))->delete();
                 return self::SUCCESS;
@@ -42,13 +44,20 @@ class ProcessBatchResultZip extends Command
 
             // Alternate when both queues have work, without wasting idle turns.
             $last = trim(stream_get_contents($lock));
-            $order = $last === 'business' ? ['zip', 'business'] : ['business', 'zip'];
+            $order = match ($last) {
+                'business' => ['work', 'zip', 'business'],
+                'zip' => ['business', 'work', 'zip'],
+                'work' => ['zip', 'business', 'work'],
+                default => ['business', 'zip', 'work'],
+            };
             foreach ($order as $type) {
                 $start = hrtime(true);
                 $cpu = $this->cpuSeconds();
-                $worked = $type === 'zip'
-                    ? $zips->processAllQueued()
-                    : $businesses->runNext(app(ContentGenerationController::class));
+                $worked = match ($type) {
+                    'zip' => $zips->processAllQueued(),
+                    'business' => $businesses->runNext(app(ContentGenerationController::class)),
+                    'work' => $work->runNext(app(ContentGenerationController::class)),
+                };
                 if ($worked) {
                     rewind($lock);
                     ftruncate($lock, 0);
