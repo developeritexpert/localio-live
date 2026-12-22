@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AiBatchJob;
 use App\Services\BusinessImportQueue;
+use App\Services\BatchWorkQueue;
 use App\Models\AiContentQueue;
 use App\Models\AiPrompt;
 use App\Models\Business;
@@ -2129,60 +2130,37 @@ class ContentGenerationController extends Controller
     // -------------------------------------------------------------------------
     // SUBMIT BATCH
     // -------------------------------------------------------------------------
-    public function submitBatch(Request $request)
+    // One transaction per bounded slice, independent of the requested JSON grouping.
+    public function createManualSlice(array $ids, int $batchSize, array $fields, ?string $key = null): int
     {
-        $validFields = array_merge(self::CONTENT_FIELDS, ['content', 'features', 'metatags']);
-        $submitAllPending = $request->boolean('submit_all_pending');
-
-        $rules = [
-            'fields'     => 'required|array|min:1',
-            'fields.*'   => 'string|in:' . implode(',', $validFields),
-            'provider'   => 'required|in:manual,openai,anthropic',
-            'batch_size' => 'nullable|integer|min:1|max:50',
-        ];
-        if (!$submitAllPending) {
-            $rules['business_ids'] = 'required|array|min:1';
-            $rules['business_ids.*'] = 'integer|exists:businesses,id';
+        $chunks = array_chunk($ids, $batchSize);
+        $codes = [];
+        foreach ($chunks as $index => $_) {
+            $codes[] = 'BATCH-MANUAL-' . ($key === null ? strtoupper(Str::random(8))
+                : strtoupper(substr(hash('sha256', $key.':'.$index), 0, 16)));
         }
-        $request->validate($rules);
-
-        $provider = $request->provider;
-        $fields   = $request->fields;
-
-        if ($submitAllPending) {
-            $businessIds = $this->submittableBusinesses($request)->orderByDesc('id')->pluck('id')->all();
-            if (empty($businessIds)) {
-                return back()->with('warning', 'No non-processing pending businesses found to submit.');
+        // A process may have committed the slice just before losing its checkpoint.
+        if ($key !== null && ($existing = AiBatchJob::whereIn('batch_id', $codes)->count())) {
+            if ($existing !== count($codes)) {
+                throw new \RuntimeException('Partial manual batch conflict.');
             }
-        } else {
-            $businessIds = array_values(array_unique($request->business_ids));
+            return $existing;
+        }
+        $businessModels = Business::select('id', 'category_id', 'permanent_url')->with([
+            'translations' => fn($q) => $q->where('lang_id', 1)->select('business_id', 'name'),
+            'websites:business_id,website_url',
+            'category.translation' => fn($q) => $q->where('lang_id', 1),
+            'category.parent.translation' => fn($q) => $q->where('lang_id', 1),
+        ])->whereIn('id', $ids)->get()->keyBy('id');
+
+        if ($businessModels->count() !== count($ids)) {
+            throw new \DomainException('A selected business no longer exists.');
         }
 
-        if ($request->filled('batch_size')) {
-            WebSetting::updateOrCreate(['key' => 'ai_batch_size'], ['value' => (int)$request->batch_size]);
-        }
-        $batchSize = (int) ($request->batch_size ?: (WebSetting::where('key', 'ai_batch_size')->value('value') ?: 1));
-
-        // ---------------------------------------------------------------------
-        // MANUAL BATCH WORKFLOW (Download JSON for ChatGPT & Upload Results)
-        // ---------------------------------------------------------------------
-        if ($provider === 'manual') {
-            $chunks = array_chunk($businessIds, $batchSize);
-            $countJobs = 0;
-
-            $allFields = self::CONTENT_FIELDS;
-            $isAll = empty(array_diff($allFields, $fields));
-            $fieldsValue = $isAll ? 'ALL' : array_values($fields);
-
-            foreach ($chunks as $chunk) {
+        return DB::transaction(function () use ($chunks, $businessModels, $fields, $codes) {
+            $rows = [];
+            foreach ($chunks as $index => $chunk) {
                 $businessesData = [];
-                $businessModels = Business::with([
-                    'translations' => fn($q) => $q->where('lang_id', 1),
-                    'websites',
-                    'category.translation' => fn($q) => $q->where('lang_id', 1),
-                    'category.parent.translation' => fn($q) => $q->where('lang_id', 1),
-                ])->whereIn('id', $chunk)->get()->keyBy('id');
-
                 foreach ($chunk as $bizId) {
                     $b = $businessModels->get($bizId);
                     if (!$b) continue;
@@ -2230,48 +2208,100 @@ class ContentGenerationController extends Controller
                     ];
                 }
 
-                $batchJobCode = 'BATCH-MANUAL-' . strtoupper(Str::random(8));
+                $batchJobCode = $codes[$index];
                 $inputPayload = [
                     'batch_id'         => $batchJobCode,
                     'total_businesses' => count($businessesData),
                     'businesses'       => $businessesData,
                 ];
 
-                $batchJob = DB::transaction(function () use ($batchJobCode, $fields, $businessesData, $inputPayload) {
-                    $batchJob = AiBatchJob::create([
-                        'provider'      => 'manual',
-                        'batch_id'      => $batchJobCode,
-                        'prompt_type'   => implode(',', $fields),
-                        'status'        => 'pending',
-                        'submitted_at'  => now(),
-                        'total_items'   => count($businessesData) * count($fields),
-                        'input_payload' => json_encode($inputPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
-                    ]);
+                $batchJob = AiBatchJob::create([
+                    'provider'      => 'manual',
+                    'batch_id'      => $batchJobCode,
+                    'prompt_type'   => implode(',', $fields),
+                    'status'        => 'pending',
+                    'submitted_at'  => now(),
+                    'total_items'   => count($businessesData) * count($fields),
+                    'input_payload' => json_encode($inputPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+                ]);
 
-                    $rows = [];
-                    $timestamp = now();
-                    foreach ($businessesData as $bItem) {
-                        foreach ($fields as $field) {
-                            $rows[] = [
-                                'batch_job_id'      => $batchJob->id,
-                                'resource_type'     => 'business',
-                                'resource_id'       => $bItem['business_id'],
-                                'content_field'     => $field,
-                                'openai_request_id' => "biz_{$bItem['business_id']}_{$field}",
-                                'status'            => 'pending',
-                                'created_at' => $timestamp,
-                                'updated_at' => $timestamp,
-                            ];
-                        }
+                $timestamp = now();
+                foreach ($businessesData as $bItem) {
+                    foreach ($fields as $field) {
+                        $rows[] = [
+                            'batch_job_id'      => $batchJob->id,
+                            'resource_type'     => 'business',
+                            'resource_id'       => $bItem['business_id'],
+                            'content_field'     => $field,
+                            'openai_request_id' => "biz_{$bItem['business_id']}_{$field}",
+                            'status'            => 'pending',
+                            'created_at' => $timestamp,
+                            'updated_at' => $timestamp,
+                        ];
                     }
-                    foreach (array_chunk($rows, 100) as $group) {
-                        AiContentQueue::insert($group);
-                    }
-                    return $batchJob;
-                });
-                $countJobs++;
+                }
             }
+            foreach (array_chunk($rows, 100) as $group) {
+                AiContentQueue::insert($group);
+            }
+            return count($codes);
+        });
+    }
 
+    public function submitBatch(Request $request)
+    {
+        $validFields = array_merge(self::CONTENT_FIELDS, ['content', 'features', 'metatags']);
+        $submitAllPending = $request->boolean('submit_all_pending');
+
+        $rules = [
+            'fields'     => 'required|array|min:1',
+            'fields.*'   => 'string|in:' . implode(',', $validFields),
+            'provider'   => 'required|in:manual,openai,anthropic',
+            'batch_size' => 'nullable|integer|min:1|max:50',
+        ];
+        if (!$submitAllPending) {
+            $rules['business_ids'] = 'required|array|min:1';
+            $rules['business_ids.*'] = 'integer';
+        }
+        $request->validate($rules);
+
+        $provider = $request->provider;
+        $fields   = array_values(array_unique($request->fields));
+
+        if ($submitAllPending) {
+            $businessIds = $this->submittableBusinesses($request)->orderByDesc('id')
+                ->when($provider === 'manual', fn ($q) => $q->limit(BatchWorkQueue::MAX_IDS + 1))
+                ->pluck('id')->all();
+            if (empty($businessIds)) {
+                return back()->with('warning', 'No non-processing pending businesses found to submit.');
+            }
+        } else {
+            $businessIds = array_values(array_unique(array_map('intval', $request->business_ids)));
+            if (Business::whereIntegerInRaw('id', $businessIds)->count() !== count($businessIds)) {
+                return back()->with('error', 'Invalid business selection.');
+            }
+        }
+
+        if ($request->filled('batch_size')) {
+            WebSetting::updateOrCreate(['key' => 'ai_batch_size'], ['value' => (int)$request->batch_size]);
+        }
+        $batchSize = (int) ($request->batch_size ?: (WebSetting::where('key', 'ai_batch_size')->value('value') ?: 1));
+
+        // ---------------------------------------------------------------------
+        // MANUAL BATCH WORKFLOW (Download JSON for ChatGPT & Upload Results)
+        // ---------------------------------------------------------------------
+        if ($provider === 'manual') {
+            if (count($businessIds) > BatchWorkQueue::DIRECT_LIMIT) {
+                try {
+                    app(BatchWorkQueue::class)->enqueue(auth()->id(), 'create', $businessIds, [
+                        'size' => max(1, min(50, $batchSize)), 'fields' => $fields,
+                    ]);
+                } catch (\DomainException $e) {
+                    return back()->with('error', $e->getMessage());
+                }
+                return redirect()->route('content-gen.batch-jobs')->with('success', 'Manual batches queued. You can close this page and return later.');
+            }
+            $countJobs = $this->createManualSlice($businessIds, $batchSize, $fields);
             return redirect()->route('content-gen.batch-jobs')->with('success', "Created {$countJobs} manual batch job(s) ({$batchSize} businesses per batch). You can now download the JSONs and upload the results!");
         }
 
@@ -3611,7 +3641,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
     /**
      * Build clean payloads in bulk (chunked eager-loading) so 4,000+ batch ZIP exports complete fast without N+1 queries.
      */
-    private function buildCleanBatchPayloadsForJobs($jobs): array
+    public function buildCleanBatchPayloadsForJobs($jobs): array
     {
         $results = [];
         if ($jobs->isEmpty()) {
@@ -3638,9 +3668,9 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             }
 
             $businessesById = !empty($businessIds)
-                ? Business::with([
-                    'translations'                => fn($q) => $q->where('lang_id', 1),
-                    'websites',
+                ? Business::select('id', 'category_id', 'permanent_url')->with([
+                    'translations'                => fn($q) => $q->where('lang_id', 1)->select('business_id', 'name'),
+                    'websites:business_id,website_url',
                     'category.translation'        => fn($q) => $q->where('lang_id', 1),
                     'category.parent.translation' => fn($q) => $q->where('lang_id', 1),
                 ])->whereIn('id', array_values(array_unique($businessIds)))->get()->keyBy('id')
@@ -3804,28 +3834,34 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
     /**
      * Shared batch job query builder for ZIP and direct JSON bulk exports.
      */
-    private function buildBatchJobsDownloadQuery(Request $request)
+    private function exportSelection(Request $request): array
     {
+        $mode = $request->input('status', 'pending');
         $query = AiBatchJob::query();
-
-        if ($request->filled('ids')) {
-            $ids = is_array($request->ids) ? $request->ids : explode(',', (string)$request->ids);
-            $ids = array_filter(array_map('intval', $ids));
-            if (!empty($ids)) {
-                $query->whereIn('id', $ids);
+        if ($request->has('ids')) {
+            $value = $request->input('ids');
+            $ids = is_array($value) ? $value : explode(',', (string) $value);
+            if (!$ids || count($ids) > BatchWorkQueue::MAX_IDS) {
+                throw new \DomainException('Invalid selection size.');
             }
-        } elseif ($request->filled('status') && $request->status !== 'all') {
-            if ($request->status === 'pending') {
-                // Strictly new/undownloaded pending jobs (exclude processing jobs)
-                $query->where('status', 'pending');
-            } else {
-                $query->where('status', $request->status);
+            foreach ($ids as $id) {
+                if (!is_scalar($id) || !ctype_digit((string) $id) || (int) $id < 1) {
+                    throw new \DomainException('Invalid batch selection.');
+                }
             }
-        } elseif (!$request->filled('status')) {
+            $ids = array_unique(array_map('intval', $ids));
+            $mode = 'selected';
+            $query->whereIntegerInRaw('id', $ids);
+        } elseif ($mode === 'pending') {
             $query->where('status', 'pending');
+        } elseif ($mode !== 'all') {
+            throw new \DomainException('Unknown export selection.');
         }
-
-        return $query;
+        $found = $query->orderByDesc('id')->limit(BatchWorkQueue::MAX_IDS + 1)->pluck('id')->all();
+        if (!$found || (isset($ids) && count($ids) !== count($found))) {
+            throw new \DomainException('No matching jobs or selection changed. Refresh the list.');
+        }
+        return [$mode, $found];
     }
 
     /**
@@ -3886,59 +3922,52 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
         ]));
     }
 
-    public function downloadBulkBatchJson(Request $request)
+    public function downloadBulkBatchJson(Request $request, BatchWorkQueue $queue)
     {
-        @set_time_limit(300);
-
-        $jobs = $this->buildBatchJobsDownloadQuery($request)
-            ->orderBy('id', 'desc')
-            ->get();
-
-        if ($jobs->isEmpty()) {
-            return back()->with('error', 'No batch jobs found matching your download criteria.');
+        try {
+            [$mode, $ids] = $this->exportSelection($request);
+            $queue->enqueue(auth()->id(), 'export', $ids, ['mode' => $mode]);
+            return back()->with('success', 'ZIP requested. Check Background tasks for progress or an existing download.');
+        } catch (\DomainException $e) {
+            return back()->with('error', $e->getMessage());
         }
-
-        $statusLabel = $request->filled('ids') ? 'selected' : ($request->status ?: 'pending');
-        $zipFileName = 'batch_jobs_' . $statusLabel . '_' . now()->format('Ymd_His') . '.zip';
-        $zipPath     = tempnam(sys_get_temp_dir(), 'batch_zip_');
-
-        $zip = new \ZipArchive();
-        if ($zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
-            return back()->with('error', 'Failed to create ZIP archive on server.');
-        }
-
-        $payloads = $this->buildCleanBatchPayloadsForJobs($jobs);
-        $usedFilenames = [];
-        foreach ($jobs as $job) {
-            $payload  = $payloads[$job->id] ?? ['batch_id' => $job->batch_id ?: ('BATCH-' . $job->id)];
-            $json     = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            $filename = $this->formatUniqueBatchFilename($job, $usedFilenames);
-
-            $zip->addFromString($filename, $json);
-        }
-
-        $zip->close();
-
-        if ($request->status !== 'all') {
-            $this->markManualPendingJobsAsProcessing($jobs);
-        }
-
-        $response = response()->download($zipPath, $zipFileName, $this->noCacheHeaders([
-            'Content-Type' => 'application/zip',
-        ]))->deleteFileAfterSend(true);
-        $response->setPrivate();
-        $response->headers->set('Cache-Control', 'private, no-store, no-cache, must-revalidate, max-age=0');
-        return $response;
     }
 
-    public function getBulkBatchPayloads(Request $request)
+    public function batchWorkHistory(BatchWorkQueue $queue)
     {
-        @set_time_limit(300);
+        return response()->view('Admin.content-generation.batch-work', [
+            'tasks' => $queue->history(auth()->id()),
+        ], 200, $this->noCacheHeaders());
+    }
 
-        $jobs = $this->buildBatchJobsDownloadQuery($request)
-            ->orderBy('id', 'desc')
-            ->get();
+    public function batchWorkAction(Request $request, BatchWorkQueue $queue, string $task, string $action)
+    {
+        try {
+            if ($action === 'download') {
+                $file = $queue->download(auth()->id(), $task, (int) $request->input('part', 1));
+                $response = response()->download($file, 'Localio-'.basename($file), $this->noCacheHeaders());
+                $response->setPrivate();
+                return $response;
+            }
+            $queue->action(auth()->id(), $task, $action);
+            return back()->with('success', 'Background task updated.');
+        } catch (\DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+    }
 
+    public function getBulkBatchPayloads(Request $request, BatchWorkQueue $queue)
+    {
+        try {
+            [$mode, $ids] = $this->exportSelection($request);
+            if (!$queue->canDownloadDirectly($ids)) {
+                return response()->json(['prepareZip' => true], 413, $this->noCacheHeaders());
+            }
+        } catch (\DomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 422, $this->noCacheHeaders());
+        }
+        $jobs = AiBatchJob::whereIn('id', $ids)->orderByDesc('id')
+            ->get(['id', 'provider', 'status', 'batch_id', 'prompt_type', 'input_payload']);
         $payloads = $this->buildCleanBatchPayloadsForJobs($jobs);
         $usedFilenames = [];
         $items = [];
@@ -3954,7 +3983,7 @@ Return JSON: {\"category_id\": 1, \"category_name\": \"...\", \"subcategory_ids\
             ];
         }
 
-        if ($request->status !== 'all' && !empty($items)) {
+        if ($mode !== 'all' && !empty($items)) {
             $this->markManualPendingJobsAsProcessing($jobs);
         }
 

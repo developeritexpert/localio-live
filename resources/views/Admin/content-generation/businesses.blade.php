@@ -195,6 +195,7 @@
         <form id="batchForm" action="{{ route('content-gen.submit-batch') }}" method="POST">
             @csrf
             <input type="hidden" name="tab" value="{{ $activeTab }}">
+            <p class="text-soft small mb-2">Manual submissions over 25 businesses run in the background. Wait for completion in Batch Jobs before preparing the ZIP.</p>
             <input type="hidden" name="submit_all_pending" id="submitAllPendingInput" value="0">
             <input type="hidden" name="category_id" value="{{ request('category_id') }}">
             <input type="hidden" name="status" value="{{ request('status') }}">
