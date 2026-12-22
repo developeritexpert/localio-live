@@ -1130,78 +1130,88 @@ class CategoryPage extends Component
     public function getPopularComparisonsProperty()
     {
         $lang_id = $this->lang_id;
-        $catIds = [$this->category->id];
-        if ($this->category->parent_id === null) {
-            $childIds = $this->childIds();
-            $catIds = array_merge($catIds, $childIds);
-        }
+        $compLocale = !empty($this->locale) ? $this->locale : (getCurrentLocale() ?: app()->getLocale());
+        $cacheKey = "cat_popular_comp_v1_{$this->category->id}_{$lang_id}_{$this->country_id}_{$compLocale}";
 
-        $topBusinesses = Business::where(function ($q) use ($catIds) {
-                $q->whereIn('category_id', $catIds)
-                  ->orWhereHas('subCategories', function ($subQ) use ($catIds) {
-                      $subQ->whereIn('categories.id', $catIds);
-                  });
-            })
-            ->frontendVisible($lang_id)
-            // A correlated count keeps MySQL on the business/language index instead
-            // of scanning all translation rows before ranking the four candidates.
-            ->whereHas('translations', function ($q) use ($lang_id) {
-                $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
-            }, '>', 0)
-            ->select('id', 'icon_id', 'admin_rating')
-            ->withCount(['reviews as active_reviews_count' => function ($q) {
-                $q->whereIn('status', ['published', 'active']);
-            }])
-            ->withAvg(['reviews as average_rating' => function ($q) {
-                $q->whereIn('status', ['published', 'active']);
-            }], 'rating')
-            ->with(['translations' => function ($q) use ($lang_id) {
-                $q->select('business_id', 'name')->where('lang_id', $lang_id);
-            }])
-            ->orderByDesc('active_reviews_count')
-            ->orderByDesc('average_rating')
-            ->take(4)
-            ->get();
+        return Cache::remember($cacheKey, 300, function () use ($lang_id, $compLocale) {
+            $catIds = [$this->category->id];
+            if ($this->category->parent_id === null) {
+                $childIds = $this->childIds();
+                $catIds = array_merge($catIds, $childIds);
+            }
 
-        $comparisons = [];
-        $count = count($topBusinesses);
-        if ($count >= 2) {
-            $compSlug = $this->category->translations->comparison_slug ?? 'compare';
-            $vsKey = static_text('vs_keyword') ?: 'vs';
-            if (empty($vsKey) || $vsKey === 'vs_keyword') $vsKey = 'vs';
-            $vsKeySlug = Str::slug($vsKey);
-            $compLocale = !empty($this->locale) ? $this->locale : (getCurrentLocale() ?: app()->getLocale());
+            $topBusinesses = Business::where(function ($q) use ($catIds) {
+                    $q->whereIn('category_id', $catIds)
+                      ->orWhereHas('subCategories', function ($subQ) use ($catIds) {
+                          $subQ->whereIn('categories.id', $catIds);
+                      });
+                })
+                ->frontendVisible($lang_id)
+                ->hasDisplayRating()
+                // A correlated count keeps MySQL on the business/language index instead
+                // of scanning all translation rows before ranking the four candidates.
+                ->whereHas('translations', function ($q) use ($lang_id) {
+                    $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
+                }, '>', 0)
+                ->select('id', 'icon_id', 'admin_rating')
+                ->withCount(['reviews as active_reviews_count' => function ($q) {
+                    $q->whereIn('status', ['published', 'active']);
+                }])
+                ->withAvg(['reviews as average_rating' => function ($q) {
+                    $q->whereIn('status', ['published', 'active']);
+                }], 'rating')
+                ->with(['translations' => function ($q) use ($lang_id) {
+                    $q->select('business_id', 'name')->where('lang_id', $lang_id);
+                }])
+                ->orderByDesc('active_reviews_count')
+                ->orderByDesc('average_rating')
+                ->orderByDesc('admin_rating')
+                ->take(4)
+                ->get()
+                ->filter(fn ($b) => $b->should_show_rating)
+                ->values();
 
-            for ($i = 0; $i < $count; $i++) {
-                for ($j = $i + 1; $j < $count; $j++) {
-                    if (count($comparisons) >= 4) break 2;
-                    $b1 = $topBusinesses[$i];
-                    $b2 = $topBusinesses[$j];
-                    $b1Name = $b1->translations->first()->name ?? $b1->name ?? '';
-                    $b2Name = $b2->translations->first()->name ?? $b2->name ?? '';
+            $comparisons = [];
+            $count = $topBusinesses->count();
+            if ($count >= 2) {
+                $compSlug = $this->category->translations->comparison_slug ?? 'compare';
+                $vsKey = static_text('vs_keyword') ?: 'vs';
+                if (empty($vsKey) || $vsKey === 'vs_keyword') $vsKey = 'vs';
+                $vsKeySlug = Str::slug($vsKey);
 
-                    if (!empty($b1Name) && !empty($b2Name)) {
-                        $comparisons[] = [
-                            'business_1' => $b1,
-                            'business_1_name' => $b1Name,
-                            'business_1_rating' => $b1->display_rating,
-                            'business_1_show_rating' => $b1->should_show_rating,
-                            'business_2' => $b2,
-                            'business_2_name' => $b2Name,
-                            'business_2_rating' => $b2->display_rating,
-                            'business_2_show_rating' => $b2->should_show_rating,
-                            'url' => route('product-comparison.seo', [
-                                'locale' => $compLocale,
-                                'comparison_slug' => $compSlug,
-                                'comparison_businesses' => Str::slug($b1Name) . '-' . $vsKeySlug . '-' . Str::slug($b2Name)
-                            ])
-                        ];
+                for ($i = 0; $i < $count; $i++) {
+                    for ($j = $i + 1; $j < $count; $j++) {
+                        if (count($comparisons) >= 4) break 2;
+                        $b1 = $topBusinesses[$i];
+                        $b2 = $topBusinesses[$j];
+                        $b1Name = $b1->translations->first()->name ?? $b1->name ?? '';
+                        $b2Name = $b2->translations->first()->name ?? $b2->name ?? '';
+
+                        if (!empty($b1Name) && !empty($b2Name)) {
+                            $comparisons[] = [
+                                'business_1_id' => (int) $b1->id,
+                                'business_1_name' => $b1Name,
+                                'business_1_icon' => $b1->getRawOriginal('icon_id') ?? $b1->icon_id ?? null,
+                                'business_1_rating' => $b1->display_rating,
+                                'business_1_show_rating' => true,
+                                'business_2_id' => (int) $b2->id,
+                                'business_2_name' => $b2Name,
+                                'business_2_icon' => $b2->getRawOriginal('icon_id') ?? $b2->icon_id ?? null,
+                                'business_2_rating' => $b2->display_rating,
+                                'business_2_show_rating' => true,
+                                'url' => route('product-comparison.seo', [
+                                    'locale' => $compLocale,
+                                    'comparison_slug' => $compSlug,
+                                    'comparison_businesses' => Str::slug($b1Name) . '-' . $vsKeySlug . '-' . Str::slug($b2Name)
+                                ])
+                            ];
+                        }
                     }
                 }
             }
-        }
 
-        return $comparisons;
+            return $comparisons;
+        });
     }
 
     public function getExploreSubcategoriesProperty()
@@ -1462,7 +1472,7 @@ class CategoryPage extends Component
     public function getAllSearchableBusinessesProperty()
     {
         $lang_id = $this->lang_id;
-        $cacheKey = "cat_searchable_v2_{$this->category->id}_{$lang_id}_{$this->country_id}";
+        $cacheKey = "cat_searchable_v3_{$this->category->id}_{$lang_id}_{$this->country_id}";
         return Cache::remember($cacheKey, 120, function () use ($lang_id) {
             $catIds = [$this->category->id];
             if ($this->category->parent_id === null) {
@@ -1477,6 +1487,7 @@ class CategoryPage extends Component
                       });
                 })
                 ->frontendVisible($lang_id)
+                ->hasDisplayRating()
                 ->select('id', 'icon_id')->with(['translations' => function ($q) use ($lang_id) {
                     $q->select('business_id', 'lang_id', 'name', 'slug')->where('lang_id', $lang_id);
                 }])
@@ -1484,6 +1495,7 @@ class CategoryPage extends Component
 
             if ($businesses->count() < 2) {
                 $businesses = \App\Models\Business::frontendVisible($lang_id)
+                    ->hasDisplayRating()
                     ->select('id', 'icon_id')->with(['translations' => function ($q) use ($lang_id) {
                         $q->select('business_id', 'lang_id', 'name', 'slug')->where('lang_id', $lang_id);
                     }])

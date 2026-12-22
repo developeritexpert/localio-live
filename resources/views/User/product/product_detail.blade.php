@@ -1137,28 +1137,189 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                         $afterImageDesc = $business->translations->first()?->after_image_description ?? ($offering->bottom_text ?? null);
                         @endphp
                         @if (!empty($afterImageDesc))
+                        @php
+                            $bizDetailedServicesFallback = 'Detailed services';
+                            $resolvedDetailedServices = \App\Services\ContentTemplateService::resolveBusinessSection(
+                                $business,
+                                'profile_detailed_services',
+                                getCurrentLanguageID()
+                            );
+                            $finalDetailedServicesH2 = !empty($resolvedDetailedServices['headline']) 
+                                ? $resolvedDetailedServices['headline'] 
+                                : $bizDetailedServicesFallback;
+                            $finalDetailedServicesSubtext = !empty($resolvedDetailedServices['subtext']) ? $resolvedDetailedServices['subtext'] : '';
+                            $detailedServiceItems = \App\Services\ContentTemplateService::parseServiceGuideItems($afterImageDesc);
+                            $hasStructuredDetailedServices = false;
+                            foreach ($detailedServiceItems as $dItem) {
+                                if (trim(strip_tags($dItem['heading'] ?? '')) !== '') {
+                                    $hasStructuredDetailedServices = true;
+                                    break;
+                                }
+                            }
+                        @endphp
+                        @push('styles')
+                        <style>
+                            .detailed-services-card {
+                                border: 1px solid #d5e2f2;
+                                border-radius: 12px;
+                                background-color: #ffffff;
+                                overflow: hidden;
+                            }
+                            .detailed-services-header {
+                                background-color: #eff6ff;
+                                border-bottom: 1px solid #dbe6f4;
+                                padding: 16px 22px;
+                            }
+                            .detailed-services-header h2 {
+                                margin-bottom: 4px;
+                            }
+                            .detailed-services-header .detailed-services-subtext {
+                                color: var(--color-dark-blue-text);
+                                line-height: 1.5;
+                                margin-bottom: 0;
+                            }
+                            .detailed-services-header .detailed-services-subtext p:last-child {
+                                margin-bottom: 0;
+                            }
+                            .detailed-services-table-wrap {
+                                padding: 4px 0;
+                            }
+                            .detailed-services-table {
+                                width: 100%;
+                                border-collapse: collapse;
+                                margin: 0;
+                            }
+                            .detailed-services-table tr:not(:last-child) > th,
+                            .detailed-services-table tr:not(:last-child) > td {
+                                border-bottom: 1px solid #e6edf5;
+                            }
+                            .detailed-services-table th {
+                                width: 28%;
+                                min-width: 190px;
+                                vertical-align: middle;
+                                padding: 14px 10px 14px 16px;
+                                text-align: left;
+                            }
+                            .detailed-services-table td {
+                                vertical-align: middle;
+                                padding: 14px 22px 14px 12px;
+                                color: var(--color-dark-blue-text);
+                                line-height: 1.6;
+                            }
+                            .detailed-service-name {
+                                background-color: #eff6ff;
+                                border-radius: 8px;
+                                padding: 14px 16px;
+                                color: var(--color-dark-blue-text);
+                                line-height: 1.35;
+                                text-align: left;
+                            }
+                            .detailed-services-table td p:last-child {
+                                margin-bottom: 0;
+                            }
+                            .detailed-services-intro {
+                                padding: 16px 22px 8px;
+                                color: var(--color-dark-blue-text);
+                                line-height: 1.6;
+                            }
+                            .detailed-services-intro p:last-child {
+                                margin-bottom: 0;
+                            }
+                            .detailed-services-fallback-body {
+                                padding: 18px 22px;
+                            }
+                            .detailed-services-fallback-body p:last-child {
+                                margin-bottom: 0;
+                            }
+                            @media (max-width: 767.98px) {
+                                .detailed-services-header {
+                                    padding: 14px 16px;
+                                }
+                                .detailed-services-table,
+                                .detailed-services-table tbody,
+                                .detailed-services-table tr,
+                                .detailed-services-table th,
+                                .detailed-services-table td {
+                                    display: block;
+                                    width: 100%;
+                                    min-width: 0;
+                                }
+                                .detailed-services-table tr:not(:last-child) > th {
+                                    border-bottom: none;
+                                }
+                                .detailed-services-table tr:not(:last-child) > td {
+                                    border-bottom: 1px solid #e6edf5;
+                                }
+                                .detailed-services-table th {
+                                    padding: 14px 16px 6px;
+                                }
+                                .detailed-services-table td {
+                                    padding: 4px 16px 14px;
+                                }
+                                .detailed-service-name {
+                                    padding: 10px 14px;
+                                }
+                                .detailed-services-intro,
+                                .detailed-services-fallback-body {
+                                    padding: 14px 16px;
+                                }
+                            }
+                        </style>
+                        @endpush
                         <div class="col-lg-12 mt-4 after-image-desc">
                             <div class="is-asana-lft">
-                                @php
-                                    $bizDetailedServicesFallback = 'Detailed services';
-                                    $resolvedDetailedServices = \App\Services\ContentTemplateService::resolveBusinessSection(
-                                        $business,
-                                        'profile_detailed_services',
-                                        getCurrentLanguageID()
-                                    );
-                                    $finalDetailedServicesH2 = !empty($resolvedDetailedServices['headline']) 
-                                        ? $resolvedDetailedServices['headline'] 
-                                        : $bizDetailedServicesFallback;
-                                    $finalDetailedServicesSubtext = !empty($resolvedDetailedServices['subtext']) ? $resolvedDetailedServices['subtext'] : '';
-                                @endphp
-                                <h2 class="mb-2">{!! \App\Services\ContentTemplateService::cleanHeading($finalDetailedServicesH2) !!}</h2>
-                                @if(!empty($finalDetailedServicesSubtext))
-                                <div class="detailed-services-subtext mb-3" style="color: var(--color-dark-blue-text); font-size: 16px; line-height: 1.6;">
-                                    {!! \App\Services\ContentTemplateService::formatDescriptionText($finalDetailedServicesSubtext) !!}
-                                </div>
-                                @endif
-                                <div class="is_text">
-                                    {!! \App\Services\ContentTemplateService::formatServiceText($afterImageDesc) !!}
+                                <div class="detailed-services-card">
+                                    <div class="detailed-services-header">
+                                        <h2 class="{{ !empty($finalDetailedServicesSubtext) ? 'mb-1' : 'mb-0' }}">{!! \App\Services\ContentTemplateService::cleanHeading($finalDetailedServicesH2) !!}</h2>
+                                        @if(!empty($finalDetailedServicesSubtext))
+                                        <div class="detailed-services-subtext">
+                                            {!! \App\Services\ContentTemplateService::formatDescriptionText($finalDetailedServicesSubtext) !!}
+                                        </div>
+                                        @endif
+                                    </div>
+
+                                    @if($hasStructuredDetailedServices)
+                                        @php
+                                            $introItems = [];
+                                            $tableItems = [];
+                                            foreach ($detailedServiceItems as $dItem) {
+                                                if (trim(strip_tags($dItem['heading'] ?? '')) === '') {
+                                                    if (trim(strip_tags($dItem['body'] ?? '')) !== '') {
+                                                        $introItems[] = $dItem;
+                                                    }
+                                                } else {
+                                                    $tableItems[] = $dItem;
+                                                }
+                                            }
+                                        @endphp
+                                        @if(!empty($introItems))
+                                        <div class="detailed-services-intro is_text">
+                                            @foreach($introItems as $introItem)
+                                                {!! \App\Services\ContentTemplateService::formatDescriptionText($introItem['body']) !!}
+                                            @endforeach
+                                        </div>
+                                        @endif
+                                        <div class="detailed-services-table-wrap">
+                                            <table class="detailed-services-table">
+                                                <tbody>
+                                                    @foreach($tableItems as $svcItem)
+                                                    <tr>
+                                                        <th scope="row">
+                                                            <div class="detailed-service-name">{!! $svcItem['heading'] !!}</div>
+                                                        </th>
+                                                        <td class="is_text">
+                                                            {!! \App\Services\ContentTemplateService::formatDescriptionText($svcItem['body']) !!}
+                                                        </td>
+                                                    </tr>
+                                                    @endforeach
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    @else
+                                        <div class="detailed-services-fallback-body is_text">
+                                            {!! \App\Services\ContentTemplateService::formatServiceText($afterImageDesc) !!}
+                                        </div>
+                                    @endif
                                 </div>
                             </div>
                         </div>
@@ -1372,7 +1533,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 #featureTabList .feature-tab-link:hover {
                                     color: #002347 !important;
                                     background: transparent !important;
-                                    border-bottom: 2px solid transparent !important;
+                                    border-bottom: 2px solid #002347 !important;
                                 }
                                 #featureTabList .feature-tab-link.active {
                                     background: transparent !important;
@@ -2056,27 +2217,27 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                    
                                                     <div class="col-lg-6 col-md-6 col-12">
                                                         <a href="{{ $seoUrl }}" class="comparison-box-link text-decoration-none d-block h-100">
-                                                            <div class="comparison-box p-3 rounded-3 border h-100 d-flex flex-column justify-content-between"
+                                                            <div class="comparison-box p-3 rounded-3 border h-100 d-flex flex-column justify-content-center"
                                                                 style="background-color: #fff !important; border-radius: 12px !important; border: 1px solid #e2e8f0 !important;">
 
-                                                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                                                <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; column-gap: 10px; width: 100%;">
 
                                                                     <div class="d-flex align-items-center gap-2" style="min-width: 0;">
-                                                                        <div class="top-product-medium-logo">
+                                                                        <div class="top-product-medium-logo flex-shrink-0">
                                                                             <x-business-logo :business="$business" :name="$bName" />
                                                                         </div>
 
                                                                         <div style="min-width: 0;">
-                                                                            <div class="fw-semibold text-truncate"
-                                                                                style="font-size: 13px; color: #002347 !important;">
+                                                                            <div class="fw-bold text-truncate"
+                                                                                style="font-size: 13px; color: #002347 !important;" title="{{ $bName }}">
                                                                                 {{ $bName }}
                                                                             </div>
 
                                                                             @if($business->should_show_rating)
                                                                             <div class="d-flex align-items-center gap-1"
-                                                                                style="font-size: 12px; color: #5b6b7a;">
+                                                                                style="font-size: 12px; color: #002347;">
                                                                                 <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                                                                <span>{{ formatRating($business->display_rating) }}</span>
+                                                                                <span class="fw-bold">{{ formatRating($business->display_rating) }}</span>
                                                                             </div>
                                                                             @endif
                                                                         </div>
@@ -2088,25 +2249,31 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                                     </div>
 
                                                                     <div class="d-flex align-items-center gap-2" style="min-width: 0;">
-                                                                        <div class="top-product-medium-logo">
+                                                                        <div class="top-product-medium-logo flex-shrink-0">
                                                                             <x-business-logo :business="$peer" :name="$peerName" />
                                                                         </div>
 
                                                                         <div style="min-width: 0;">
-                                                                            <div class="fw-semibold text-truncate"
-                                                                                style="font-size: 13px; color: #1e293b !important;">
+                                                                            <div class="fw-bold text-truncate"
+                                                                                style="font-size: 13px; color: #002347 !important;" title="{{ $peerName }}">
                                                                                 {{ $peerName }}
                                                                             </div>
 
                                                                             @if($peer->should_show_rating)
                                                                             <div class="d-flex align-items-center gap-1"
-                                                                                style="font-size: 12px; color: #5b6b7a;">
+                                                                                style="font-size: 12px; color: #002347;">
                                                                                 <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                                                                <span>{{ formatRating($peer->display_rating) }}</span>
+                                                                                <span class="fw-bold">{{ formatRating($peer->display_rating) }}</span>
                                                                             </div>
                                                                             @endif
                                                                         </div>
                                                                     </div>
+
+                                                                    <span class="comparison-box-arrow flex-shrink-0 d-inline-flex align-items-center justify-content-center" style="color: #002347;" aria-hidden="true">
+                                                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                                            <polyline points="9 18 15 12 9 6"></polyline>
+                                                                        </svg>
+                                                                    </span>
 
                                                                 </div>
 
