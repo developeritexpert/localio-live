@@ -1602,6 +1602,7 @@ class CategoryPage extends Component
             'topAffId' => $products->count() ? $this->topAffiliatedBusinessId : null,
             'allSearchableBusinesses' => $isFirstPage ? $this->allSearchableBusinesses : [],
             'isParentCategory' => $this->isParentCategory,
+            'isFirstPage' => $isFirstPage,
             'subCategories' => $this->subCategories,
             'filters' => $this->filters,
             'availableFeatures' => $this->availableFeatures,
