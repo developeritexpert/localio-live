@@ -26,6 +26,14 @@ jobs:
           tools: composer:2.4.3
           coverage: none
 
+      - name: Prepare Laravel writable directories
+        run: |
+          for dir in storage storage/app storage/app/public storage/framework \
+                     storage/framework/cache storage/framework/cache/data \
+                     storage/framework/sessions storage/framework/views storage/logs bootstrap/cache; do
+            mkdir -p "$dir" && chmod u+rwx "$dir" || exit 1
+          done
+
       - name: Validate Composer configuration
         run: composer validate --no-check-publish
 
@@ -117,6 +125,19 @@ jobs:
             -p "$DEPLOY_PORT" \
             -o StrictHostKeyChecking=yes \
             "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd '$DEPLOY_PATH' && sh -s" <<'LARAVEL_DIRS'
+          for dir in storage storage/app storage/app/public storage/framework \
+                     storage/framework/cache storage/framework/cache/data \
+                     storage/framework/sessions storage/framework/views storage/logs bootstrap/cache; do
+            mkdir -p "$dir" && chmod u+rwx "$dir" || exit 1
+          done
+          LARAVEL_DIRS
+
+          ssh \
+            -i ~/.ssh/deploy_key \
+            -p "$DEPLOY_PORT" \
+            -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
             "cd '$DEPLOY_PATH' && composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader"
 
           ssh \
@@ -132,13 +153,6 @@ jobs:
             -o StrictHostKeyChecking=yes \
             "$DEPLOY_USER@$DEPLOY_HOST" \
             "cd '$DEPLOY_PATH' && php artisan optimize"
-
-          ssh \
-            -i ~/.ssh/deploy_key \
-            -p "$DEPLOY_PORT" \
-            -o StrictHostKeyChecking=yes \
-            "$DEPLOY_USER@$DEPLOY_HOST" \
-            "cd '$DEPLOY_PATH' && chmod -R u+rwX storage bootstrap/cache"
 
       - name: Health check SiteGround
         run: |
