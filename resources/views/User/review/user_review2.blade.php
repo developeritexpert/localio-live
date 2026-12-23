@@ -1205,6 +1205,31 @@
                         </div>
 
                         <!-- 4. Sticky Sidebar Navigation Card — LAST item, sticks as you scroll (Desktop only) -->
+                        @push('styles')
+                        <style>
+                            #stickySidebarNav .sticky-nav-header {
+                                max-height: 0;
+                                opacity: 0;
+                                overflow: hidden;
+                                margin-bottom: 0 !important;
+                                padding-bottom: 0 !important;
+                                border-bottom: 1px solid transparent !important;
+                                pointer-events: none;
+                                transition: max-height 0.22s ease, opacity 0.2s ease, padding-bottom 0.22s ease, margin-bottom 0.22s ease, border-color 0.22s ease;
+                            }
+                            #stickySidebarNav:not(.is-stuck) .sticky-nav-links {
+                                margin-top: 0;
+                            }
+                            #stickySidebarNav.is-stuck .sticky-nav-header {
+                                max-height: 220px;
+                                opacity: 1;
+                                margin-bottom: 12px !important;
+                                padding-bottom: 12px !important;
+                                border-bottom-color: #e4e4e4 !important;
+                                pointer-events: auto;
+                            }
+                        </style>
+                        @endpush
                         <div class="main_feature_lg sticky-sidebar-nav-wrapper d-none d-lg-block" id="stickySidebarNavWrapper">
                             <div class="feture_box review-breakdown-box sticky-sidebar-nav-card" id="stickySidebarNav" style="max-height: 25rem;">
                                 <div class="sticky-nav-header text-center">
@@ -1634,6 +1659,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (window.innerWidth < 992) {
                 if (isFixed) {
                     card.style.cssText = '';
+                    card.classList.remove('is-stuck');
                     wrapper.style.height = '';
                     isFixed = false;
                 }
@@ -1642,6 +1668,7 @@ document.addEventListener('DOMContentLoaded', function () {
             // Always reset to natural flow before measuring
             if (isFixed) {
                 card.style.cssText = '';
+                card.classList.remove('is-stuck');
                 wrapper.style.height = '';
                 isFixed = false;
             }
@@ -1655,6 +1682,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (window.innerWidth < 992) {
                 if (isFixed) {
                     card.style.cssText = '';
+                    card.classList.remove('is-stuck');
                     wrapper.style.height = '';
                     isFixed = false;
                 }
@@ -1667,6 +1695,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (shouldBeFixed && !isFixed) {
                 isFixed = true;
                 wrapper.style.height = card.offsetHeight + 'px';  // hold layout space
+                card.classList.add('is-stuck');
                 card.style.cssText   =
                     'position:fixed !important;' +
                     'top:' + NAVBAR_HEIGHT + 'px !important;' +
@@ -1677,6 +1706,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     'box-sizing:border-box !important;';
             } else if (!shouldBeFixed && isFixed) {
                 isFixed = false;
+                card.classList.remove('is-stuck');
                 card.style.cssText   = '';
                 wrapper.style.height = '';
             }
