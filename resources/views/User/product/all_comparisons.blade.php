@@ -256,9 +256,9 @@
                                 @endphp
                                 <div class="col-lg-6 col-md-6 col-12">
                                     <a href="{{ $seoUrlPop }}" class="comparison-box p-3 h-100 d-flex flex-column justify-content-center" style="background-color: #ffffff !important; border-radius: 12px !important; border: 1px solid #e2e8f0 ; color: inherit; text-decoration: none;">
-                                        <div class="cmpr_bx d-flex align-items-center justify-content-between gap-2">
-                                            <div class="d-flex align-items-center gap-2" style="min-width: 0; flex: 1;">
-                                                <div class="top-product-medium-logo">
+                                        <div class="cmpr_bx" style="display: grid; grid-template-columns: minmax(0, 0.85fr) auto minmax(0, 1.15fr) auto; align-items: center; column-gap: 12px; width: 100%;">
+                                            <div class="d-flex align-items-center gap-2" style="min-width: 0;">
+                                                <div class="top-product-medium-logo flex-shrink-0">
                                                     <x-business-logo :business="$business" :name="$bName" />
                                                 </div>
                                                 <div style="min-width: 0;">
@@ -272,8 +272,8 @@
                                                 </div>
                                             </div>
                                             <div class="px-2 vs_circle text-muted flex-shrink-0" style="font-size: 16px; font-family: sans-serif;">{{ static_text('vs_keyword') ?: 'vs' }}</div>
-                                            <div class="d-flex align-items-center gap-2" style="min-width: 0; flex: 1;">
-                                                <div class="top-product-medium-logo">
+                                            <div class="d-flex align-items-center gap-2" style="min-width: 0; padding-left: 6px;">
+                                                <div class="top-product-medium-logo flex-shrink-0">
                                                     <x-business-logo :business="$popItem" :name="$popItemName" />
                                                 </div>
                                                 <div style="min-width: 0; text-align: left;">
@@ -286,7 +286,7 @@
                                                     @endif
                                                 </div>
                                             </div>
-                                            <span class="comparison-box-arrow flex-shrink-0 d-inline-flex align-items-center justify-content-center ms-1" style="color: #1e3050;" aria-hidden="true">
+                                            <span class="comparison-box-arrow flex-shrink-0 d-inline-flex align-items-center justify-content-center" style="color: #1e3050;" aria-hidden="true">
                                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                                     <polyline points="9 18 15 12 9 6"></polyline>
                                                 </svg>
@@ -430,9 +430,9 @@
                 @endphp
                 <div class="col-lg-4 col-md-6 col-12">
                     <a href="{{ $seoUrlRec }}" class="comparison-box p-3 h-100 d-flex flex-column justify-content-center" style="border-radius: 12px !important; border: 1px solid #e2e8f0; color: inherit; text-decoration: none; ">
-                        <div class="cmpr_bx d-flex align-items-center justify-content-between gap-2">
-                            <div class="d-flex align-items-center gap-2" style="min-width: 0; flex: 1;">
-                                <div class="top-product-medium-logo">
+                        <div class="cmpr_bx" style="display: grid; grid-template-columns: minmax(0, 0.85fr) auto minmax(0, 1.15fr) auto; align-items: center; column-gap: 8px; width: 100%;">
+                            <div class="d-flex align-items-center gap-2" style="min-width: 0;">
+                                <div class="top-product-medium-logo flex-shrink-0">
                                     <x-business-logo :business="$business" :name="$bName" />
                                 </div>
                                 <div style="min-width: 0;">
@@ -446,8 +446,8 @@
                                 </div>
                             </div>
                             <div class="px-2 vs_circle text-muted flex-shrink-0" style="font-size: 16px; font-family: sans-serif;">{{ static_text('vs_keyword') ?: 'vs' }}</div>
-                            <div class="d-flex align-items-center gap-2" style="min-width: 0; flex: 1;">
-                                <div class="top-product-medium-logo">
+                            <div class="d-flex align-items-center gap-2" style="min-width: 0; padding-left: 4px;">
+                                <div class="top-product-medium-logo flex-shrink-0">
                                     <x-business-logo :business="$recentItem" :name="$recItemName" />
                                 </div>
                                 <div style="min-width: 0; text-align: left;">
@@ -460,7 +460,7 @@
                                     @endif
                                 </div>
                             </div>
-                            <span class="comparison-box-arrow flex-shrink-0 d-inline-flex align-items-center justify-content-center ms-1" style="color: #1e3050;" aria-hidden="true">
+                            <span class="comparison-box-arrow flex-shrink-0 d-inline-flex align-items-center justify-content-center" style="color: #1e3050;" aria-hidden="true">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <polyline points="9 18 15 12 9 6"></polyline>
                                 </svg>
