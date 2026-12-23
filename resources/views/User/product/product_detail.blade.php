@@ -1182,34 +1182,50 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 margin-bottom: 0;
                             }
                             .detailed-services-table-wrap {
-                                padding: 4px 0;
+                                padding: 0;
                             }
                             .detailed-services-table {
                                 width: 100%;
                                 border-collapse: collapse;
                                 margin: 0;
+                                display: block;
                             }
-                            .detailed-services-table tr:not(:last-child) > th,
-                            .detailed-services-table tr:not(:last-child) > td {
+                            .detailed-services-table tbody {
+                                display: block;
+                            }
+                            .detailed-services-table tr {
+                                display: grid;
+                                grid-template-columns: minmax(190px, 28%) minmax(0, 1fr);
+                                align-items: stretch;
+                            }
+                            .detailed-services-table tr:not(:last-child) {
                                 border-bottom: 1px solid #e6edf5;
                             }
                             .detailed-services-table th {
-                                width: 28%;
-                                min-width: 190px;
-                                vertical-align: middle;
-                                padding: 14px 10px 14px 16px;
+                                display: flex;
+                                align-items: stretch;
+                                width: auto;
+                                min-width: 0;
+                                padding: 16px 10px 16px 16px;
                                 text-align: left;
+                                border: none;
                             }
                             .detailed-services-table td {
-                                vertical-align: middle;
-                                padding: 14px 22px 14px 12px;
+                                display: flex;
+                                flex-direction: column;
+                                justify-content: center;
+                                padding: 16px 22px 16px 12px;
                                 color: var(--color-dark-blue-text);
                                 line-height: 1.6;
+                                border: none;
                             }
                             .detailed-service-name {
+                                width: 100%;
+                                display: flex;
+                                align-items: center;
                                 background-color: #eff6ff;
                                 border-radius: 8px;
-                                padding: 14px 16px;
+                                padding: 16px 18px;
                                 color: var(--color-dark-blue-text);
                                 line-height: 1.35;
                                 text-align: left;
@@ -1235,20 +1251,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 .detailed-services-header {
                                     padding: 14px 16px;
                                 }
-                                .detailed-services-table,
-                                .detailed-services-table tbody,
-                                .detailed-services-table tr,
-                                .detailed-services-table th,
-                                .detailed-services-table td {
-                                    display: block;
-                                    width: 100%;
-                                    min-width: 0;
-                                }
-                                .detailed-services-table tr:not(:last-child) > th {
-                                    border-bottom: none;
-                                }
-                                .detailed-services-table tr:not(:last-child) > td {
-                                    border-bottom: 1px solid #e6edf5;
+                                .detailed-services-table tr {
+                                    grid-template-columns: 1fr;
                                 }
                                 .detailed-services-table th {
                                     padding: 14px 16px 6px;
@@ -1257,7 +1261,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     padding: 4px 16px 14px;
                                 }
                                 .detailed-service-name {
-                                    padding: 10px 14px;
+                                    padding: 12px 14px;
                                 }
                                 .detailed-services-intro,
                                 .detailed-services-fallback-body {
