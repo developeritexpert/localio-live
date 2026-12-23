@@ -806,11 +806,7 @@
                     <!-- Mobile Filter Drawer Sticky Footer -->
                     <div class="mobile-filter-footer d-lg-none">
                         <button type="button" class="btn-show-results" onclick="closeMobileFilterDrawer()">
-                            @if(isset($products) && $products->total() > 0)
-                                Show {{ $products->total() }}+ results
-                            @else
-                                Show results
-                            @endif
+                            Show results
                         </button>
                     </div>
                     
@@ -822,9 +818,8 @@
                                         @php
                                             $currentPage = $products->currentPage();
                                             $perPage = $products->perPage();
-                                            $total = $products->total();
                                             $from = ($currentPage - 1) * $perPage + 1;
-                                            $to = min($currentPage * $perPage, $total);
+                                            $to = $products->lastItem();
                                         @endphp
                                     @endif
                                     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
@@ -844,7 +839,7 @@
 
                                             @if ($products->count() > 0)
                                                 <p class="m-0 showing-p d-none d-sm-block">
-                                                    Showing {{$from}}-{{$to}} of {{$total}}
+                                                    Showing {{$from}}-{{$to}}
                                                 </p>
                                             @elseif($products->count() > 0)
                                                 <p class="m-0 showing-p d-none d-sm-block">Showing {{ $products->count() }} results</p>
@@ -856,7 +851,7 @@
                                     </div>
                                     @if ($products->count() > 0)
                                         <p class="m-0 showing-p d-block d-sm-none mb-3" style="font-size: 13.5px; color: #64748b;">
-                                            Showing {{$from}}-{{$to}} of {{$total}}
+                                            Showing {{$from}}-{{$to}}
                                         </p>
                                     @endif
                                     @if (!empty($products))
@@ -1065,7 +1060,7 @@
                                     <!-- Pagination Links -->
                                     @include('partials.listing-pagination', [
                                         'currentPage' => $products->currentPage(),
-                                        'lastPage' => $products->lastPage() ?? 1,
+                                        'businessPagination' => $products,
                                         'livePagination' => true,
                                         'pageUrl' => fn($number) => $this->getCleanUrl($number),
                                     ])

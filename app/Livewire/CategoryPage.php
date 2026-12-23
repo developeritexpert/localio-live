@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Services\BusinessPaginator;
 use App\Models\Business;
 use App\Models\Category;
 use App\Models\Filter;
@@ -48,7 +49,7 @@ class CategoryPage extends Component
     public $showSortDropdown = false;
 
     // Results properties
-    public $productsCount = 0;
+    public $hasMoreProducts = false;
     public $noMatchingProducts = false;
     public $page = 1;
 
@@ -511,8 +512,6 @@ class CategoryPage extends Component
 
         if (!$this->isPriceFilterActive && in_array($sortBy, ['highest_rated', 'most_reviewed'], true)) {
             // Keep the ten-review threshold and ID tie-breaker used by resolveSortRating().
-            $totalCount = (clone $query)->count();
-            $currentPage = $this->clampPage($totalCount, $perPage);
             $rating = 'CASE WHEN approved_reviews_count >= 10 THEN ROUND(avg_rating, 1)
                 WHEN admin_rating > 0 THEN ROUND(admin_rating, 1) ELSE -1 END';
             $ordered = DB::query()->fromSub($ranking, 'ranked')
@@ -523,17 +522,17 @@ class CategoryPage extends Component
             } else {
                 $ordered->orderByRaw("$rating DESC")->orderByDesc('approved_reviews_count');
             }
-            $ids = $ordered->orderBy('id')->forPage($currentPage, $perPage)->pluck('id');
+            $paginator = BusinessPaginator::window($ordered->orderBy('id'), (int) $this->page, $perPage);
+            $ids = $paginator->getCollection();
         } else {
             // Preserve PHP's string comparisons and discount/renewal rules for the other sorts.
             $ranked = $this->rankCandidates($ranking, $sortBy);
-            $totalCount = $ranked->count();
-            $currentPage = $this->clampPage($totalCount, $perPage);
-            $ids = $ranked->forPage($currentPage, $perPage)->pluck('id');
+            $paginator = BusinessPaginator::window($ranked, (int) $this->page, $perPage);
+            $ids = $paginator->pluck('id');
         }
 
-        $this->productsCount = $totalCount;
-        $this->noMatchingProducts = $totalCount === 0;
+        $this->hasMoreProducts = $paginator->hasMorePages();
+        $this->noMatchingProducts = $paginator->isEmpty();
         $cards = Business::whereKey($ids->all())->frontendVisible($this->lang_id)
             ->with([
                 'translations' => fn($q) => $q->whereIn('lang_id', [$this->lang_id, 1])
@@ -547,19 +546,7 @@ class CategoryPage extends Component
         $byId = $cards->get()->keyBy('id');
         $paginated = $ids->map(fn($id) => $byId->get($id))->filter()->values();
 
-        return $this->memoizedProducts = new \Illuminate\Pagination\LengthAwarePaginator(
-            $paginated,
-            $totalCount,
-            $perPage,
-            $currentPage,
-            ['path' => request()->url(), 'query' => request()->query()]
-        );
-    }
-
-    private function clampPage(int $count, int $perPage): int
-    {
-        $this->page = min(max(1, (int) $this->page), max(1, (int) ceil($count / $perPage)));
-        return $this->page;
+        return $this->memoizedProducts = $paginator->setCollection($paginated);
     }
 
     private function addReviewStats($query): void
@@ -983,9 +970,7 @@ class CategoryPage extends Component
 
     public function nextPage()
     {
-        $perPage = 10;
-        $totalPages = ceil($this->productsCount / $perPage);
-        if ($this->page < $totalPages) {
+        if ($this->hasMoreProducts) {
             $this->page++;
             $this->memoizedProducts = null;
             unset($this->products);

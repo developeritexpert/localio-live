@@ -1,14 +1,25 @@
-@if ($lastPage > 1)
+@php
+    $windowed = isset($businessPagination);
+    $end = $windowed ? $businessPagination->windowEnd : $lastPage;
+    $hasNext = $windowed ? $businessPagination->hasMorePages() : $currentPage < $end;
+@endphp
+@if ($windowed ? ($businessPagination->isNotEmpty() && ($currentPage > 1 || $hasNext)) : $end > 1)
     @php
-        // The compact range is a subset of the desktop links. Render each URL only once.
-        $start = max(1, min($currentPage - 3, $lastPage - 6));
-        $pages = array_unique([1, ...range($start, min($lastPage, $start + 6)), $lastPage]);
-        $compact = match (true) {
-            $lastPage <= 5 => range(1, $lastPage),
-            $currentPage <= 3 => [1, 2, 3, $lastPage],
-            $currentPage >= $lastPage - 2 => [1, $lastPage - 2, $lastPage - 1, $lastPage],
-            default => [1, $currentPage, $lastPage],
-        };
+        // Only link to verified pages. Reviews retain their existing last-page shortcut.
+        $start = max(1, min($currentPage - 3, $end - 6));
+        $pages = array_unique([1, ...range($start, min($end, $start + 6))]);
+        if ($windowed) {
+            $compactStart = max(1, min($currentPage - 1, $end - 2));
+            $compact = range($compactStart, min($end, $compactStart + 2));
+        } else {
+            $pages = array_unique([...$pages, $end]);
+            $compact = match (true) {
+                $end <= 5 => range(1, $end),
+                $currentPage <= 3 => [1, 2, 3, $end],
+                $currentPage >= $end - 2 => [1, $end - 2, $end - 1, $end],
+                default => [1, $currentPage, $end],
+            };
+        }
         $previousDesktop = $previousCompact = 0;
     @endphp
     <nav class="listing-pagination" aria-label="{{ __('Pagination') }}">
@@ -24,7 +35,7 @@
                 @php
                     $showCompact = in_array($number, $compact);
                     $desktopGap = $number > $previousDesktop + 1;
-                    $compactGap = $showCompact && $number > $previousCompact + 1;
+                    $compactGap = !$windowed && $showCompact && $number > $previousCompact + 1;
                     $previousDesktop = $number;
                     if ($showCompact) $previousCompact = $number;
                 @endphp
@@ -38,7 +49,10 @@
                     {{ $number }}
                 </a>
             @endforeach
-            @if ($currentPage < $lastPage)
+            @if ($windowed && ($businessPagination->continues || $end > $previousCompact))
+                <span aria-hidden="true" @class(['pagination-dots', 'compact-only' => !$businessPagination->continues])>&hellip;</span>
+            @endif
+            @if ($hasNext)
                 <a href="{{ $pageUrl($currentPage + 1) }}" rel="next" aria-label="{{ __('Next page') }}"
                    @if ($livePagination) wire:click.prevent="nextPage" @endif
                    class="pagination-btn pagination-arrow next">

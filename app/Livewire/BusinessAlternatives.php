@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Services\BusinessPaginator;
 use App\Models\Business;
 use App\Models\Category;
 use App\Models\Log;
@@ -19,7 +20,6 @@ class BusinessAlternatives extends Component
     public $businessName;
     public $subCategoryIds = [];
     public $lang_id;
-    public $ratingCounts = [];
     public $filters = [];
     public $selectedRatings = [];
     public $selectedOptions = [];
@@ -29,7 +29,7 @@ class BusinessAlternatives extends Component
     public $dynamicMaxPrice = 10000;
     public $isPriceFilterActive = false;
     public $activeFilters = [];
-    public $productsCount = 0;
+    public $hasMoreProducts = false;
     public $noMatchingProducts = false;
     public $maxPriceValue = 10000;
     public $perPage = 4;
@@ -102,9 +102,6 @@ class BusinessAlternatives extends Component
 
         // Set initial price range based on database values
         $this->initializePriceRange();
-
-        // Calculate rating counts
-        $this->calculateRatingCounts();
 
         // Initialize active filters structure
         $this->initializeActiveFilters();
@@ -221,8 +218,7 @@ class BusinessAlternatives extends Component
 
     public function nextPage()
     {
-        $totalPages = ceil($this->productsCount / $this->perPage);
-        if ($this->page < $totalPages) {
+        if ($this->hasMoreProducts) {
             $this->page++;
             unset($this->products);
             $this->setPage($this->page);
@@ -292,57 +288,7 @@ class BusinessAlternatives extends Component
         });
     }
 
-    public function calculateRatingCounts()
-    {
-        $this->ratingCounts = [
-            5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 => 0
-        ];
-
-        $businesses = Business::with([
-            'reviews' => function ($q) {
-                $q->whereIn('status', ['published', 'active']);
-            }
-        ])
-            ->whereHas('translations', function ($query) {
-                $query->where('lang_id', $this->lang_id);
-            })
-            ->where('id', '!=', $this->businessId)
-            ->frontendVisible($this->lang_id)
-            ->where(function ($query) {
-                $query->whereIn('category_id', $this->subCategoryIds)
-                    ->orWhereHas('subCategories', function ($subQ) {
-                        $subQ->whereIn('categories.id', $this->subCategoryIds);
-                    })
-                    ->orWhereHas('products', function($pq) {
-                        $pq->whereHas('categories', function($cq) {
-                            $cq->whereIn('categories.id', $this->subCategoryIds);
-                        });
-                    });
-            })
-            ->where(function ($query) {
-                $query->where('active_all_countries', 1)
-                    ->orWhere(function ($q) {
-                        $q->where('active_all_countries', 0)
-                            ->whereHas('countries', function ($countryQuery) {
-                                $countryQuery->where('country_id', getCurrentCountry());
-                            });
-                    });
-            })
-            ->get();
-
-        foreach ($businesses as $business) {
-            $effectiveRating = $business->display_rating;
-            if ($effectiveRating) {
-                foreach ([5, 4, 3, 2, 1] as $rating) {
-                    if ($effectiveRating >= $rating) {
-                        $this->ratingCounts[$rating]++;
-                    }
-                }
-            }
-        }
-    }
-
-        protected function updatePriceFilterState()
+    protected function updatePriceFilterState()
     {
         $maxLimit = $this->maxPriceValue ?: 10000;
         $isMinActive = (int)$this->minPrice > 0;
@@ -567,90 +513,85 @@ class BusinessAlternatives extends Component
             });
         }
 
-        $businesses = $query->get();
+        if (!$this->isPriceFilterActive) {
+            // Preserve the existing affiliate, rounded display rating, review count and ID order.
+            $ranking = (clone $query)->withExists([
+                'websites as affiliate_site' => fn ($q) => $q->where('is_affiliate', 1),
+            ]);
+            $ordered = \Illuminate\Support\Facades\DB::query()->fromSub($ranking, 'ranked')
+                ->orderByRaw("CASE WHEN is_affiliate <> 0 OR affiliate_site = 1
+                    OR (affiliate_link IS NOT NULL AND affiliate_link NOT IN ('', '0')) THEN 1 ELSE 0 END DESC")
+                ->orderByRaw('CASE WHEN approved_reviews_count >= 10 AND ROUND(avg_rating, 1) > 0 THEN ROUND(avg_rating, 1)
+                    WHEN approved_reviews_count < 10 AND ROUND(admin_rating, 1) > 0 THEN ROUND(admin_rating, 1)
+                    ELSE -1 END DESC')
+                ->orderByDesc('approved_reviews_count')->orderBy('id');
+            $paginator = BusinessPaginator::window($ordered, (int) $this->page, $this->perPage);
+            $ids = $paginator->getCollection();
+            $cards = $query->whereKey($ids->all())->get()->keyBy('id');
+            $paginated = (new Business())->newCollection($ids->map(fn ($id) => $cards->get($id))->filter()->all());
+        } else {
+            $businesses = $query->get();
 
-        $businesses->each(function ($business) {
+            $filtered = $businesses->filter(function ($business) {
+                $validPrices = $business->products->flatMap(function ($product) {
+                    return $product->prices;
+                })->map(function ($price) {
+                    $now = now();
+                    if ($price->discount_price && $price->discount_expiration_date && $now->lte($price->discount_expiration_date)) {
+                        return $price->discount_price;
+                    } elseif ($price->renewal_price) {
+                        return $price->renewal_price;
+                    } else {
+                        return $price->price;
+                    }
+                })->filter(fn($p) => !is_null($p));
+
+                if ($validPrices->isEmpty()) return false;
+
+                $min = $validPrices->min();
+                return $min >= $this->minPrice && $min <= $this->maxPrice;
+            });
+
+            $filtered = $filtered->sort(function ($a, $b) {
+                $affA = (int) ($a->is_affiliate ?? 0);
+                $affB = (int) ($b->is_affiliate ?? 0);
+                if ($affA !== $affB) {
+                    return $affB <=> $affA;
+                }
+                $rateA = $a->resolveSortRating();
+                $rateB = $b->resolveSortRating();
+                if ($rateA !== $rateB) {
+                    return $rateB <=> $rateA;
+                }
+                $cntA = (int) $a->approved_reviews_count;
+                $cntB = (int) $b->approved_reviews_count;
+                if ($cntA !== $cntB) {
+                    return $cntB <=> $cntA;
+                }
+                return (int) $a->id <=> (int) $b->id;
+            })->values();
+
+            $paginator = BusinessPaginator::window($filtered, (int) $this->page, $this->perPage);
+            $paginated = $paginator->getCollection();
+        }
+
+        $this->hasMoreProducts = $paginator->hasMorePages();
+        $this->noMatchingProducts = $paginator->isEmpty();
+        $paginated->each(function ($business) {
             if ($business->icon_id && !file_exists(public_path($business->icon_id))) {
                 $business->icon_id = null;
             }
         });
 
-        $filtered = $businesses->filter(function ($business) {
-            if (!$this->isPriceFilterActive) {
-                return true;
-            }
-
-            $validPrices = $business->products->flatMap(function ($product) {
-                return $product->prices;
-            })->map(function ($price) {
-                $now = now();
-                if ($price->discount_price && $price->discount_expiration_date && $now->lte($price->discount_expiration_date)) {
-                    return $price->discount_price;
-                } elseif ($price->renewal_price) {
-                    return $price->renewal_price;
-                } else {
-                    return $price->price;
-                }
-            })->filter(fn($p) => !is_null($p));
-
-            if ($validPrices->isEmpty()) return false;
-
-            $min = $validPrices->min();
-            return $min >= $this->minPrice && $min <= $this->maxPrice;
-        });
-
-        $filtered = $filtered->sort(function ($a, $b) {
-            $affA = (int) ($a->is_affiliate ?? 0);
-            $affB = (int) ($b->is_affiliate ?? 0);
-            if ($affA !== $affB) {
-                return $affB <=> $affA;
-            }
-            $rateA = $a->resolveSortRating();
-            $rateB = $b->resolveSortRating();
-            if ($rateA !== $rateB) {
-                return $rateB <=> $rateA;
-            }
-            $cntA = (int) $a->approved_reviews_count;
-            $cntB = (int) $b->approved_reviews_count;
-            if ($cntA !== $cntB) {
-                return $cntB <=> $cntA;
-            }
-            return (int) $a->id <=> (int) $b->id;
-        })->values();
-
-        $totalCount = $filtered->count();
-        $this->productsCount = $totalCount;
-        $this->noMatchingProducts = $totalCount === 0;
-
-        $currentPage = max(1, $this->page);
-        $maxPage = max(1, ceil($totalCount / $this->perPage));
-
-        if ($currentPage > $maxPage) {
-            $currentPage = $maxPage;
-            $this->setPage($currentPage);
-        }
-
-        $paginated = $filtered->forPage($currentPage, $this->perPage)->values();
         if ($paginated->isNotEmpty()) {
             $paginated->load([
                 'limitedFeatures.translations' => fn($q) => $q->where('lang_id', $this->lang_id),
             ]);
         }
 
-        $paginator = new \Illuminate\Pagination\LengthAwarePaginator(
-            $paginated,
-            $totalCount,
-            $this->perPage,
-            $currentPage,
-            [
-                'path' => request()->url(),
-                'pageName' => 'page',
-                'query' => request()->query()
-            ]
-        );
-
-        return $paginator;
+        return $paginator->setCollection($paginated);
     }
+
     public function updateActiveFilters()
     {
         foreach ($this->activeFilters as $filterId => $data) {

@@ -1219,7 +1219,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
                 'translations' => fn($q) => $q->where('lang_id', $lang_id),
                 'reviews' => fn($q) => $q->whereIn('status', ['published', 'active']),
             ])
-            ->paginate(12)
+            ->simplePaginate(12)
             ->appends(request()->query());
 
         # All searchable businesses for live comparison search box

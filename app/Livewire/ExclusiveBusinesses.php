@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Services\BusinessPaginator;
 use Livewire\Component;
 use App\Models\Business;
 use App\Models\Log;
@@ -24,7 +25,7 @@ class ExclusiveBusinesses extends Component
     public $dynamicMaxPrice = 10000;
     public $isPriceFilterActive = false;
     public $activeFilters = [];
-    public $productsCount = 0;
+    public $hasMoreProducts = false;
     public $noMatchingProducts = false;
     public $maxPriceValue = 10000;
     public $perPage = 4;
@@ -216,8 +217,7 @@ class ExclusiveBusinesses extends Component
 
     public function nextPage()
     {
-        $totalPages = ceil($this->productsCount / $this->perPage);
-        if ($this->page < $totalPages) {
+        if ($this->hasMoreProducts) {
             $this->page++;
             unset($this->products);
             $this->setPage($this->page);
@@ -600,33 +600,12 @@ class ExclusiveBusinesses extends Component
             return (int) $a->id <=> (int) $b->id;
         })->values();
 
-        // Count results
-        $totalCount = $filtered->count();
-        $this->productsCount = $totalCount;
-        $this->noMatchingProducts = $totalCount === 0;
-
-        $currentPage = max(1, $this->page);
-        $maxPage = max(1, ceil($totalCount / $this->perPage));
-
-        if ($currentPage > $maxPage) {
-            $currentPage = $maxPage;
-            $this->setPage($currentPage);
-        }
-
-        $paginated = $filtered->forPage($currentPage, $this->perPage)->values();
-
-        $paginator = new \Illuminate\Pagination\LengthAwarePaginator(
-            $paginated,
-            $totalCount,
-            $this->perPage,
-            $currentPage,
-            [
-                'path' => request()->url(),
-                'query' => request()->query()
-            ]
-        );
+        $paginator = BusinessPaginator::window($filtered, (int) $this->page, $this->perPage);
+        $this->hasMoreProducts = $paginator->hasMorePages();
+        $this->noMatchingProducts = $paginator->isEmpty();
         return $paginator;
     }
+
     public function updateActiveFilters()
     {
         if (!is_array($this->activeFilters)) {
