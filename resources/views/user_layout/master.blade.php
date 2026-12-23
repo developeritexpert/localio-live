@@ -13,40 +13,11 @@
     <link rel="canonical" href="@yield('canonical_url', $canonicalUrl)">
     <?php
 
-    use App\Models\HomeContent; // Import your model
-    use App\Models\Category;
-    use Illuminate\Support\Facades\Cache;
+    use App\Services\PublicHeaderData;
 
     $lang_id = getCurrentLanguageID();
-    $layoutHeadData = Cache::remember("layout_head_v2_{$lang_id}", 600, function () use ($lang_id) {
-        $favicon = function_exists('getSiteFavicon') ? getSiteFavicon($lang_id) : 'front/img/icon.svg';
-
-        $categories = Category::getHeaderImportantCategories((int) $lang_id);
-
-        // Menu labels and URLs do not need the full translated category content.
-        $menuTranslation = fn($query) => $query
-            ->select('id', 'category_id', 'lang_id', 'name', 'slug')
-            ->where('lang_id', $lang_id);
-
-        $sidebarCategories = Category::onlyParents()
-            ->select('id')
-            ->whereHas('translation', fn($query) => $query->where('lang_id', $lang_id))
-            ->with([
-                'translation' => $menuTranslation,
-                'subCategories' => fn($query) => $query
-                    ->select('id', 'parent_id', 'target_category_id')->where('status', 1),
-                'subCategories.translation' => $menuTranslation,
-                'subCategories.targetCategory:id',
-                'subCategories.targetCategory.translation' => $menuTranslation,
-            ])
-            ->get();
-
-        $rawMetaTitle = HomeContent::where('meta_key', 'meta_home_title')->value('meta_value') ?? 'How to find the Best Product';
-        $rawMetaDescription = HomeContent::where('meta_key', 'Meta_home_description')->value('meta_value') ?? (HomeContent::where('meta_key', 'meta_home_description')->value('meta_value') ?? 'Default Description');
-
-        return compact('favicon', 'categories', 'sidebarCategories', 'rawMetaTitle', 'rawMetaDescription');
-    });
-
+    $layoutHeadData = PublicHeaderData::get((int) $lang_id);
+    $headerCategoryUrl = PublicHeaderData::categoryUrls(app()->getLocale());
     $favicon = $layoutHeadData['favicon'];
     $categories = $layoutHeadData['categories'];
     $sidebarCategories = $layoutHeadData['sidebarCategories'];
@@ -1566,7 +1537,7 @@ window.addEventListener('load', function() {
                 </div>
 
 @push('sidebar_templates')
-<template id="desktop-subpanels-tpl">@foreach($sidebarCategories as $cat)@if($cat->translation)<div class="category-sidebar-panel sub-panel" id="sub-panel-{{ $cat->id }}"><div class="sub-panel-back"><a href="#main-panel" class="back-to-main-btn"><i class="fa-solid fa-arrow-left me-2"></i> Categories</a></div><div class="sidebar-menu-divider"></div><div class="sidebar-menu-section"><h3 class="sidebar-section-title"><a href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $cat->translation->slug]) }}">{{ $cat->translation->name }}</a></h3><ul class="sidebar-menu-list">@foreach($cat->subCategories as $subCat)@php $effectiveCat = ($subCat->target_category_id && $subCat->targetCategory) ? $subCat->targetCategory : $subCat; $effectiveTrans = $effectiveCat->translation ?? $subCat->translation; @endphp @if($effectiveTrans)<li><a href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $effectiveTrans->slug]) }}">{{ $subCat->translation->name ?? $effectiveTrans->name }}</a></li>@endif @endforeach</ul></div></div>@endif @endforeach</template>
+<template id="desktop-subpanels-tpl">@foreach($sidebarCategories as $cat)@if($cat->translation)<div class="category-sidebar-panel sub-panel" id="sub-panel-{{ $cat->id }}"><div class="sub-panel-back"><a href="#main-panel" class="back-to-main-btn"><i class="fa-solid fa-arrow-left me-2"></i> Categories</a></div><div class="sidebar-menu-divider"></div><div class="sidebar-menu-section"><h3 class="sidebar-section-title"><a href="{{ $headerCategoryUrl($cat->translation->slug) }}">{{ $cat->translation->name }}</a></h3><ul class="sidebar-menu-list">@foreach($cat->subCategories as $subCat)@php $effectiveTrans = $subCat->desktopTranslation; @endphp@if($effectiveTrans)<li><a href="{{ $headerCategoryUrl($effectiveTrans->slug) }}">{{ $subCat->translation->name ?? $effectiveTrans->name }}</a></li>@endif @endforeach</ul></div></div>@endif @endforeach</template>
 @endpush
             </div>
         </div>

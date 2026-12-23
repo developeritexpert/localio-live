@@ -438,7 +438,7 @@ public function imageMedia()
     /**
      * Load active categories marked as important for the frontend header navigation.
      */
-    public static function getHeaderImportantCategories(int $langId)
+    public static function headerImportantQuery(int $langId)
     {
         return static::where('status', 1)
             ->whereHas('translation', function ($query) use ($langId) {
@@ -450,6 +450,12 @@ public function imageMedia()
                     ->whereNotNull('name')
                     ->where('name', '!=', '');
             })
+            ->orderBy('id', 'asc');
+    }
+
+    public static function getHeaderImportantCategories(int $langId)
+    {
+        return static::headerImportantQuery($langId)
             ->with([
                 'translation' => function ($query) use ($langId) {
                     $query->where('lang_id', $langId)
@@ -462,7 +468,6 @@ public function imageMedia()
                 },
                 'media',
             ])
-            ->orderBy('id', 'asc')
             ->get();
     }
 
@@ -472,12 +477,12 @@ public function imageMedia()
     public static function clearHeaderLayoutCache(?int $langId = null): void
     {
         if ($langId !== null) {
-            \Illuminate\Support\Facades\Cache::forget("layout_head_v2_{$langId}");
+            \App\Services\PublicHeaderData::forget($langId);
             return;
         }
 
         foreach (Language::pluck('id') as $lid) {
-            \Illuminate\Support\Facades\Cache::forget("layout_head_v2_{$lid}");
+            \App\Services\PublicHeaderData::forget((int) $lid);
         }
     }
 }

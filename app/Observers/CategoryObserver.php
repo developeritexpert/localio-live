@@ -12,6 +12,10 @@ class CategoryObserver
      */
     public function saved(Category $category): void
     {
+        if ($category->wasRecentlyCreated || $category->wasChanged(['parent_id', 'target_category_id', 'status'])) {
+            $category->getConnection()->afterCommit(static fn () => Category::clearHeaderLayoutCache());
+        }
+
         $sitemapService = app(SitemapService::class);
         $sitemapService->generateCategoriesSitemap();
         $sitemapService->generateCategoryBusinessSitemaps((int) $category->id);
@@ -23,6 +27,8 @@ class CategoryObserver
      */
     public function deleted(Category $category): void
     {
+        $category->getConnection()->afterCommit(static fn () => Category::clearHeaderLayoutCache());
+
         $sitemapService = app(SitemapService::class);
         $sitemapService->generateCategoriesSitemap();
         $sitemapService->deleteCategoryBusinessSitemaps((int) $category->id);

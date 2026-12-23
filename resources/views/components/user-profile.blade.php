@@ -228,14 +228,6 @@
         </div>
     </div>
 
-    @php
-    use App\Models\WebSetting;
-    $setting = WebSetting::first();
-    $defaultImage = $setting
-    ? asset($setting->user_default_image)
-    : asset('default-avatar.png');
-
-    @endphp
     <div class="user_img drop_menu">
         <div class="usr_profile">
             @if (Auth::user()->profile_image && Auth::user()->profile_image !== 'front/img/default.png')
