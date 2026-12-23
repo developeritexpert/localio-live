@@ -1214,7 +1214,8 @@ class ViewController extends Controller
         $business = Business::where('id', $businessTranslation->business_id)
             ->frontendVisible($lang_id)
             ->with([
-                'category.translation',
+                'category.translation' => fn ($q) => $q
+                    ->orderByRaw('CASE WHEN lang_id = ? THEN 0 WHEN lang_id = 1 THEN 1 ELSE 2 END', [$lang_id]),
                 'category.parent.translation',
                 'translations',
                 'usps',
@@ -1240,7 +1241,10 @@ class ViewController extends Controller
             });
         }
 
-        // Pinned discussions first
+        // A related-thread link must reach its target even when it normally falls on a later page.
+        if ($request->integer('discussion') > 0 && !$request->hasAny(['q', 'sort'])) {
+            $query->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [$request->integer('discussion')]);
+        }
         $query->orderByDesc('is_pinned');
 
         // Sort
@@ -1256,11 +1260,79 @@ class ViewController extends Controller
         $discussions = $query->paginate(15);
         $totalDiscussionsCount = $discussions->total();
 
+        // Live search and sort replace only #discussionsFeedContainer.
+        $relatedDiscussions = $request->ajax() && $request->hasAny(['q', 'sort'])
+            ? collect()
+            : $this->relatedDiscussions($business, $lang_id, $locale);
+
         return view('User.product.business_discussions', compact(
+            'relatedDiscussions',
             'business',
             'discussions',
             'totalDiscussionsCount'
         ));
+    }
+
+    private function relatedDiscussions(Business $business, int $langId, string $locale)
+    {
+        $category = $business->category;
+        if (!$category || (int) $category->status !== 1 || empty($category->translation?->name)) {
+            return collect();
+        }
+
+        $country = getCurrentCountry();
+        $slug = BusinessTranslation::select('slug')
+            ->whereColumn('business_id', 'businesses.id')
+            ->whereIn('lang_id', [$langId, 1])->where('slug', '<>', '')
+            ->orderByRaw('CASE WHEN lang_id = ? THEN 0 ELSE 1 END', [$langId])
+            ->orderBy('id')->limit(1);
+        $peers = Business::frontendVisible($langId)
+            ->select('businesses.id')->selectSub($slug, 'slug')
+            ->where('category_id', $category->id)->where('businesses.id', '<>', $business->id)
+            ->where(function ($q) use ($country) {
+                $q->where('active_all_countries', 1);
+                if ($country) {
+                    $q->orWhereHas('countries', fn ($c) => $c->where('country_id', $country));
+                }
+            });
+
+        // One row per discussion. Keep category-only posts separate from business posts.
+        $threads = BusinessDiscussion::active()
+            ->leftJoinSub($peers, 'peer', 'peer.id', '=', 'business_discussions.business_id')
+            ->where('is_top_rated', false)->where('title', '<>', '')
+            ->where(function ($q) use ($category) {
+                $q->whereNotNull('peer.slug');
+                if ($category->translation->slug) {
+                    $q->orWhere(fn ($direct) => $direct->whereNull('business_id')
+                        ->where('business_discussions.category_id', $category->id));
+                }
+            })
+            ->orderByDesc('business_discussions.created_at')->orderByDesc('business_discussions.id')
+            ->limit(3)->select(['business_discussions.id', 'title', 'business_discussions.created_at', 'peer.slug']);
+
+        // Aggregate public replies only after limiting the work to the three newest threads.
+        $rows = DB::query()->fromSub($threads, 'thread')
+            ->leftJoin('business_discussion_comments as reply', function ($join) {
+                $join->on('reply.business_discussion_id', '=', 'thread.id')->where('reply.status', 'active');
+            })
+            ->select('thread.id', 'thread.title', 'thread.created_at', 'thread.slug')
+            ->selectRaw('COUNT(reply.id) AS replies, COALESCE(MAX(reply.created_at), thread.created_at) AS last_activity')
+            ->groupBy('thread.id', 'thread.title', 'thread.created_at', 'thread.slug')
+            ->orderByDesc('thread.created_at')->orderByDesc('thread.id')->get();
+
+        if ($rows->isNotEmpty()) {
+            $segment = pageLanguage($locale)?->discussions_slug ?: 'discussions';
+            foreach ($rows as $row) {
+                $row->url = route('business.discussions_slug', [
+                    'locale' => $locale,
+                    'business_slug' => $row->slug ?? $category->translation->slug,
+                    'discussions_slug' => $segment,
+                    'discussion' => $row->id,
+                ]) . '#discussion-' . $row->id;
+            }
+        }
+
+        return $rows;
     }
 
     public function categoryDiscussions(Request $request, $locale, $category_slug, $category = null)
@@ -1305,6 +1377,10 @@ class ViewController extends Controller
             });
         }
 
+        // A related-thread link must reach its target even when it normally falls on a later page.
+        if ($request->integer('discussion') > 0 && !$request->hasAny(['q', 'sort'])) {
+            $query->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [$request->integer('discussion')]);
+        }
         $query->orderByDesc('is_pinned');
 
         $sort = $request->get('sort', 'popular');
