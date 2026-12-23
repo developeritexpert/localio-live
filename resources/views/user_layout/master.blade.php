@@ -140,20 +140,20 @@
     <!-- Verbatim Critical Above-the-Fold CSS (0 Render-Blocking, 100% Exact Cascade) -->
     <style id="critical-home-css">{!! file_get_contents(public_path('front/css/critical-home.min.css')) !!}</style>
     <link rel="preload" href="{{ asset('front/css/app.bundle.min.css') }}?v=6" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link rel="stylesheet" href="{{ asset('front/css/app.bundle.min.css') }}?v=6"></noscript>
+    <noscript><link rel="stylesheet" href="{{ asset('front/css/app.bundle.min.css') }}?v=7"></noscript>
     @elseif ($isTopRatedRoute)
     <!-- Verbatim Critical Above-the-Fold CSS for Top Rated (0 Render-Blocking, 100% Exact Cascade) -->
     <style id="critical-top-rated-css">{!! file_get_contents(public_path('front/css/critical-top-rated.min.css')) !!}</style>
     <link rel="preload" href="{{ asset('front/css/app.bundle.min.css') }}?v=6" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link rel="stylesheet" href="{{ asset('front/css/app.bundle.min.css') }}?v=6"></noscript>
+    <noscript><link rel="stylesheet" href="{{ asset('front/css/app.bundle.min.css') }}?v=7"></noscript>
     @elseif ($isDetailRoute)
     <!-- Verbatim Critical CSS for Business Detail (0 Render-Blocking, 100% Exact Cascade) -->
     <style id="critical-detail-css">{!! file_get_contents(public_path('front/css/critical-detail.min.css')) !!}</style>
     <link rel="preload" href="{{ asset('front/css/app.bundle.min.css') }}?v=6" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link rel="stylesheet" href="{{ asset('front/css/app.bundle.min.css') }}?v=6"></noscript>
+    <noscript><link rel="stylesheet" href="{{ asset('front/css/app.bundle.min.css') }}?v=7"></noscript>
     @else
     <!-- Single Combined Minified Stylesheet -->
-    <link rel="stylesheet" href="{{ asset('front/css/app.bundle.min.css') }}?v=6">
+    <link rel="stylesheet" href="{{ asset('front/css/app.bundle.min.css') }}?v=7">
     @endif
 
     <!-- Non-Critical CSS (Asynchronously loaded to eliminate render-blocking) -->
