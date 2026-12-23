@@ -29,6 +29,73 @@
         .top-rated-heading-sec.is-subpage h1 {
             margin-bottom: 0 !important;
         }
+        .cat-main-bread-row {
+            flex-wrap: nowrap;
+        }
+        .cat-main-bread-row .cat-breadcrumb-col {
+            flex: 1 1 0%;
+            min-width: 0;
+        }
+        .cat-main-bread-row .cat-breadcrumb-nav {
+            min-width: 0;
+            overflow: hidden;
+        }
+        .cat-main-bread-row .cat-breadcrumb {
+            background: transparent;
+            padding: 0;
+            display: flex;
+            align-items: center;
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            overflow-y: hidden;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+        .cat-main-bread-row .cat-breadcrumb::-webkit-scrollbar {
+            display: none;
+        }
+        .cat-main-bread-row .cat-breadcrumb .breadcrumb-item {
+            display: inline-flex;
+            align-items: center;
+            flex: 0 0 auto;
+            white-space: nowrap;
+            font-size: 13px;
+            line-height: 1.4;
+            color: #6c757d;
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+        .cat-main-bread-row .cat-breadcrumb .breadcrumb-item a {
+            color: inherit;
+            text-decoration: none;
+            font-size: 13px;
+            line-height: 1.4;
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+        .cat-main-bread-row .cat-breadcrumb .breadcrumb-item + .breadcrumb-item::before {
+            content: "/" !important;
+            float: none !important;
+            padding: 0 !important;
+            margin: 0 6px !important;
+            color: var(--bs-breadcrumb-divider-color, #6c757d);
+            line-height: 1.4;
+        }
+        .cat-main-bread-row .cat-breadcrumb .breadcrumb-item.active {
+            color: var(--color-dark-blue-text, #002347);
+            font-weight: 500;
+            text-decoration: none;
+        }
+        @media (max-width: 575.98px) {
+            .cat-main-bread-row .cat-breadcrumb .breadcrumb-item,
+            .cat-main-bread-row .cat-breadcrumb .breadcrumb-item a {
+                font-size: 12px !important;
+            }
+            .cat-main-bread-row .cat-breadcrumb .breadcrumb-item + .breadcrumb-item::before {
+                margin: 0 5px !important;
+            }
+        }
 
     </style>
 @endpush
@@ -49,33 +116,29 @@
         <!-- section top-rated automaotive -->
         <section class="top-rated-heading-sec cat_main_page_sec{{ $isFirstCategoryPage ? '' : ' is-subpage' }}">
             <div class="container">
-                <div class=" bread_row row align-items-center mb-2">
-                    <div class="col-8 ">
-                        <nav style="--bs-breadcrumb-divider: '>';" aria-label="breadcrumb">
-                            <ol class="breadcrumb m-0"
-                                style="background: transparent;padding: 0;display: flex;align-items: center;">
+                <div class="bread_row cat-main-bread-row row align-items-center mb-2 g-0">
+                    <div class="col cat-breadcrumb-col pe-2">
+                        <nav class="cat-breadcrumb-nav" style="--bs-breadcrumb-divider: '/';" aria-label="breadcrumb">
+                            <ol class="breadcrumb m-0 cat-breadcrumb">
                                 <li class="breadcrumb-item">
                                     <a href="{{ url('/' . ($locale ?? 'en-us') . '/categories') }}"
-                                        style="color: inherit; text-decoration: none; font-size: 13px;"
                                         onmouseout="this.style.color=''">All</a>
                                 </li>
                                 @if($category->parent)
                                 <li class="breadcrumb-item">
                                     <a href="{{ route('category.detail', ['locale' => $locale ?? 'en-us', 'slug' => $category->parent?->translations?->slug ?? '']) }}"
-                                        style="color: inherit; text-decoration: none; font-size: 13px;"
                                         onmouseout="this.style.color=''">
                                         {{ $category->parent?->translations?->name ?? 'Main Category' }}
                                     </a>
                                 </li>
                                 @endif
-                                <li class="breadcrumb-item active" aria-current="page"
-                                    style="font-size: 13px; color: #6c757d; text-decoration:none;">
+                                <li class="breadcrumb-item active" aria-current="page">
                                     {{ $category->translations?->name ?? 'Category' }}
                                 </li>
                             </ol>
                         </nav>
                     </div>
-                    <div class="col-4  d-flex justify-content-end">
+                    <div class="col-auto d-flex justify-content-end flex-shrink-0">
                         <x-social-icon />
                     </div>
                 </div>
