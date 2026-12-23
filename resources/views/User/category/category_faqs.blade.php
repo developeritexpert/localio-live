@@ -298,9 +298,9 @@
                             </div>
                             @endif
 
-                            @php $isFirstFaqOverall = true; @endphp
                             @foreach($uniqueCategories as $cat)
                                 @if(isset($groupedFaqs[$cat]) && count($groupedFaqs[$cat]) > 0)
+                                @php $isFirstFaqInGroup = true; @endphp
                                 <div class="faq-category-group" data-category-group="{{ Str::slug($cat) }}">
                                     @if(count($uniqueCategories) > 1)
                                     <h3 style="background-color: #f7f9fb; padding: 14px 18px; border-radius: 8px; margin-bottom: 16px;">
@@ -314,9 +314,9 @@
                                                 $uniqueId = Str::slug($cat) . '_' . $fIndex; 
                                                 $question = $faq['question'] ?? '';
                                                 $answer = $faq['answer'] ?? '';
-                                                $openThisFaq = $isFirstFaqOverall && !empty($question);
+                                                $openThisFaq = $isFirstFaqInGroup && !empty($question);
                                                 if (!empty($question)) {
-                                                    $isFirstFaqOverall = false;
+                                                    $isFirstFaqInGroup = false;
                                                 }
                                             @endphp
                                             @if(!empty($question))
