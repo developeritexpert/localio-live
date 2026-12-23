@@ -618,6 +618,218 @@ class ContentTemplateService
         ],
     ];
 
+    public const CLAIM_BUSINESS_FIELDS = [
+        'claim_hero' => [
+            'label' => 'HERO BANNER',
+            'type' => 'combined',
+            'field1_label' => 'H1 Headline',
+            'field2_label' => 'Subtitle',
+            'description' => 'Top hero title and subtitle on the Claim your Business Profile page.',
+        ],
+        'claim_search' => [
+            'label' => 'SEARCH CARD',
+            'type' => 'combined',
+            'field1_label' => 'Card Heading',
+            'field2_label' => 'Card Subtitle',
+            'description' => 'Heading and helper description above the business search box.',
+        ],
+        'claim_search_placeholder' => [
+            'label' => 'SEARCH PLACEHOLDER',
+            'type' => 'single',
+            'field1_label' => 'Input Placeholder',
+            'description' => 'Placeholder text inside the business search input.',
+        ],
+        'claim_auth_notice' => [
+            'label' => 'SIGN-IN NOTICE',
+            'type' => 'single',
+            'field1_label' => 'Notice Text',
+            'description' => 'Informational note displayed below the business search input.',
+        ],
+        'claim_benefit_1' => [
+            'label' => 'BENEFIT 1',
+            'type' => 'combined',
+            'field1_label' => 'Title',
+            'field2_label' => 'Description',
+            'description' => 'First item in the 4-column benefits strip.',
+        ],
+        'claim_benefit_2' => [
+            'label' => 'BENEFIT 2',
+            'type' => 'combined',
+            'field1_label' => 'Title',
+            'field2_label' => 'Description',
+            'description' => 'Second item in the 4-column benefits strip.',
+        ],
+        'claim_benefit_3' => [
+            'label' => 'BENEFIT 3',
+            'type' => 'combined',
+            'field1_label' => 'Title',
+            'field2_label' => 'Description',
+            'description' => 'Third item in the 4-column benefits strip.',
+        ],
+        'claim_benefit_4' => [
+            'label' => 'BENEFIT 4',
+            'type' => 'combined',
+            'field1_label' => 'Title',
+            'field2_label' => 'Description',
+            'description' => 'Fourth item in the 4-column benefits strip.',
+        ],
+        'claim_why' => [
+            'label' => 'WHY CLAIM',
+            'type' => 'combined',
+            'field1_label' => 'Heading',
+            'field2_label' => 'Subtitle',
+            'description' => 'Left card heading and intro text.',
+        ],
+        'claim_why_bullets' => [
+            'label' => 'WHY CLAIM BULLETS',
+            'type' => 'single',
+            'field1_label' => 'Bullet Items (one per line)',
+            'description' => 'Checkmark bullet list shown in the Why Claim card (enter one bullet per line).',
+        ],
+        'claim_how' => [
+            'label' => 'HOW IT WORKS',
+            'type' => 'combined',
+            'field1_label' => 'Heading',
+            'field2_label' => 'Subtitle',
+            'description' => 'Right card heading and intro text.',
+        ],
+        'claim_how_step_1' => [
+            'label' => 'HOW STEP 1',
+            'type' => 'combined',
+            'field1_label' => 'Step Title',
+            'field2_label' => 'Step Description',
+            'description' => 'First step in the How It Works card.',
+        ],
+        'claim_how_step_2' => [
+            'label' => 'HOW STEP 2',
+            'type' => 'combined',
+            'field1_label' => 'Step Title',
+            'field2_label' => 'Step Description',
+            'description' => 'Second step in the How It Works card.',
+        ],
+        'claim_how_step_3' => [
+            'label' => 'HOW STEP 3',
+            'type' => 'combined',
+            'field1_label' => 'Step Title',
+            'field2_label' => 'Step Description',
+            'description' => 'Third step in the How It Works card.',
+        ],
+        'claim_after' => [
+            'label' => 'AFTER CLAIMING',
+            'type' => 'combined',
+            'field1_label' => 'Section Heading',
+            'field2_label' => 'Section Subtitle',
+            'description' => 'Bottom banner section heading and subtitle.',
+        ],
+        'claim_after_1' => [
+            'label' => 'AFTER CARD 1',
+            'type' => 'combined',
+            'field1_label' => 'Card Title',
+            'field2_label' => 'Card Description',
+            'description' => 'First card in the What You Can Do After Claiming section.',
+        ],
+        'claim_after_2' => [
+            'label' => 'AFTER CARD 2',
+            'type' => 'combined',
+            'field1_label' => 'Card Title',
+            'field2_label' => 'Card Description',
+            'description' => 'Second card in the What You Can Do After Claiming section.',
+        ],
+        'claim_after_3' => [
+            'label' => 'AFTER CARD 3',
+            'type' => 'combined',
+            'field1_label' => 'Card Title',
+            'field2_label' => 'Card Description',
+            'description' => 'Third card in the What You Can Do After Claiming section.',
+        ],
+        'claim_after_4' => [
+            'label' => 'AFTER CARD 4',
+            'type' => 'combined',
+            'field1_label' => 'Card Title',
+            'field2_label' => 'Card Description',
+            'description' => 'Fourth card in the What You Can Do After Claiming section.',
+        ],
+    ];
+
+    public const CLAIM_BUSINESS_DEFAULTS = [
+        'claim_hero' => [
+            'headline' => 'Claim your Business Profile',
+            'subtext' => 'Respond to customer reviews, get more ratings, and manage your team on Localio.',
+        ],
+        'claim_search' => [
+            'headline' => 'Search for your business',
+            'subtext' => 'Type the name of your company or product to find its Localio profile.',
+        ],
+        'claim_search_placeholder' => [
+            'headline' => 'Search by business name (e.g. Bluehost, HostGator)...',
+            'subtext' => '',
+        ],
+        'claim_auth_notice' => [
+            'headline' => 'Sign in with your Localio account to claim a business profile. No separate vendor account is needed.',
+            'subtext' => '',
+        ],
+        'claim_benefit_1' => [
+            'headline' => 'Respond to reviews',
+            'subtext' => 'Build trust by engaging with your customers.',
+        ],
+        'claim_benefit_2' => [
+            'headline' => 'Showcase your business',
+            'subtext' => 'Keep your information, features and offerings up to date.',
+        ],
+        'claim_benefit_3' => [
+            'headline' => 'Manage your team',
+            'subtext' => 'Give the right people access to your profile.',
+        ],
+        'claim_benefit_4' => [
+            'headline' => 'Build credibility',
+            'subtext' => 'A claimed profile shows customers your business is active and trusted.',
+        ],
+        'claim_why' => [
+            'headline' => 'Why claim your profile?',
+            'subtext' => 'Take control of how your business appears on Localio and get more value from your presence.',
+        ],
+        'claim_why_bullets' => [
+            'headline' => "Keep your business information accurate and up to date\nReply to reviews and build stronger customer relationships\nHighlight key features and what makes your offering unique\nManage team access with role-based permissions",
+            'subtext' => '',
+        ],
+        'claim_how' => [
+            'headline' => 'How it works',
+            'subtext' => 'Claiming your business profile is quick and straightforward.',
+        ],
+        'claim_how_step_1' => [
+            'headline' => '1. Find your business',
+            'subtext' => 'Search for your company or product on Localio.',
+        ],
+        'claim_how_step_2' => [
+            'headline' => '2. Claim your profile',
+            'subtext' => 'Verify and confirm your business information.',
+        ],
+        'claim_how_step_3' => [
+            'headline' => '3. Get access',
+            'subtext' => 'Manage your profile, respond to reviews, and engage with customers.',
+        ],
+        'claim_after' => [
+            'headline' => 'What you can do after claiming',
+            'subtext' => 'Get more from your Localio profile with powerful tools to grow and manage your business.',
+        ],
+        'claim_after_1' => [
+            'headline' => 'Respond to reviews',
+            'subtext' => 'Engage with customers, answer questions, and show you care.',
+        ],
+        'claim_after_2' => [
+            'headline' => 'Update business info',
+            'subtext' => 'Keep your details, features, and offerings current and accurate.',
+        ],
+        'claim_after_3' => [
+            'headline' => 'Manage team access',
+            'subtext' => 'Invite teammates and control permissions with role-based access.',
+        ],
+        'claim_after_4' => [
+            'headline' => 'Build trust & credibility',
+            'subtext' => 'Show customers your business is active, responsive, and reliable.',
+        ],
+    ];
+
     public const FEATURE_FIELDS = [
         'feature_h1' => [
             'label' => 'H1',
@@ -920,43 +1132,30 @@ class ContentTemplateService
 
         // Fallback for business entity: if no assignment under 'business', check category assignment for business's primary category / subcategories
         if (!$assignment && $entityType === 'business') {
-            $biz = Business::find($entityId);
-            if ($biz) {
-                $candidateCatIds = [];
-                // 1. Subcategories belonging to the primary category
-                if ($biz->category_id && $biz->subCategories && $biz->subCategories->isNotEmpty()) {
-                    foreach ($biz->subCategories as $sc) {
-                        if ((int)$sc->parent_id === (int)$biz->category_id) {
-                            $candidateCatIds[] = $sc->id;
-                        }
-                    }
+            // Resolve category precedence once per public request, across all section fields.
+            $candidates = pageLookup("business-templates.$entityId.$langId", static function () use ($entityId, $langId) {
+                $biz = Business::with('subCategories:id,parent_id')->find($entityId, ['id', 'category_id']);
+                if (!$biz) {
+                    return collect();
                 }
-                // 2. The primary category itself
-                if ($biz->category_id) {
-                    $candidateCatIds[] = $biz->category_id;
-                }
-                // 3. Any other attached subcategories
-                if ($biz->subCategories && $biz->subCategories->isNotEmpty()) {
-                    foreach ($biz->subCategories as $sc) {
-                        if (!in_array($sc->id, $candidateCatIds)) {
-                            $candidateCatIds[] = $sc->id;
-                        }
-                    }
-                }
+                $ids = $biz->subCategories->where('parent_id', $biz->category_id)->pluck('id')
+                    ->push($biz->category_id)->merge($biz->subCategories->pluck('id'))->filter()->unique();
 
-                foreach ($candidateCatIds as $cId) {
-                    $candidateAsgn = ContentTemplateAssignment::where('entity_type', 'category')
-                        ->where('entity_id', $cId)
-                        ->where('lang_id', $langId)
-                        ->where('field_key', $fieldKey)
-                        ->with('template')
-                        ->first();
-                    if ($candidateAsgn && $candidateAsgn->template && $candidateAsgn->template->is_active) {
-                        if (!$sectionGroup || $candidateAsgn->template->section_group === $sectionGroup) {
-                            $assignment = $candidateAsgn;
-                            break;
-                        }
-                    }
+                $byCategory = ContentTemplateAssignment::where('entity_type', 'category')
+                    ->whereIn('entity_id', $ids)
+                    ->where('lang_id', $langId)
+                    ->with('template')
+                    ->get()->groupBy('entity_id');
+
+                return $ids->map(fn ($id) => $byCategory->get($id))->filter();
+            });
+
+            foreach ($candidates as $fields) {
+                $candidate = $fields->firstWhere('field_key', $fieldKey);
+                if ($candidate?->template?->is_active
+                    && (!$sectionGroup || $candidate->template->section_group === $sectionGroup)) {
+                    $assignment = $candidate;
+                    break;
                 }
             }
         }
@@ -968,6 +1167,20 @@ class ContentTemplateService
             }
         }
 
+        // Only the unassigned default is independent of the entity and visitor.
+        if (!app()->bound('cache') || !app()->bound('request') || !request()->isMethod('GET')
+            || request()->is('admin-dashboard/*')) {
+            return self::defaultTemplate($fieldKey, $langId, $sectionGroup);
+        }
+
+        return PublicDataCache::editorial(
+            'template:'.serialize([$fieldKey, $langId, $sectionGroup]), 120,
+            fn () => self::defaultTemplate($fieldKey, $langId, $sectionGroup)
+        );
+    }
+
+    private static function defaultTemplate(string $fieldKey, int $langId, ?string $sectionGroup): ?ContentTemplate
+    {
         // 2. Default to Option #1 on frontend if not assigned or deleted
         // Note: We DO NOT persist this to ContentTemplateAssignment so backend continues to show "-"
         $query = ContentTemplate::where('field_key', $fieldKey)
@@ -2314,6 +2527,28 @@ class ContentTemplateService
         }
     }
 
+    public static function seedDefaultClaimBusinessOptionsIfMissing(): void
+    {
+        foreach (self::CLAIM_BUSINESS_DEFAULTS as $fieldKey => $values) {
+            $exists = ContentTemplate::where('section_group', 'claim_business')
+                ->where('field_key', $fieldKey)
+                ->where('lang_id', 1)
+                ->exists();
+
+            if (!$exists) {
+                ContentTemplate::create([
+                    'section_group' => 'claim_business',
+                    'field_key'     => $fieldKey,
+                    'option_number' => 1,
+                    'headline'      => $values['headline'],
+                    'subtext'       => $values['subtext'],
+                    'is_active'     => true,
+                    'lang_id'       => 1,
+                ]);
+            }
+        }
+    }
+
     public static function seedDefaultBusinessReviewsOptionsIfMissing(): void
     {
         $defaults = [
@@ -2677,6 +2912,8 @@ class ContentTemplateService
             self::seedDefaultBusinessReviewsOptionsIfMissing();
         } elseif ($sectionGroup === 'business_pricing') {
             self::seedDefaultBusinessPricingOptionsIfMissing();
+        } elseif ($sectionGroup === 'claim_business') {
+            self::seedDefaultClaimBusinessOptionsIfMissing();
         } elseif ($sectionGroup === 'comparison') {
             self::seedDefaultComparisonOptionsIfMissing();
         } elseif ($sectionGroup === 'features') {
@@ -2706,6 +2943,8 @@ class ContentTemplateService
             $fieldDefs = self::BUSINESS_DISCUSSIONS_FIELDS;
         } elseif ($sectionGroup === 'business_pricing') {
             $fieldDefs = self::BUSINESS_PRICING_FIELDS;
+        } elseif ($sectionGroup === 'claim_business') {
+            $fieldDefs = self::CLAIM_BUSINESS_FIELDS;
         } elseif ($sectionGroup === 'features') {
             $fieldDefs = self::FEATURE_FIELDS;
         } elseif (str_starts_with($sectionGroup, 'criteria_ratings_')) {
@@ -2766,9 +3005,11 @@ class ContentTemplateService
             }
         }
 
-        return $category->categoryTranslations()->where('lang_id', $langId)->first()
-            ?? $category->categoryTranslations()->where('lang_id', 1)->first()
-            ?? $category->categoryTranslations()->first();
+        return pageLookup("template-category.{$category->id}.$langId", fn () =>
+            $category->categoryTranslations()->where('lang_id', $langId)->first()
+            ?? ($langId !== 1 ? $category->categoryTranslations()->where('lang_id', 1)->first() : null)
+            ?? $category->categoryTranslations()->first()
+        );
     }
 
         /**
@@ -4247,5 +4488,67 @@ class ContentTemplateService
             'template'      => null,
             'option_number' => 1,
         ];
+    }
+
+    /**
+     * Read-only, cached content resolver for the Claim Business page.
+     * Never writes to the database during public GET requests.
+     *
+     * @return array<string, array{headline: string, subtext: string}>
+     */
+    public static function resolveClaimBusinessContent(int $langId = 1): array
+    {
+        $langId = $langId > 0 ? $langId : 1;
+        $version = \Illuminate\Support\Facades\Cache::rememberForever(
+            'content_tpl_claim_business_ver',
+            fn () => 'v1'
+        );
+        $cacheKey = "content_tpl_claim_business_{$version}_{$langId}";
+
+        return \Illuminate\Support\Facades\Cache::remember($cacheKey, 3600, function () use ($langId) {
+            $resolved = self::CLAIM_BUSINESS_DEFAULTS;
+
+            try {
+                $rows = ContentTemplate::where('section_group', 'claim_business')
+                    ->where('is_active', true)
+                    ->whereIn('lang_id', array_values(array_unique([$langId, 1])))
+                    ->orderBy('option_number', 'asc')
+                    ->get();
+
+                $byKeyLang = [];
+                foreach ($rows as $row) {
+                    if (!isset($byKeyLang[$row->field_key][(int) $row->lang_id])) {
+                        $byKeyLang[$row->field_key][(int) $row->lang_id] = $row;
+                    }
+                }
+
+                foreach (array_keys(self::CLAIM_BUSINESS_DEFAULTS) as $fieldKey) {
+                    $tpl = $byKeyLang[$fieldKey][$langId] ?? $byKeyLang[$fieldKey][1] ?? null;
+                    if ($tpl) {
+                        if ($tpl->headline !== null && trim((string) $tpl->headline) !== '') {
+                            $resolved[$fieldKey]['headline'] = trim((string) $tpl->headline);
+                        }
+                        if ($tpl->subtext !== null && trim((string) $tpl->subtext) !== '') {
+                            $resolved[$fieldKey]['subtext'] = trim((string) $tpl->subtext);
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                // Keep static defaults safely if cache/DB is temporarily unavailable.
+            }
+
+            return $resolved;
+        });
+    }
+
+    /**
+     * Invalidate cached Claim Business page content after admin CRUD changes.
+     */
+    public static function invalidateClaimBusinessCache(): void
+    {
+        \Illuminate\Support\Facades\Cache::forever(
+            'content_tpl_claim_business_ver',
+            'v_' . bin2hex(random_bytes(6))
+        );
     }
 }

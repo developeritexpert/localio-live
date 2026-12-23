@@ -17,6 +17,9 @@ return [
 
     'default' => env('CACHE_DRIVER', 'file'),
 
+    // Opt in after validating the PHP web SAPI and the local Memcached socket.
+    'app_data_store' => env('APP_DATA_CACHE_STORE', 'file'),
+
     /*
     |--------------------------------------------------------------------------
     | Cache Stores
@@ -62,9 +65,12 @@ return [
                 env('MEMCACHED_USERNAME'),
                 env('MEMCACHED_PASSWORD'),
             ],
-            'options' => [
-                // Memcached::OPT_CONNECT_TIMEOUT => 2000,
-            ],
+            'options' => class_exists(Memcached::class) ? [
+                Memcached::OPT_CONNECT_TIMEOUT => 50, // milliseconds
+                Memcached::OPT_POLL_TIMEOUT => 50,
+                Memcached::OPT_SEND_TIMEOUT => 50000, // microseconds
+                Memcached::OPT_RECV_TIMEOUT => 50000,
+            ] : [],
             'servers' => [
                 [
                     'host' => env('MEMCACHED_HOST', '127.0.0.1'),

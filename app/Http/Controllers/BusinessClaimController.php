@@ -5,8 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\Business;
 use App\Models\BusinessClaim;
 use App\Models\BusinessMember;
+use App\Models\Media;
 use App\Models\User;
+use App\Services\ContentTemplateService;
 use App\Services\MailService;
+use App\Services\MetaTagService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -15,19 +18,85 @@ use Illuminate\Support\Str;
 class BusinessClaimController extends Controller
 {
     /**
-     * Display the Claim Profile search & wizard page.
+     * Resolve a business icon URL safely without N+1 queries.
+     * Supports both numeric Media IDs and direct asset paths.
      */
-    public function index(Request $request, $slug = null)
+    private function resolveBusinessIconUrl(Business $business, array $mediaMap = []): ?string
     {
-        $selectedBusiness = null;
-        if ($slug) {
-            $selectedBusiness = Business::whereHas('translations', function ($q) use ($slug) {
-                $q->where('slug', $slug);
-            })->with(['translations', 'category', 'category.translations'])->first();
+        $rawIcon = $business->getRawOriginal('icon_id');
+        if (empty($rawIcon)) {
+            return null;
         }
 
+        if (is_numeric($rawIcon)) {
+            $media = $mediaMap[(int) $rawIcon] ?? null;
+            return $media ? asset($media->dir_path . '/' . $media->file_name) : null;
+        }
+
+        return $business->hasLogo() ? asset($rawIcon) : null;
+    }
+
+    /**
+     * Display the Claim Profile search & wizard page.
+     * Handles both localized (/{locale}/claim-business/{slug?}) and direct (/claim-business/{slug?}) routes.
+     */
+    public function index(Request $request, $localeOrSlug = null, $slug = null)
+    {
+        $hasLocaleParam = $request->route()?->hasParameter('locale') ?? false;
+        $businessSlug = $hasLocaleParam ? $request->route('slug') : ($request->route('slug') ?? $localeOrSlug);
+        $langId = function_exists('getCurrentLanguageID') ? (int) getCurrentLanguageID() : 1;
+        $langIds = array_values(array_unique([$langId, 1]));
+
+        $selectedBusiness = null;
+        $selectedBusinessIconUrl = null;
+        $selectedBusinessName = 'Business Name';
+        $selectedBusinessCategory = 'Category';
+
+        if (!empty($businessSlug)) {
+            $selectedBusiness = Business::whereHas('translations', function ($q) use ($businessSlug) {
+                $q->where('slug', $businessSlug);
+            })->with([
+                'translations' => fn ($t) => $t->whereIn('lang_id', $langIds)->select('id', 'business_id', 'lang_id', 'name', 'slug'),
+                'category:id,parent_id',
+                'category.categoryTranslations' => fn ($ct) => $ct->whereIn('lang_id', $langIds)->select('id', 'category_id', 'lang_id', 'name'),
+            ])->first();
+
+            if ($selectedBusiness) {
+                $bizTrans = $selectedBusiness->translations->firstWhere('lang_id', $langId)
+                    ?? $selectedBusiness->translations->firstWhere('lang_id', 1)
+                    ?? $selectedBusiness->translations->first();
+                $selectedBusinessName = $bizTrans?->name ?? 'Business #' . $selectedBusiness->id;
+
+                $catTrans = $selectedBusiness->category?->categoryTranslations
+                    ? ($selectedBusiness->category->categoryTranslations->firstWhere('lang_id', $langId)
+                        ?? $selectedBusiness->category->categoryTranslations->firstWhere('lang_id', 1)
+                        ?? $selectedBusiness->category->categoryTranslations->first())
+                    : null;
+                $selectedBusinessCategory = $catTrans?->name ?? 'Category';
+
+                $rawIcon = $selectedBusiness->getRawOriginal('icon_id');
+                $mediaMap = [];
+                if (!empty($rawIcon) && is_numeric($rawIcon)) {
+                    $media = Media::find((int) $rawIcon);
+                    if ($media) {
+                        $mediaMap[(int) $rawIcon] = $media;
+                    }
+                }
+                $selectedBusinessIconUrl = $this->resolveBusinessIconUrl($selectedBusiness, $mediaMap);
+            }
+        }
+
+        $claimContent = ContentTemplateService::resolveClaimBusinessContent($langId);
+        $meta = MetaTagService::resolveClaimBusinessMeta($langId);
+
         return view('User.claim.index', [
-            'selectedBusiness' => $selectedBusiness,
+            'selectedBusiness'         => $selectedBusiness,
+            'selectedBusinessIconUrl'  => $selectedBusinessIconUrl,
+            'selectedBusinessName'     => $selectedBusinessName,
+            'selectedBusinessCategory' => $selectedBusinessCategory,
+            'claimContent'             => $claimContent,
+            'metaTitle'                => $meta['title'],
+            'metaDescription'          => $meta['description'],
         ]);
     }
 
@@ -36,49 +105,59 @@ class BusinessClaimController extends Controller
      */
     public function search(Request $request)
     {
-        $query = trim($request->input('q', ''));
-        if (strlen($query) < 2) {
+        $query = trim((string) $request->input('q', ''));
+        if (mb_strlen($query) < 2) {
             return response()->json(['results' => []]);
         }
 
-        $langId = function_exists('getCurrentLanguageID') ? getCurrentLanguageID() : 1;
+        $langId = function_exists('getCurrentLanguageID') ? (int) getCurrentLanguageID() : 1;
+        $langIds = array_values(array_unique([$langId, 1]));
 
-        $businesses = Business::where('status', 1)
-            ->where(function ($q) use ($query, $langId) {
-                $q->whereHas('translations', function ($t) use ($query) {
-                    $t->where('name', 'LIKE', "%{$query}%")
-                      ->orWhere('slug', 'LIKE', "%{$query}%");
-                });
+        $businesses = Business::select('id', 'category_id', 'icon_id', 'permanent_url', 'website', 'admin_business_url', 'is_claimed')
+            ->where('status', 1)
+            ->whereHas('translations', function ($t) use ($query) {
+                $t->where('name', 'LIKE', "%{$query}%")
+                  ->orWhere('slug', 'LIKE', "%{$query}%");
             })
-            ->with(['translations' => function ($t) use ($langId) {
-                $t->where('lang_id', $langId);
-            }, 'category', 'category.translations' => function ($ct) use ($langId) {
-                $ct->where('lang_id', $langId);
-            }])
+            ->with([
+                'translations' => fn ($t) => $t->whereIn('lang_id', $langIds)->select('id', 'business_id', 'lang_id', 'name', 'slug'),
+                'category:id,parent_id',
+                'category.categoryTranslations' => fn ($ct) => $ct->whereIn('lang_id', $langIds)->select('id', 'category_id', 'lang_id', 'name'),
+            ])
             ->limit(10)
             ->get();
 
-        $results = $businesses->map(function ($b) {
-            $trans = $b->translations->first() ?: $b->translations()->first();
-            $catTrans = $b->category?->translations?->first() ?: $b->category?->translations()->first();
-            
-            // Icon
-            $iconUrl = null;
-            if ($b->icon_id) {
-                $media = \App\Models\Media::find($b->icon_id);
-                if ($media) {
-                    $iconUrl = asset($media->dir_path . '/' . $media->file_name);
-                }
-            }
+        // Batch-load Media only when icon_id is numeric (avoids N+1 queries and failed string lookups).
+        $numericMediaIds = $businesses
+            ->map(fn ($b) => $b->getRawOriginal('icon_id'))
+            ->filter(fn ($id) => !empty($id) && is_numeric($id))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $mediaMap = !empty($numericMediaIds)
+            ? Media::whereIn('id', $numericMediaIds)->get()->keyBy('id')->all()
+            : [];
+
+        $results = $businesses->map(function ($b) use ($langId, $mediaMap) {
+            $trans = $b->translations->firstWhere('lang_id', $langId)
+                ?? $b->translations->firstWhere('lang_id', 1)
+                ?? $b->translations->first();
+            $catTrans = $b->category?->categoryTranslations
+                ? ($b->category->categoryTranslations->firstWhere('lang_id', $langId)
+                    ?? $b->category->categoryTranslations->firstWhere('lang_id', 1)
+                    ?? $b->category->categoryTranslations->first())
+                : null;
 
             return [
                 'id'             => $b->id,
                 'name'           => $trans?->name ?? 'Business #' . $b->id,
                 'slug'           => $trans?->slug ?? '',
                 'category_name'  => $catTrans?->name ?? 'Category',
-                'icon_url'       => $iconUrl,
+                'icon_url'       => $this->resolveBusinessIconUrl($b, $mediaMap),
                 'website_domain' => $b->website_domain,
-                'is_claimed'     => (bool)$b->is_claimed,
+                'is_claimed'     => (bool) $b->is_claimed,
             ];
         });
 
@@ -277,10 +356,12 @@ class BusinessClaimController extends Controller
 
     /**
      * Verify via email one-click link.
+     * Handles both localized (/{locale}/claim-business/verify-link/{token}) and direct routes.
      */
-    public function verifyLink($token)
+    public function verifyLink(Request $request, $localeOrToken, $token = null)
     {
-        $claim = BusinessClaim::where('verification_token', $token)
+        $realToken = $request->route('token') ?? $localeOrToken;
+        $claim = BusinessClaim::where('verification_token', $realToken)
             ->where('status', BusinessClaim::STATUS_PENDING_CODE)
             ->first();
 
@@ -334,7 +415,7 @@ class BusinessClaimController extends Controller
             'user_name'         => Auth::user()->first_name ?? 'User',
             'business_name'     => $bizName,
             'verification_code' => $code,
-            'verification_url'  => route('claim.verify_link', ['token' => $claim->verification_token]),
+            'verification_url'  => route('claim.verify_link', ['locale' => app()->getLocale(), 'token' => $claim->verification_token]),
         ]);
 
         return response()->json([

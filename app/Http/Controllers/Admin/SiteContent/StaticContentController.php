@@ -565,7 +565,7 @@ class StaticContentController extends Controller
             }
 
             DB::commit();
-            cache()->forget('static_texts_all');
+            invalidateStaticTexts();
             return back()->with('success', 'Text content updated successfully!');
         } catch (\Exception $e) {
             DB::rollBack();

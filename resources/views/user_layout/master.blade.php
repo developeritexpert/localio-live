@@ -1,6 +1,6 @@
 <?php
     $currentLangCode = getCurrentLocale();
-    $currentLangObj = \App\Models\Language::where('lang_code', $currentLangCode)->first();
+    $currentLangObj = pageLanguage($currentLangCode);
     $htmlLangAttr = $currentLangObj?->html_lang ?? ('en-US');
     $canonicalUrl = \App\Services\SeoService::getCanonicalUrl();
 ?>
@@ -15,12 +15,10 @@
 
     use App\Models\HomeContent; // Import your model
     use App\Models\Category;
-    use App\Models\Language;
     use Illuminate\Support\Facades\Cache;
 
     $lang_id = getCurrentLanguageID();
     $layoutHeadData = Cache::remember("layout_head_v2_{$lang_id}", 600, function () use ($lang_id) {
-        $languages = Language::all();
         $favicon = function_exists('getSiteFavicon') ? getSiteFavicon($lang_id) : 'front/img/icon.svg';
 
         $categories = Category::getHeaderImportantCategories((int) $lang_id);
@@ -46,10 +44,9 @@
         $rawMetaTitle = HomeContent::where('meta_key', 'meta_home_title')->value('meta_value') ?? 'How to find the Best Product';
         $rawMetaDescription = HomeContent::where('meta_key', 'Meta_home_description')->value('meta_value') ?? (HomeContent::where('meta_key', 'meta_home_description')->value('meta_value') ?? 'Default Description');
 
-        return compact('languages', 'favicon', 'categories', 'sidebarCategories', 'rawMetaTitle', 'rawMetaDescription');
+        return compact('favicon', 'categories', 'sidebarCategories', 'rawMetaTitle', 'rawMetaDescription');
     });
 
-    $languages = $layoutHeadData['languages'];
     $favicon = $layoutHeadData['favicon'];
     $categories = $layoutHeadData['categories'];
     $sidebarCategories = $layoutHeadData['sidebarCategories'];
@@ -220,7 +217,7 @@
     $lang = getCurrentLocale();
     $currentCountryId = getCurrentCountry();
 
-    $layoutChrome = Cache::remember("layout_chrome_v1_{$lang_id}_{$currentCountryId}", 600, function () use ($lang_id, $currentCountryId) {
+    $layoutChrome = \App\Services\PublicDataCache::editorial("layout_chrome_v1_{$lang_id}_{$currentCountryId}", 600, function () use ($lang_id) {
         $headerLogo = \App\Models\HeaderContent::where([['lang_id', 1], ['meta_key', 'header_logo']])->first();
         $headerContent = \App\Models\HeaderContent::where([['lang_id', $lang_id], ['type', 'text']])->pluck('meta_value', 'meta_key');
         if ($headerContent->isEmpty()) {
@@ -237,14 +234,12 @@
             $footerContents = \App\Models\FooterContent::where('lang_id', 1)->where('type', 'text')->pluck('meta_value', 'meta_key');
         }
 
-        $countryModel = \App\Models\Country::find($currentCountryId);
-        $footerCountriesCached = \App\Models\Country::with('language')->get()->sortBy('name', SORT_NATURAL|SORT_FLAG_CASE);
         $learnMoreSections = \App\Models\LearnMoreContent::where('lang_id', $lang_id)->orderBy('sort_order')->get();
         if ($learnMoreSections->isEmpty()) {
             $learnMoreSections = \App\Models\LearnMoreContent::where('lang_id', 1)->orderBy('sort_order')->get();
         }
 
-        return compact('headerLogo', 'headerContent', 'footerLogo', 'icons', 'footerContents', 'footerMediaUrls', 'countryModel', 'footerCountriesCached', 'learnMoreSections');
+        return compact('headerLogo', 'headerContent', 'footerLogo', 'icons', 'footerContents', 'footerMediaUrls', 'learnMoreSections');
     });
 
     $headerLogo = $layoutChrome['headerLogo'];
@@ -257,7 +252,7 @@
     $PinterestIcon = $icons->where('meta_key', 'pinterest_icon')->first();
     $footerContents = $layoutChrome['footerContents'];
     $footerMediaUrls = $layoutChrome['footerMediaUrls'];
-    $countryModel = $layoutChrome['countryModel'];
+    $countryModel = app(\App\Services\PublicReferenceData::class)->country($currentCountryId);
     $showCommissionsBanner = false;
     if ($countryModel && $countryModel->show_disclaimer == 1) {
         $showCommissionsBanner = !in_array(Route::currentRouteName(), [
@@ -610,7 +605,7 @@
                                 </div>
                                 <ul class="footer-langs-container" style="list-style: none; padding-left: 0;">
                                     @php
-                                        $footerCountriesList = (isset($footer_countries) && is_object($footer_countries)) ? $footer_countries->sortBy('name', SORT_NATURAL|SORT_FLAG_CASE) : ($layoutChrome['footerCountriesCached'] ?? \App\Models\Country::with('language')->get()->sortBy('name', SORT_NATURAL|SORT_FLAG_CASE));
+                                        $footerCountriesList = ($footer_countries ?? app(\App\Services\PublicReferenceData::class)->footerCountries())->sortBy('name', SORT_NATURAL|SORT_FLAG_CASE);
                                     @endphp
                                     @foreach ($footerCountriesList as $country)
                                     @if($country->language)
@@ -1260,7 +1255,7 @@ window.addEventListener('load', function() {
     <script src="https://unpkg.com/aos@2.3.1/dist/aos.js" defer></script>
 
     <script src="{{ asset('front/js/script.js') }}?v=5" defer></script>
-    <script src="{{ asset('front/js/tracking.js') }}?v=5" defer></script>
+    <script src="{{ asset('front/js/tracking.js') }}?v=6" defer></script>
 
     <script>
     document.addEventListener('DOMContentLoaded', function() {
@@ -1516,30 +1511,6 @@ window.addEventListener('load', function() {
             }
         });
     });
-    </script>
-    <script>
-    setInterval(() => {
-        fetch('/refresh-csrf')
-            .then(response => response.json())
-            .then(data => {
-                const token = data.token;
-
-                // ✅ Update meta tag
-                const csrfTag = document.querySelector('meta[name="csrf-token"]');
-                if (csrfTag) {
-                    csrfTag.setAttribute('content', token);
-                }
-
-                // ✅ Update Livewire's token (important!)
-                if (window.Livewire) {
-                    window.Livewire.findAllComponents().forEach(component => {
-                        component.csrftoken = token;
-                    });
-                }
-
-                console.log('✅ CSRF refreshed');
-            });
-    }, 10 * 60 * 1000); // every 10 minutes
     </script>
 
 

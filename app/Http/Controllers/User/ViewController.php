@@ -209,30 +209,36 @@ class ViewController extends Controller
 
         return view('User.faq.faq', compact('faqCategories', 'activeCategory'));
     }
+
+    private function subpageBusiness(string $slug, int $langId): \Illuminate\Database\Eloquent\Builder
+    {
+        $fallbackId = pageLanguageId(config('app.fallback_locale'));
+        $languages = array_unique([$langId, $fallbackId ?? $langId]);
+        $preferred = fn ($query) => $query->whereIn('lang_id', $languages)
+            ->orderByRaw('CASE WHEN lang_id = ? THEN 0 ELSE 1 END', [$langId])
+            ->orderBy('id');
+
+        // A localized draft must shadow a fallback with the same slug.
+        $match = $preferred(BusinessTranslation::where('slug', $slug))->first();
+        abort_unless($match && (int) $match->status === 1, 404, 'Business not found');
+
+        // Breadcrumbs and the shared navigation use the first published translation.
+        return Business::whereKey($match->business_id)->frontendVisible($langId)
+            ->with(['translations' => fn ($query) => $preferred($query)
+                ->where('status', 1)->where('slug', '<>', '')]);
+    }
+
     public function allReview(Request $request, $locale, $slug)
     {
         $lang_id = getCurrentLanguageID();
 
-        // Get the business from the business_translations table using the slug
-        $businessTranslation = BusinessTranslation::where('slug', $slug)
-            ->where('lang_id', $lang_id)
-            ->first();
-
-        if (!$businessTranslation) {
-            $businessTranslation = BusinessTranslation::where('slug', $slug)->first();
-        }
-
-        if (!$businessTranslation) {
-            abort(404, 'Business not found');
-        }
-
-        $business = Business::where('id', $businessTranslation->business_id)
-            ->frontendVisible($lang_id)
+        $business = $this->subpageBusiness($slug, $lang_id)
             ->with([
-                'translations' => fn($q) => $q->where('lang_id', $lang_id),
                 'category.translations' => fn($q) => $q->where('lang_id', $lang_id),
                 'category.parent.translations' => fn($q) => $q->where('lang_id', $lang_id),
             ])->firstOrFail();
+        abort_if($business->translations->isEmpty(), 404);
+        $productSlug = $business->translations->first()->slug;
 
         // Calculate average rating based on active reviews
         $allReviews = Review::where('business_id', $business->id)->get();
@@ -371,7 +377,7 @@ class ViewController extends Controller
             return view('User.review.partials.reviews_list', compact('reviews', 'business'))->render();
         }
 
-        return view('User.review.user_review2', compact('totalReviews', 'ratingsCount', 'reviews', 'business', 'averageRating', 'ratingCount', 'criteria', 'recommendPercent', 'aggregatedPros', 'aggregatedCons'));
+        return view('User.review.user_review2', compact('productSlug', 'totalReviews', 'ratingsCount', 'reviews', 'business', 'averageRating', 'ratingCount', 'criteria', 'recommendPercent', 'aggregatedPros', 'aggregatedCons'));
     }
 
     //Review Transalation function
@@ -404,25 +410,11 @@ class ViewController extends Controller
     {
         $lang_id = getCurrentLanguageID();
 
-        $languageObj = Language::where('lang_code', $locale)->first();
+        $languageObj = pageLanguage($locale);
         $expectedSlug = !empty($languageObj->faq_slug) ? $languageObj->faq_slug : 'faqs';
 
-        $businessTranslation = BusinessTranslation::where('slug', $business_slug)
-            ->where('lang_id', $lang_id)
-            ->first();
-
-        if (!$businessTranslation) {
-            $businessTranslation = BusinessTranslation::where('slug', $business_slug)->first();
-        }
-
-        if (!$businessTranslation) {
-            abort(404, 'Business not found');
-        }
-
-        $business = Business::where('id', $businessTranslation->business_id)
-            ->frontendVisible($lang_id)
+        $business = $this->subpageBusiness($business_slug, $lang_id)
             ->with([
-                'translations' => fn($q) => $q->where('lang_id', $lang_id),
                 'reviews' => fn($q) => $q->whereIn('status', ['published', 'active']),
                 'products' => fn($q) => $q->with(['prices']),
                 'faqs' => function ($query) use ($lang_id) {
@@ -432,6 +424,8 @@ class ViewController extends Controller
                 },
                 'usps',
             ])->firstOrFail();
+        abort_if($business->translations->isEmpty(), 404);
+        $productSlug = $business->translations->first()->slug;
 
         $activeReviews = $business->reviews->whereIn('status', ['published', 'active']);
         $totalReviews = $activeReviews->count();
@@ -579,7 +573,11 @@ class ViewController extends Controller
         $catForExplore = $business->category ? ($business->category->parent ?? $business->category) : null;
         $exploreSubcategories = ['title' => '', 'items' => collect(), 'category' => $catForExplore];
         if ($catForExplore) {
-            $catForTrans = $catForExplore->translations->firstWhere('lang_id', $lang_id) ?? $catForExplore->translations->first();
+            // translations() is a hasOne. Restrict fallback to this category.
+            $catForTrans = $catForExplore->categoryTranslations()
+                ->whereIn('lang_id', [$lang_id, 1])
+                ->orderByRaw('CASE WHEN lang_id = ? THEN 0 ELSE 1 END', [$lang_id])
+                ->first();
             $catForName = $catForTrans->name ?? $catForExplore->name ?? '';
             $subcats = \App\Models\Category::where('parent_id', $catForExplore->id)
                 ->where('status', 1)
@@ -597,13 +595,15 @@ class ViewController extends Controller
                 }])
                 ->get();
             $exploreSubcategories = [
-                'title' => 'Explore ' . (!empty($catForName) ? $catForName : ($business->category->translations->firstWhere('lang_id', $lang_id)->name ?? '')) . ' categories',
+                'title' => 'Explore ' . (!empty($catForName) ? $catForName : ($business->category->translations->name ?? '')) . ' categories',
                 'items' => $subcats,
                 'category' => $catForExplore,
+                'translation' => $catForTrans,
             ];
         }
 
         return view('User.product.business_faqs', compact(
+            'productSlug',
             'business',
             'averageRating',
             'totalReviews',
@@ -625,7 +625,7 @@ class ViewController extends Controller
 
     public function handleBusinessSubPage(Request $request, $locale, $business_slug, $second_segment)
     {
-        $languageObj = Language::where('lang_code', $locale)->first();
+        $languageObj = pageLanguage($locale);
         $lang_id = $languageObj ? $languageObj->id : getCurrentLanguageID();
         $expectedFaqSlug = !empty($languageObj->faq_slug) ? $languageObj->faq_slug : 'faqs';
         $expectedAlternativesSlug = !empty($languageObj->alternatives_slug) ? $languageObj->alternatives_slug : 'alternatives';

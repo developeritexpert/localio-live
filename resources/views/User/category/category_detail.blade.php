@@ -5,9 +5,9 @@
 
 @section('structured_data')
 @php
-    $matchedLang = \App\Models\Language::where('lang_code', request()->segment(1))->first();
+    $matchedLang = pageLanguage(request()->segment(1));
     $cLangId = $matchedLang ? $matchedLang->id : getCurrentLanguageID();
-    $currCat = \App\Models\Category::whereHas('translations', function($q) use ($slug, $cLangId) {
+    $currCat = $category ?? \App\Models\Category::whereHas('translations', function($q) use ($slug, $cLangId) {
         $q->where('slug', $slug)->where('lang_id', $cLangId);
     })->orWhereHas('translations', function($q) use ($slug) {
         $q->where('slug', $slug);

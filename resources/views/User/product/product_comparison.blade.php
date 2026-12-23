@@ -1176,7 +1176,7 @@
                             $bTotalReviews = $business->approved_reviews_count;
                             $bName = $business->translations->first()?->name ?? 'Business';
                             $curLang = getCurrentLocale();
-                            $lObj = \App\Models\Language::where('lang_code', $curLang)->first();
+                            $lObj = pageLanguage($curLang);
                             $revSlug = !empty($lObj->reviews_slug) ? $lObj->reviews_slug : 'reviews';
                             $bizSlug = $business->translations->where('lang_id', getCurrentLanguageID())->first()?->slug ?? $business->translations->first()?->slug ?? $business->slug;
                         @endphp
@@ -1306,7 +1306,7 @@
                                 : ($business->approved_reviews_count ?? 0);
                             $bName = $business->translations->first()?->name ?? 'Business';
                             $curLang = getCurrentLocale();
-                            $lObj = \App\Models\Language::where('lang_code', $curLang)->first();
+                            $lObj = pageLanguage($curLang);
                             $revSlug = !empty($lObj->reviews_slug) ? $lObj->reviews_slug : 'reviews';
                             $bizSlug = $business->translations->where('lang_id', getCurrentLanguageID())->first()?->slug ?? $business->translations->first()?->slug ?? $business->slug;
                             $bizCriteria = $business->category ? $business->category->getEffectiveRatingCriteria() : collect();
@@ -1636,7 +1636,7 @@
     @php
         $comparedIds = $businesses->pluck('id')->toArray();
         $currentLocale = app()->getLocale();
-        $langObj = \App\Models\Language::where('lang_code', $currentLocale)->first();
+        $langObj = pageLanguage($currentLocale);
         $expectedAlternativesSlug = !empty($langObj->alternatives_slug) ? $langObj->alternatives_slug : 'alternatives';
     @endphp
 
@@ -1680,6 +1680,10 @@
                             if ($alts->isEmpty()) {
                                 $alts = \App\Models\Business::whereNotIn('id', $comparedIds)->take(4)->get();
                             }
+                            $activeReviews = fn ($q) => $q->whereIn('status', ['published', 'active']);
+                            $alts->load(['translations:business_id,name,slug', 'products:id'])
+                                ->loadCount(['reviews as active_reviews_count' => $activeReviews])
+                                ->loadAvg(['reviews as average_rating' => $activeReviews], 'rating');
                         @endphp
 
                         <div class="col-lg-{{ count($businesses) == 4 ? 3 : (count($businesses) == 3 ? 4 : 6) }} col-md-6 col-12">

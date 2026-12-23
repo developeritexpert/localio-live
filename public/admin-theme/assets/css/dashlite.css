@@ -14458,7 +14458,8 @@ ul {
   padding: 0;
 }
 
-a {
+a,
+.link-list button.logout-button {
   transition: color 0.4s, background-color 0.4s, border 0.4s, box-shadow 0.4s;
 }
 
@@ -35600,7 +35601,12 @@ li {
   margin: 0.5rem 0;
 }
 
-.link-list a {
+.link-list button.logout-button {
+  text-align: inherit;
+}
+
+.link-list a,
+.link-list button.logout-button {
   display: flex;
   align-items: center;
   color: #526484;
@@ -35611,11 +35617,13 @@ li {
   position: relative;
 }
 
-.link-list a:hover {
+.link-list a:hover,
+.link-list button.logout-button:hover {
   color: #6576ff;
 }
 
-.link-list a .icon {
+.link-list a .icon,
+.link-list button.logout-button .icon {
   font-size: 1.125rem;
   width: 1.5rem;
   line-height: 1;
@@ -47961,14 +47969,16 @@ div.dataTables_wrapper div.dataTables_filter .dark-mode input,
 .dark-mode .nk-menu-link,
 .dark-mode .link-dark,
 .dark-mode .nk-menu-main .nk-menu-sub .nk-menu-link,
-.dark-mode .link-list a {
+.dark-mode .link-list a,
+.dark-mode .link-list button.logout-button {
   color: #8094ae;
 }
 
 .dark-mode .nk-menu-link:hover,
 .dark-mode .link-dark:hover,
 .dark-mode .nk-menu-main .nk-menu-sub .nk-menu-link:hover,
-.dark-mode .link-list a:hover {
+.dark-mode .link-list a:hover,
+.dark-mode .link-list button.logout-button:hover {
   color: #6576ff;
 }
 

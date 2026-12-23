@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\URL;
-use App\Models\Language;
+use App\Services\PublicReferenceData;
 
 class AddLocaleAutomatically
 {
@@ -15,7 +15,7 @@ class AddLocaleAutomatically
     {
         // 1. Fetch all active valid language codes from database, with a config fallback
         try {
-            $validLanguages = Language::where('status', 1)->get();
+            $validLanguages = app(PublicReferenceData::class)->languages();
             $validLocales = $validLanguages->pluck('lang_code')->map(fn($c) => strtolower(trim($c)))->toArray();
         } catch (\Throwable $e) {
             $validLanguages = collect();

@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Redis;
 use App\Models\StaticContentKey;
 use App\Services\AssetManager;
+use App\Services\PublicReferenceData;
 
 function getCurrentLocale($type = "lang_code")
 {
@@ -134,20 +135,31 @@ function getCurrentCountry()
     $langId = getCurrentLanguageID();
 
     return pageLookup("country.$langId", function () use ($langId) {
+        if (app()->bound(PublicReferenceData::class)) {
+            return app(PublicReferenceData::class)->countryId($langId);
+        }
         $countryId = CountryLanguage::where('language_id', $langId)->value('country_id');
         return $countryId ? Country::whereKey($countryId)->value('id') : null;
     });
 }
 
+function pageLanguage(?string $code): ?Language
+{
+    return app(PublicReferenceData::class)->language($code);
+}
+
 function pageLanguageId(string $code)
 {
+    if (app()->bound(PublicReferenceData::class)) {
+        return pageLookup("language.$code", fn() => pageLanguage($code)?->id);
+    }
     return pageLookup("language.$code", fn() => Language::where('lang_code', $code)->value('id'));
 }
 
 function getLanguageRole()
 {
     $locale = Cookie::get('lang_code', config('app.locale'));
-    $siteLanguage = Language::where('lang_code', $locale)->first();
+    $siteLanguage = pageLanguage($locale);
     if ($siteLanguage && $siteLanguage->primary !== 1) {
         return $siteLanguage->lang_code;
     } else {
@@ -218,7 +230,7 @@ function getCurrentSiteLanguage()
 {
     $locale = Cookie::get('lang_code', config('app.locale'));
     try {
-        return Language::where('lang_code', $locale)->first();
+        return pageLanguage($locale);
     } catch (\Throwable $e) {
         return null;
     }
@@ -314,7 +326,7 @@ function saveLog($fileName = null, $message = null, $name = null, $payload = [],
 function getLanguages($codes = false)
 {
     try {
-        return Language::where('status', 1)->get();
+        return app(PublicReferenceData::class)->languages();
     } catch (\Throwable $e) {
         return collect();
     }
@@ -537,31 +549,51 @@ function getBusinessesWithStartingPrice($businesses)
 
     return $result;
 }
+// The normal store owns expiry and invalidation. Memcached is an optional
+// read-through layer only for public, rebuildable data.
+function publicContentCache(string $key, int $seconds, Closure $load)
+{
+    return \App\Services\PublicDataCache::remember($key, $seconds, $load);
+}
+
+function invalidateStaticTexts(): void
+{
+    // Existing dictionaries expire naturally. A new generation also refreshes
+    // languages which fall back to a changed default value.
+    cache()->forget('static_texts_all');
+    cache()->forget('static_texts_generation');
+    if (app()->bound('request')) {
+        request()->attributes->remove('localio.lookup.static_texts_generation');
+    }
+}
+
 function static_text($key, $replace = [])
 {
-    $langId = session('lang_id', 1);
-    $defaultLangId = 1;
+    $langId = (int) session('lang_id', 1);
+    $generation = pageLookup('static_texts_generation', fn() => cache()->rememberForever(
+        'static_texts_generation', fn() => bin2hex(random_bytes(12))
+    ));
+    $cacheKey = "static_texts_{$generation}_{$langId}";
+    $all = pageLookup($cacheKey, fn() => publicContentCache($cacheKey, 21600, function () use ($langId) {
+        $query = StaticContentKey::query()->select('id', 'key', 'default_value');
+        if ($langId !== 1) {
+            $query->with(['translations' => fn($q) => $q->where('lang_id', $langId)
+                ->select('static_content_key_id', 'value')]);
+        }
 
-    $cacheKey = "static_texts_all";
-
-    $all = pageLookup($cacheKey, fn() => cache()->remember($cacheKey, now()->addHours(6), function () {
-        return StaticContentKey::with('translations')->get()->keyBy('key');
+        $texts = [];
+        foreach ($query->get() as $content) {
+            $texts[$content->key] = $langId === 1
+                ? $content->default_value
+                : ($content->translations->first()?->value ?? $content->default_value);
+        }
+        return $texts;
     }));
 
-    if (!isset($all[$key])) {
-        return '';  // key not found at all
+    if (!array_key_exists($key, $all)) {
+        return '';
     }
-
-    $content = $all[$key];
-
-    // If requested lang is default, return default_value directly
-    if ($langId == $defaultLangId) {
-        $text = $content->default_value ?? '';
-    } else {
-        // Try to find translation for requested lang
-        $translation = $content->translations->firstWhere('lang_id', $langId);
-        $text = $translation->value ?? $content->default_value ?? '';
-    }
+    $text = $all[$key];
 
     if (!empty($replace) && is_array($replace)) {
         foreach ($replace as $placeholder => $val) {
@@ -735,9 +767,16 @@ if (!function_exists('get_rating_label')) {
 
             $langId = getCurrentLanguageID();
 
-            $separator = pageLookup("rating_separator.$langId", fn() =>
-                \App\Models\Language::with('country')->find($langId)?->country?->rating_separator ?? '.'
-            );
+            $separator = pageLookup("rating_separator.$langId", function () use ($langId) {
+                if (app()->bound(PublicReferenceData::class)) {
+                    $data = app(PublicReferenceData::class);
+                    $language = $data->languages()->find($langId);
+                    if ($language) {
+                        return $data->country($language->country_id)?->rating_separator ?? '.';
+                    }
+                }
+                return Language::with('country')->find($langId)?->country?->rating_separator ?? '.';
+            });
 
             return number_format(
                 (float) $rating,

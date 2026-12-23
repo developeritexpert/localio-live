@@ -69,6 +69,10 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping()
             ->appendOutputTo(storage_path('logs/batch_zip_import.log'));
 
+        $schedule->command('batch-results:process --cleanup')
+            ->dailyAt('03:45')
+            ->withoutOverlapping();
+
         // -- Daily XML Sitemap Sync -----------------------------------------
         $schedule->command('sitemap:generate')
             ->dailyAt('04:00')

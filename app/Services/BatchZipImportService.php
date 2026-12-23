@@ -43,79 +43,123 @@ class BatchZipImportService
             throw new \InvalidArgumentException('Invalid chunk index.');
         }
 
-        $chunksDir = $this->getImportDir($importId) . '/chunks';
-        if (!is_dir($chunksDir)) {
-            mkdir($chunksDir, 0775, true);
-        }
-
-        $chunkFile->move($chunksDir, $chunkIndex . '.part');
+        $this->withUploadLock($importId, function ($dir) use ($chunkIndex, $chunkFile) {
+            if (is_file($dir . '/status.json')) {
+                throw new \InvalidArgumentException('This ZIP import has already started.');
+            }
+            $chunksDir = $dir . '/chunks';
+            if (!is_dir($chunksDir)) {
+                mkdir($chunksDir, 0775, true);
+            }
+            $chunkFile->move($chunksDir, $chunkIndex . '.part');
+        });
     }
 
-    /**
-     * Assemble uploaded chunks into archive.zip, count JSON entries, create status.json,
-     * and trigger background processing.
-     */
+    private function withUploadLock(string $importId, callable $action)
+    {
+        $dir = $this->getImportDir($importId);
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new \RuntimeException('Unable to prepare upload directory.');
+        }
+        $lock = fopen($dir . '/upload.lock', 'c+');
+        if (!$lock) {
+            throw new \RuntimeException('Unable to open upload lock.');
+        }
+        try {
+            if (!flock($lock, LOCK_EX)) {
+                throw new \RuntimeException('Unable to lock upload.');
+            }
+            clearstatcache();
+            return $action($dir);
+        } finally {
+            fclose($lock);
+        }
+    }
+
     public function assembleAndStart(string $importId, string $originalFilename, int $totalChunks, ?int $userId = null): array
     {
         if ($totalChunks < 1) {
             throw new \InvalidArgumentException('Total chunks must be at least 1.');
         }
 
-        $dir = $this->getImportDir($importId);
-        $chunksDir = $dir . '/chunks';
-        $zipPath = $dir . '/archive.zip';
-
-        $out = fopen($zipPath, 'wb');
-        if ($out === false) {
-            throw new \RuntimeException('Failed to create destination ZIP file.');
-        }
-
-        try {
-            for ($i = 0; $i < $totalChunks; $i++) {
-                $partPath = $chunksDir . '/' . $i . '.part';
-                if (!is_file($partPath)) {
-                    throw new \RuntimeException("Missing uploaded chunk #{$i}.");
-                }
-                $in = fopen($partPath, 'rb');
-                if ($in === false) {
-                    throw new \RuntimeException("Unable to read chunk #{$i}.");
-                }
-                stream_copy_to_stream($in, $out);
-                fclose($in);
-                @unlink($partPath);
+        return $this->startOnce($importId, $originalFilename, $userId, $totalChunks, function ($temp, $dir) use ($totalChunks) {
+            $out = fopen($temp, 'wb');
+            if (!$out) {
+                throw new \RuntimeException('Unable to stage ZIP.');
             }
-        } finally {
-            fclose($out);
-        }
-
-        @rmdir($chunksDir);
-
-        return $this->initializeZipImportFromPath($importId, $zipPath, $originalFilename, $userId);
+            try {
+                for ($i = 0; $i < $totalChunks; $i++) {
+                    $part = $dir . "/chunks/{$i}.part";
+                    if (!is_file($part) || !($in = fopen($part, 'rb'))) {
+                        throw new \InvalidArgumentException("Missing uploaded chunk #{$i}.");
+                    }
+                    try {
+                        if (stream_copy_to_stream($in, $out) !== filesize($part)) {
+                            throw new \RuntimeException("Incomplete ZIP chunk #{$i}.");
+                        }
+                    } finally {
+                        fclose($in);
+                    }
+                }
+                if (!fflush($out)) {
+                    throw new \RuntimeException('Could not finish ZIP assembly.');
+                }
+            } finally {
+                fclose($out);
+            }
+        });
     }
 
-    /**
-     * Initialize a ZIP import from an already-present ZIP file on disk and launch background worker.
-     */
     public function initializeZipImportFromPath(string $importId, string $zipPath, string $originalFilename, ?int $userId = null): array
+    {
+        return $this->startOnce($importId, $originalFilename, $userId, null, function ($temp) use ($zipPath) {
+            if (!copy($zipPath, $temp)) {
+                throw new \RuntimeException('Failed to stage ZIP archive for background processing.');
+            }
+        });
+    }
+
+    // A lost HTTP response can trigger a second start while the worker is reading.
+    // Only the first start publishes an archive. Status is the commit marker.
+    private function startOnce(string $importId, string $filename, ?int $userId, ?int $chunks, callable $stage): array
+    {
+        return $this->withUploadLock($importId, function ($dir) use ($importId, $filename, $userId, $chunks, $stage) {
+            if (is_file($dir . '/status.json')) {
+                $status = $this->getStatus($importId);
+                if (!$status || ($status['user_id'] ?? null) !== $userId ||
+                    $status['filename'] !== basename($filename) ||
+                    (array_key_exists('chunk_count', $status) && $status['chunk_count'] !== $chunks)) {
+                    throw new \InvalidArgumentException('Import ID already in use. Start a new upload.');
+                }
+                return $status;
+            }
+
+            $temp = $dir . '/assembling.tmp';
+            try {
+                $stage($temp, $dir);
+                $status = $this->publishArchive($importId, $temp, $filename, $userId, $chunks);
+            } finally {
+                if (is_file($temp)) {
+                    @unlink($temp);
+                }
+            }
+            if ($chunks !== null) {
+                for ($i = 0; $i < $chunks; $i++) {
+                    @unlink($dir . "/chunks/{$i}.part");
+                }
+                @rmdir($dir . '/chunks');
+            }
+            return $status;
+        });
+    }
+
+    private function publishArchive(string $importId, string $targetZip, string $originalFilename, ?int $userId, ?int $chunks): array
     {
         if (!class_exists(ZipArchive::class)) {
             throw new \RuntimeException('PHP ZipArchive extension is not available.');
         }
-
-        $dir = $this->getImportDir($importId);
-        if (!is_dir($dir)) {
-            mkdir($dir, 0775, true);
-        }
-
-        $targetZip = $dir . '/archive.zip';
-        if (realpath($zipPath) !== realpath($targetZip)) {
-            if (!copy($zipPath, $targetZip)) {
-                throw new \RuntimeException('Failed to stage ZIP archive for background processing.');
-            }
-        }
-
         $zip = new ZipArchive();
-        if ($zip->open($targetZip) !== true) {
+        if (filesize($targetZip) === 0 || $zip->open($targetZip, ZipArchive::CHECKCONS) !== true) {
             @unlink($targetZip);
             throw new \InvalidArgumentException('Uploaded file is not a valid ZIP archive.');
         }
@@ -168,9 +212,14 @@ class BatchZipImportService
             throw new \InvalidArgumentException('No .json files were found inside the ZIP archive.');
         }
 
-        $canSpawn = $this->canSpawnBackgroundProcess();
+        $archiveSize = filesize($targetZip);
+        if (!$archiveSize || !rename($targetZip, $this->getImportDir($importId) . '/archive.zip')) {
+            throw new \RuntimeException('Unable to publish ZIP archive.');
+        }
 
         $status = [
+            'archive_bytes'        => $archiveSize,
+            'chunk_count'          => $chunks,
             'import_id'            => $this->sanitizeImportId($importId),
             'filename'             => basename($originalFilename),
             'user_id'              => $userId,
@@ -189,9 +238,7 @@ class BatchZipImportService
             'worker_pid'           => null,
             'worker_spawned'       => false,
             'errors'               => [],
-            'message'              => $canSpawn
-                ? "Queued {$jsonCount} JSON file(s) for background processing..."
-                : "Queued {$jsonCount} JSON file(s); awaiting scheduled cron runner (`batch-results:process`).",
+            'message'              => "Queued {$jsonCount} JSON file(s) for the next scheduled run.",
             'created_at'           => now()->toDateTimeString(),
             'started_at'           => null,
             'completed_at'         => null,
@@ -204,88 +251,9 @@ class BatchZipImportService
             @file_put_contents(storage_path(self::BASE_DIR . '/user_' . (int)$userId . '_latest.txt'), $status['import_id'], LOCK_EX);
         }
 
-        $spawned = $this->dispatchBackgroundWorker($status['import_id']);
-        if ($spawned) {
-            $status['worker_spawned'] = true;
-            $this->writeStatus($importId, $status);
-        }
-
         return $status;
     }
 
-    /**
-     * Check whether the PHP runtime permits spawning a background CLI process.
-     */
-    public function canSpawnBackgroundProcess(): bool
-    {
-        $disabled = array_map('trim', explode(',', strtolower((string) ini_get('disable_functions'))));
-        if (DIRECTORY_SEPARATOR === '\\') {
-            return function_exists('popen') && !in_array('popen', $disabled, true);
-        }
-        return function_exists('exec') && !in_array('exec', $disabled, true);
-    }
-
-    /**
-     * Spawn a detached background Artisan command so HTTP returns immediately without 502 timeouts.
-     */
-    public function dispatchBackgroundWorker(string $importId): bool
-    {
-        if (!$this->canSpawnBackgroundProcess()) {
-            Log::warning("Background worker spawn unavailable (exec/popen disabled) for {$importId}; relying on scheduled cron runner.");
-            return false;
-        }
-
-        $cleanId = $this->sanitizeImportId($importId);
-        $artisan = base_path('artisan');
-        $phpBin = PHP_BINARY ?: 'php';
-
-        // Prefer CLI php binary if current SAPI is fpm/cgi/apache
-        if (str_contains(strtolower(basename($phpBin)), 'fpm') || str_contains(strtolower(basename($phpBin)), 'cgi')) {
-            $phpBin = 'php';
-        }
-
-        $logPath = storage_path('logs/batch_zip_import.log');
-
-        try {
-            if (DIRECTORY_SEPARATOR === '\\') {
-                $cmd = sprintf(
-                    'start /B "" %s %s batch-results:process %s >> %s 2>&1',
-                    escapeshellarg($phpBin),
-                    escapeshellarg($artisan),
-                    escapeshellarg($cleanId),
-                    escapeshellarg($logPath)
-                );
-                if (function_exists('popen')) {
-                    $h = @popen($cmd, 'r');
-                    if ($h !== false) {
-                        @pclose($h);
-                        return true;
-                    }
-                }
-                return false;
-            }
-
-            $cmd = sprintf(
-                'nohup %s %s batch-results:process %s >> %s 2>&1 < /dev/null &',
-                escapeshellarg($phpBin),
-                escapeshellarg($artisan),
-                escapeshellarg($cleanId),
-                escapeshellarg($logPath)
-            );
-            if (function_exists('exec')) {
-                @exec($cmd);
-                return true;
-            }
-            return false;
-        } catch (\Throwable $e) {
-            Log::warning("Background worker spawn failed for {$cleanId}, scheduler fallback will pick it up: " . $e->getMessage());
-            return false;
-        }
-    }
-
-    /**
-     * Execute processing for a specific queued import (safe against concurrent runs via flock).
-     */
     public function processImport(string $importId): array
     {
         $dir = $this->getImportDir($importId);
@@ -306,8 +274,7 @@ class BatchZipImportService
             return $status;
         }
 
-        @set_time_limit(0);
-        @ini_set('memory_limit', '512M');
+        $deadline = hrtime(true) + 15_000_000_000;
 
         try {
             // Re-read inside lock
@@ -317,9 +284,11 @@ class BatchZipImportService
             }
 
             $zipPath = $dir . '/archive.zip';
-            if (!is_file($zipPath)) {
+            clearstatcache(true, $zipPath);
+            if (!is_file($zipPath) || !filesize($zipPath) ||
+                (isset($status['archive_bytes']) && filesize($zipPath) !== $status['archive_bytes'])) {
                 $status['status'] = 'failed';
-                $status['message'] = 'ZIP archive file missing on disk.';
+                $status['message'] = 'ZIP archive missing, empty or changed. Upload a fresh copy.';
                 $status['completed_at'] = now()->toDateTimeString();
                 $status['updated_at'] = now()->toDateTimeString();
                 $this->writeStatus($importId, $status);
@@ -353,12 +322,18 @@ class BatchZipImportService
 
             /** @var ContentGenerationController $controller */
             $controller = app(ContentGenerationController::class);
-            $jobsAffected = [];
-            $processedSinceFlush = 0;
+            $jobsAffected = array_fill_keys($status['processed_job_ids'] ?? [], true);
+            $sliceStart = $status['processed_files'];
 
-            for ($i = 0; $i < $zip->numFiles; $i++) {
-                if ($i <= $resumeAfterIndex) {
-                    continue;
+            for ($i = $resumeAfterIndex + 1; $i < $zip->numFiles; $i++) {
+                $processed = $status['processed_files'] - $sliceStart;
+                if ($processed >= 10 || ($processed > 0 && hrtime(true) >= $deadline)) {
+                    $zip->close();
+                    $status['status'] = 'queued';
+                    $status['worker_pid'] = null;
+                    $status['updated_at'] = now()->toDateTimeString();
+                    $this->writeStatus($importId, $status);
+                    return $status;
                 }
                 $entryName = $zip->getNameIndex($i);
                 if ($this->isUnsafeArchivePath($entryName)) {
@@ -425,24 +400,18 @@ class BatchZipImportService
                 $status['processed_files']++;
                 $status['last_processed_index'] = $i;
                 $status['jobs_affected'] = max((int) ($status['jobs_affected'] ?? 0), count($jobsAffected));
-                $processedSinceFlush++;
-
-                if ($processedSinceFlush >= 10) {
-                    $status['updated_at'] = now()->toDateTimeString();
-                    $status['message'] = "Processing {$status['processed_files']} / {$status['total_files']} JSON file(s)...";
-                    $this->writeStatus($importId, $status);
-                    $processedSinceFlush = 0;
-                    if (function_exists('gc_collect_cycles')) {
-                        gc_collect_cycles();
-                    }
-                }
+                $status['processed_job_ids'] = array_keys($jobsAffected);
+                $status['updated_at'] = now()->toDateTimeString();
+                $status['message'] = "Processing {$status['processed_files']} / {$status['total_files']} JSON file(s)...";
+                $this->writeStatus($importId, $status);
             }
 
             $zip->close();
-            @unlink($zipPath);
+            unset($status['processed_job_ids']);
 
             $status['worker_pid'] = null;
-            $status['status'] = ($status['applied_files'] === 0 && $status['skipped_duplicates'] === 0 && $status['failed_files'] > 0)
+            $incomplete = $status['total_files'] < 1 || $status['processed_files'] !== $status['total_files'];
+            $status['status'] = $incomplete || ($status['applied_files'] === 0 && $status['skipped_duplicates'] === 0 && $status['failed_files'] > 0)
                 ? 'failed'
                 : 'completed';
             $status['completed_at'] = now()->toDateTimeString();
@@ -457,7 +426,13 @@ class BatchZipImportService
                 $status['newly_created'],
                 $status['applied_fields']
             );
+            if ($incomplete) {
+                $status['message'] = 'Archive entry count changed. Check applied results before retrying.';
+            }
             $this->writeStatus($importId, $status);
+            if (!$incomplete) {
+                @unlink($zipPath);
+            }
 
             return $status;
         } finally {
@@ -467,7 +442,7 @@ class BatchZipImportService
     }
 
     /**
-     * Process queued imports and safely recover stale interrupted 'processing' imports
+     * Process one queued ZIP slice or safely recover stale interrupted 'processing' imports
      * only when their lock handle is demonstrably free and stale age has elapsed.
      */
     public function processAllQueued(int $staleSeconds = self::STALE_PROCESSING_SECONDS): int
@@ -477,7 +452,6 @@ class BatchZipImportService
             return 0;
         }
 
-        $count = 0;
         foreach (glob($root . '/imp_*', GLOB_ONLYDIR) ?: [] as $dir) {
             $importId = basename($dir);
             $status = $this->getStatus($importId);
@@ -487,19 +461,17 @@ class BatchZipImportService
             $state = $status['status'] ?? '';
             if ($state === 'queued') {
                 $this->processImport($importId);
-                $count++;
-                continue;
+                return 1;
             }
 
             if ($state === 'processing' && $this->isStaleInactiveProcessing($dir, $status, $staleSeconds)) {
                 Log::warning("Recovering stale interrupted batch ZIP import: {$importId}");
                 $this->processImport($importId);
-                $count++;
+                return 1;
             }
         }
 
-        $this->cleanupExpiredImports();
-        return $count;
+        return 0;
     }
 
     public function isStaleInactiveProcessing(string $dir, array $status, int $staleSeconds = self::STALE_PROCESSING_SECONDS): bool
@@ -595,8 +567,11 @@ class BatchZipImportService
         }
         $target = $dir . '/status.json';
         $tmp = $dir . '/status.json.' . uniqid('', true) . '.tmp';
-        file_put_contents($tmp, json_encode($status, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-        @rename($tmp, $target);
+        $json = json_encode($status, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE);
+        if (file_put_contents($tmp, $json) !== strlen($json) || !rename($tmp, $target)) {
+            @unlink($tmp);
+            throw new \RuntimeException('Unable to persist ZIP progress.');
+        }
     }
 
     private function isUnsafeArchivePath($name): bool

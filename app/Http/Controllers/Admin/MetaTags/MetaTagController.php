@@ -282,6 +282,13 @@ class MetaTagController extends Controller
         $rule->description_quaternary = $request->input('description_quaternary');
         $rule->save();
 
+        if ($entityType === 'claim_business') {
+            \Illuminate\Support\Facades\Cache::forever(
+                'meta_rule_claim_business_ver',
+                'v_' . bin2hex(random_bytes(6))
+            );
+        }
+
         if ($request->ajax() || $request->wantsJson()) {
             return response()->json([
                 'success' => true,
@@ -302,6 +309,7 @@ class MetaTagController extends Controller
             'category_faqs' => 'admin.meta-tags.categories-faqs',
             'category_discussions' => 'admin.meta-tags.category-discussions',
             'features' => 'admin.meta-tags.features',
+            'claim_business' => 'admin.meta-tags.claim-business',
         ];
 
         $redirectRoute = $routeMap[$entityType] ?? 'admin.meta-tags.categories';
@@ -1243,5 +1251,34 @@ class MetaTagController extends Controller
             'discussions_meta_title' => ($metaTitle !== '' && $metaTitle !== null) ? $metaTitle : null,
             'discussions_meta_description' => ($metaDesc !== '' && $metaDesc !== null) ? $metaDesc : null,
         ]);
+    }
+
+    /**
+     * Claim Business Page Meta Tags (title & description per language).
+     */
+    public function claimBusiness(Request $request)
+    {
+        $lang_id = (int) $request->get('lang_id', session()->get('lang_id', 1));
+        $selectedLanguage = Language::find($lang_id);
+        if (!$selectedLanguage) {
+            $selectedLanguage = Language::where('lang_code', 'en-us')->first() ?? Language::first();
+            $lang_id = $selectedLanguage ? (int) $selectedLanguage->id : 1;
+        }
+
+        $languages = Language::where('status', 1)->orderBy('name', 'asc')->get();
+        if ($languages->isEmpty()) {
+            $languages = Language::all();
+        }
+
+        $rule = MetaTagRule::getRuleFor('claim_business', $lang_id);
+        $preview = \App\Services\MetaTagService::resolveClaimBusinessMeta($lang_id);
+
+        return view('Admin.meta-tags.claim-business', compact(
+            'rule',
+            'preview',
+            'languages',
+            'lang_id',
+            'selectedLanguage'
+        ));
     }
 }

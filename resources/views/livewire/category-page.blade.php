@@ -18,9 +18,183 @@
             text-align: left;
          }
         .top-rated-heading-sec {
-    padding-top: 30px !important;
-    background-color: #f7f9fb;
-    border-bottom: 1px solid #e8eef6;
+            padding-top: 30px !important;
+            background-color: #f7f9fb;
+            border-bottom: 1px solid #e8eef6;
+        }
+        .top-rated-heading-sec.is-subpage {
+            padding-bottom: 18px !important;
+        }
+        .top-rated-heading-sec.is-subpage h1 {
+            margin-bottom: 0 !important;
+        }
+
+/* new temp css according to doc : for innitial card display (category & subcategory pages only) */
+.cat_pg .automotive-card .cat-card-header-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 20px;
+    width: 100%;
+}
+.cat_pg .automotive-card .cat-card-logo-col {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: flex-start;
+}
+.cat_pg .automotive-card .top-product-logo {
+    width: 84px;
+    height: 84px;
+    border-radius: 10px;
+}
+.cat_pg .automotive-card .top-product-logo .business-initial-logo {
+    background-color: #d7e8ff;
+    color: #1668f3;
+    font-size: 44px;
+    font-weight: 700;
+    border-radius: 10px;
+}
+.cat_pg .automotive-card .cat-card-body-col {
+    flex: 1 1 0%;
+    min-width: 0;
+    border-left: 1px solid #e2e8f0;
+    padding-left: 20px;
+    text-align: left;
+}
+.cat_pg .automotive-card .cat-card-body-col .head {
+    font-size: 22px;
+    font-weight: 700;
+    color: #002347;
+    line-height: 1.25;
+    margin: 0 0 4px 0;
+    text-align: left;
+}
+.cat_pg .automotive-card .cat-card-body-col .rating-group {
+    gap: 8px !important;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+}
+.cat_pg .automotive-card .cat-card-body-col .rate_box_num {
+    font-size: 16px;
+    font-weight: 700;
+    color: #002347;
+    line-height: 1;
+}
+.cat_pg .automotive-card .cat-card-body-col .rating-stars {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    line-height: 1;
+}
+.cat_pg .automotive-card .cat-card-body-col .rating-stars i {
+    font-size: 18px !important;
+    line-height: 1;
+}
+.cat_pg .automotive-card .cat-card-body-col .rate_box_count {
+    font-size: 14px;
+    font-weight: 500;
+    color: #334155;
+    line-height: 1;
+}
+.cat_pg .automotive-card .cat-card-short-desc {
+    font-size: 14px;
+    color: #334155;
+    line-height: 1.55;
+    text-align: left;
+    margin: 0;
+    width: 100%;
+}
+.cat_pg .automotive-card .rgt_rgt_bx .auto-choice-btn {
+    margin-top: 0 !important;
+}
+.cat_pg .automotive-card .rgt_rgt_bx:not(:has(.text-center)) {
+    justify-content: center !important;
+    margin-top: 0 !important;
+}
+.cat_pg .automotive-card .blue-chkbox {
+    padding: 12px 20px;
+}
+.cat_pg .automotive-card .blue-chkbox label {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+    font-weight: 600;
+    color: #002347;
+    line-height: 1;
+    margin: 0;
+    cursor: pointer;
+}
+.cat_pg .automotive-card .blue-chkbox label::before {
+    width: 20px !important;
+    height: 20px !important;
+    padding: 0 !important;
+    margin-right: 0 !important;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 4px;
+    flex-shrink: 0;
+}
+.cat_pg .automotive-card .blue-chkbox input:checked + label::after {
+    top: 50%;
+    left: 7px;
+    width: 6px;
+    height: 11px;
+    margin-top: -7px;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+.cat_pg .automotive-card .blue-heart .wishlist button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.cat_pg .automotive-card .blue-heart .wishlist button i {
+    font-size: 20px !important;
+}
+@media (max-width: 767.98px) {
+    .cat_pg .automotive-card .cat-card-header-row {
+        gap: 14px;
+    }
+    .cat_pg .automotive-card .top-product-logo {
+        width: 64px;
+        height: 64px;
+        border-radius: 8px;
+    }
+    .cat_pg .automotive-card .top-product-logo .business-initial-logo {
+        font-size: 32px;
+        border-radius: 8px;
+    }
+    .cat_pg .automotive-card .cat-card-body-col {
+        padding-left: 14px;
+    }
+    .cat_pg .automotive-card .cat-card-body-col .head {
+        font-size: 18px;
+    }
+    .cat_pg .automotive-card .cat-card-body-col .rate_box_num {
+        font-size: 15px;
+    }
+    .cat_pg .automotive-card .cat-card-body-col .rating-stars i {
+        font-size: 15px !important;
+    }
+    .cat_pg .automotive-card .cat-card-body-col .rate_box_count {
+        font-size: 13px;
+    }
+    .cat_pg .automotive-card .blue-chkbox label {
+        font-size: 15px;
+    }
+    .cat_pg .automotive-card .blue-chkbox label::before {
+        width: 18px !important;
+        height: 18px !important;
+    }
+    .cat_pg .automotive-card .blue-chkbox input:checked + label::after {
+        left: 6px;
+        width: 5px;
+        height: 10px;
+        margin-top: -6px;
+    }
+    .cat_pg .automotive-card .blue-heart .wishlist button i {
+        font-size: 18px !important;
+    }
 }
 
     </style>
@@ -36,8 +210,11 @@
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
     @endif
+        @php
+            $isFirstCategoryPage = $isFirstPage ?? (((int) ($products->currentPage() ?? ($page ?? 1))) === 1);
+        @endphp
         <!-- section top-rated automaotive -->
-        <section class="top-rated-heading-sec cat_main_page_sec">
+        <section class="top-rated-heading-sec cat_main_page_sec{{ $isFirstCategoryPage ? '' : ' is-subpage' }}">
             <div class="container">
                 <div class=" bread_row row align-items-center mb-2">
                     <div class="col-8 ">
@@ -97,6 +274,7 @@
                                 {{ $applyDynamicVars($baseTitle) }}
                             </h1>
 
+                            @if($isFirstCategoryPage)
                             <p class="size-16 txt-gry">Last updated {{ now()->subDay()->format('F j, Y') }}</p>
                     <div class="host-parra row ">
                         <div class="col-md-6 text-start">
@@ -117,6 +295,7 @@
                             @endif
                         </div>
                     </div>
+                            @endif
                 </div>
             </div>
         </section>
@@ -124,6 +303,7 @@
             style="padding-top:25px !important; background-color: #fdfdfd !important;">
             <div class="top-auto-btm">
                 <div class="container">
+                    @if($isFirstCategoryPage)
                     <div class="d-flex flex-wrap justify-content-between align-items-start" style="margin-bottom: 16px; border-bottom: 1px solid #e8eef6 !important; padding-bottom: 20px;">
                         @php
     $resolvedTopRated = \App\Services\ContentTemplateService::resolveCategorySection($category, 'compare_top_rated', $currentLangId);
@@ -164,6 +344,7 @@
                             </div>
                         </div>
                     </div>
+                    @endif
                     <div class="top-auto-choice">
                         <!-- <div class="top-rated-heading-block" style="padding-bottom: 16px; margin-bottom: 24px; border-bottom: 1px solid #e8eef6 !important;">
                                 <div class="row align-items-start">
@@ -750,17 +931,19 @@
                                                 <!-- Left Column -->
                                                 <div
                                                     style="flex: 1 1 0%; display: flex; flex-direction: column; justify-content: flex-start;">
-                                                    <!-- Logo & Title -->
+                                                    <!-- Logo, Title, Rating & Short Description -->
                                                     <div class="auto-choice-hd"
                                                         style="border: none; padding: 0; margin-bottom: 0;">
-                                                        <div class="inn_sl_hed" style="width: 100%;">
-                                                            <a
-                                                                href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations->first()->slug]) }}">
-                                                                <div class="top-product-logo">
-                                                                    <x-business-logo :business="$item" />
-                                                                </div>
-                                                            </a>
-                                                            <div class="sl_h">
+                                                        <div class="cat-card-header-row">
+                                                            <div class="cat-card-logo-col">
+                                                                <a
+                                                                    href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations->first()->slug]) }}">
+                                                                    <div class="top-product-logo">
+                                                                        <x-business-logo :business="$item" />
+                                                                    </div>
+                                                                </a>
+                                                            </div>
+                                                            <div class="cat-card-body-col">
                                                                 <div class="inn_h">
                                                                     <div class="sl_main">
                                                                         <p class="head">
@@ -774,43 +957,32 @@
                                                                     </div>
                                                                 </div>
                                                                 @if($item->should_show_rating)
-                                                                <div class="rating-group d-flex align-items-center"
-                                                                    style="gap: 6px;">
-                                                                    <span class="rate_box_num"
-                                                                        style="">{{ formatRating($item->display_rating) }}</span>
-                                                                    <div class="">
-                                                                        <div class="rating-stars ">
-                                                                            @for ($i = 1; $i <= 5; $i++) @if ($i
-                                                                                <=floor($item->display_rating))
-                                                                                <i class="fas fa-star text-warning"></i>
-                                                                                @elseif ($i - 0.5 <= $item->display_rating)
-                                                                                    <i
-                                                                                        class="fas fa-star-half-alt text-warning"></i>
-                                                                                    @else
-                                                                                    <i
-                                                                                        class="far fa-star text-warning"></i>
-                                                                                    @endif
-                                                                                    @endfor
-                                                                        </div>
+                                                                <div class="rating-group d-flex align-items-center">
+                                                                    <span class="rate_box_num">{{ formatRating($item->display_rating) }}</span>
+                                                                    <div class="rating-stars">
+                                                                        @for ($i = 1; $i <= 5; $i++) @if ($i
+                                                                            <=floor($item->display_rating))
+                                                                            <i class="fas fa-star text-warning"></i>
+                                                                            @elseif ($i - 0.5 <= $item->display_rating)
+                                                                                <i class="fas fa-star-half-alt text-warning"></i>
+                                                                            @else
+                                                                                <i class="far fa-star text-warning"></i>
+                                                                            @endif
+                                                                        @endfor
                                                                     </div>
                                                                     @if($item->should_show_review_count)
-                                                                    <span class="rate_box_count "
-                                                                        style="">({{ $item->approved_reviews_count }})</span>
+                                                                    <span class="rate_box_count">({{ $item->approved_reviews_count }})</span>
                                                                     @endif
                                                                 </div>
                                                                 @endif
+                                                                @if(!empty($item->translations->first()->short_description))
+                                                                <div class="cat-card-short-desc">
+                                                                    {{ $item->translations->first()?->short_description ?? "" }}
+                                                                </div>
+                                                                @endif
                                                             </div>
-                                                            <!-- </div> -->
                                                         </div>
                                                     </div>
-
-                                                    <!-- Short Description -->
-                                                    @if(!empty($item->translations->first()->short_description))
-                                                    <div class="mb-3 mt-1 text-start"
-                                                        style="font-size: 14px; color: #002347; line-height: 1.5; width: 100%;">
-                                                        {{ $item->translations->first()?->short_description ?? "" }}
-                                                    </div>
-                                                    @endif
 
                                                     <!-- Features -->
                                                     @if (!empty($item->is_affiliate))
@@ -946,37 +1118,37 @@
 
                                                     <!-- Price -->
                                                     @if ($startingPrice && !empty($item->is_affiliate))
-    <div class="text-center mt-4 w-100"
-        style="padding: 15px 25px; border-radius: 8px;">
+                                                        <div class="text-center mt-4 w-100"
+                                                            style="padding: 15px 25px; border-radius: 8px;">
 
-        <div
-            style="font-size: 13px; color: #002347; font-weight: 600; margin-bottom: 4px;">
-            Starting price
-        </div>
+                                                            <div
+                                                                style="font-size: 13px; color: #002347; font-weight: 600; margin-bottom: 4px;">
+                                                                Starting price
+                                                            </div>
 
-        <h3
-            style="font-weight: 700 !important; color: #002347; font-size: 26px !important; margin-bottom: 2px;">
-            {{ $startingPrice->currency }}{{ number_format($displayPrice, 2) }}
-        </h3>
+                                                            <h3
+                                                                style="font-weight: 700 !important; color: #002347; font-size: 26px !important; margin-bottom: 2px;">
+                                                                {{ $startingPrice->currency }}{{ number_format($displayPrice, 2) }}
+                                                            </h3>
 
-        @if (
-            !empty($startingPrice->additional_info) &&
-            !in_array(
-                strtoupper(trim((string) $startingPrice->additional_info)),
-                ['NA', 'N/A', 'NULL']
-            )
-        )
-            <p style="font-size: 11px; margin-bottom: 0;">
-                {{ $startingPrice->additional_info }}
-            </p>
-        @elseif(!empty($startingPrice->time_unit) && !in_array(strtolower($startingPrice->time_unit), ['one_time', 'na', 'n/a', 'null']))
-            <p style="font-size: 11px; margin-bottom: 0;">
-                per {{ strtolower($startingPrice->time_unit) }}
-            </p>
-        @endif
+                                                            @if (
+                                                                !empty($startingPrice->additional_info) &&
+                                                                !in_array(
+                                                                    strtoupper(trim((string) $startingPrice->additional_info)),
+                                                                    ['NA', 'N/A', 'NULL']
+                                                                )
+                                                            )
+                                                                <p style="font-size: 11px; margin-bottom: 0;">
+                                                                    {{ $startingPrice->additional_info }}
+                                                                </p>
+                                                            @elseif(!empty($startingPrice->time_unit) && !in_array(strtolower($startingPrice->time_unit), ['one_time', 'na', 'n/a', 'null']))
+                                                                <p style="font-size: 11px; margin-bottom: 0;">
+                                                                    per {{ strtolower($startingPrice->time_unit) }}
+                                                                </p>
+                                                            @endif
 
-    </div>
-@endif
+                                                        </div>
+                                                    @endif
                                                 </div>
                                             </div>
                                         </div>
@@ -1544,17 +1716,17 @@
                                 <!-- Business 1 -->
                                 <div class="d-flex align-items-center gap-2" style="min-width: 0; flex: 1 1 0%;">
                                     <div class="top-product-medium-logo">
-                                        <x-business-logo :business="$comp['business_1']" :name="$comp['business_1_name']" />
+                                        <x-business-logo :business="$comp['business_1'] ?? null" :name="$comp['business_1_name']" :icon="$comp['business_1_icon'] ?? null" />
                                     </div>
 
                                     <div style="min-width: 0;">
                                         <div class="fw-semibold text-dark text-truncate" style="font-size: 13px; color: #1e293b !important;" title="{{ $comp['business_1_name'] }}">
                                             {{ $comp['business_1_name'] }}
                                         </div>
-                                        @if($comp['business_1']->should_show_rating ?? ($comp['business_1_show_rating'] ?? false))
+                                        @if($comp['business_1_show_rating'] ?? ($comp['business_1']->should_show_rating ?? false))
                                         <div class="d-flex align-items-center gap-1" style="font-size: 12px; color: #64748b;">
                                             <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                            <span>{{ formatRating($comp['business_1']->display_rating ?? $comp['business_1_rating']) }}</span>
+                                            <span>{{ formatRating($comp['business_1_rating'] ?? ($comp['business_1']->display_rating ?? null)) }}</span>
                                         </div>
                                         @endif
                                     </div>
@@ -1566,16 +1738,16 @@
                                 <!-- Business 2 -->
                                 <div class="d-flex align-items-center gap-2 justify-content-end" style="min-width: 0; flex: 1 1 0%;">
                                     <div class="top-product-medium-logo">
-                                        <x-business-logo :business="$comp['business_2']" :name="$comp['business_2_name']" />
+                                        <x-business-logo :business="$comp['business_2'] ?? null" :name="$comp['business_2_name']" :icon="$comp['business_2_icon'] ?? null" />
                                     </div>
                                     <div style="min-width: 0;">
                                         <div class="fw-semibold text-dark text-truncate" style="font-size: 13px; color: #1e293b !important;" title="{{ $comp['business_2_name'] }}">
                                             {{ $comp['business_2_name'] }}
                                         </div>
-                                        @if($comp['business_2']->should_show_rating ?? ($comp['business_2_show_rating'] ?? false))
+                                        @if($comp['business_2_show_rating'] ?? ($comp['business_2']->should_show_rating ?? false))
                                         <div class="d-flex align-items-center gap-1" style="font-size: 12px; color: #64748b;">
                                             <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                            <span>{{ formatRating($comp['business_2']->display_rating ?? $comp['business_2_rating']) }}</span>
+                                            <span>{{ formatRating($comp['business_2_rating'] ?? ($comp['business_2']->display_rating ?? null)) }}</span>
                                         </div>
                                         @endif
                                     </div>
@@ -1592,6 +1764,7 @@
                 </div>
 
                 <!-- Interactive Compare Tool (Bottom of Section) -->
+                @if(!empty($allSearchableBusinesses) && count($allSearchableBusinesses) >= 2)
                 @php
                     $resolvedCompTool = \App\Services\ContentTemplateService::resolveCategorySection($category, 'compare_tool', $currentLangId);
                     $compToolHeadline = !empty($resolvedCompTool['headline']) ? $resolvedCompTool['headline'] : (!empty($catTrans->compare_tool_headline)
@@ -1676,6 +1849,7 @@
                         </div>
                     </div>
                 </div>
+                @endif
 
 
             </div>

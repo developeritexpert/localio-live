@@ -9,7 +9,10 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use App\View\Components\FaqSection;
 use Illuminate\Support\Facades\Blade;
-use App\Services\InterestTracker;
+use App\Services\PublicReferenceData;
+use App\Models\Language;
+use App\Models\Country;
+use App\Models\CountryLanguage;
 use Illuminate\Database\Eloquent\Relations\Relation;
 
 
@@ -21,6 +24,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(\App\Services\InterestTracker::class);
+        $this->app->scoped(PublicReferenceData::class);
 
     }
 
@@ -41,25 +45,57 @@ class AppServiceProvider extends ServiceProvider
         Blade::component('faq-section', FaqSection::class);
         Schema::defaultStringLength(191);
 
+        $invalidate = static function ($model) {
+            $model->getConnection()->afterCommit(static function () {
+                app(PublicReferenceData::class)->invalidate();
+                if (app()->bound('request')) {
+                    $attributes = request()->attributes;
+                    foreach (array_keys($attributes->all()) as $key) {
+                        if (preg_match('/^localio\.lookup\.(language|country|rating_separator)\./', $key)) {
+                            $attributes->remove($key);
+                        }
+                    }
+                }
+                if (app()->bound('languages')) {
+                    $languages = getLanguages();
+                    app()->instance('languages', $languages);
+                    View::share('languages', $languages);
+                }
+            });
+        };
+        foreach ([Language::class, Country::class, CountryLanguage::class] as $model) {
+            $model::saved($invalidate);
+            $model::deleted($invalidate);
+        }
+
+        $invalidateEditorial = static function ($model) {
+            $model->getConnection()->afterCommit(static fn () => \App\Services\PublicDataCache::invalidateEditorial());
+        };
+        foreach ([
+            \App\Models\ContentTemplate::class, \App\Models\HeaderContent::class,
+            \App\Models\FooterContent::class, \App\Models\LearnMoreContent::class,
+            \App\Models\TopProductContent::class, \App\Models\CategoryPageContent::class,
+        ] as $model) {
+            $model::saved($invalidateEditorial);
+            $model::deleted($invalidateEditorial);
+        }
+
         if ($this->app->runningInConsole()) {
             return;
         }
 
-        try {
-            $languages = \App\Models\Language::where('status', 1)->get();
-        } catch (\Throwable $e) {
-            $languages = collect();
-        }
-
+        $languages = getLanguages();
         View::share('languages', $languages);
         app()->instance('languages', $languages);
-        
-        try {
-            $footer_countries = \App\Models\Country::where('status', 1)->with('language')->get();
-        } catch (\Throwable $e) {
-            $footer_countries = collect();
-        }
 
-        View::share('footer_countries', $footer_countries);
+        // API and background requests do not render a country picker.
+        View::composer(['user_layout.master', 'user_dashboard_layout.master'], static function ($view) {
+            try {
+                $countries = app(PublicReferenceData::class)->footerCountries();
+            } catch (\Throwable $e) {
+                $countries = collect();
+            }
+            $view->with('footer_countries', $countries);
+        });
     }
 }

@@ -118,8 +118,10 @@
                             <div class="top-products-grid">
                                 @foreach($subcat->top_businesses ?? [] as $business)
                                 @php
-                                    $bizName = $business->translations->first()->name ?? $business->name ?? null;
-                                    $bizSlug = $business->translations->first()->slug ?? $business->slug ?? null;
+                                    $bizTranslation = $business->translations->first();
+                                    $displayRating = $business->display_rating;
+                                    $bizName = $bizTranslation->name ?? $business->name ?? null;
+                                    $bizSlug = $bizTranslation->slug ?? $business->slug ?? null;
                                 @endphp
                                 @if(!empty($bizName))
                                 <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bizSlug]) }}"
@@ -132,11 +134,11 @@
                                         <h3 class="m-0 fw-bold" style="font-size: 14px !important; line-height: 1.2 !important; color: #002347;">
                                             {{ $bizName }}
                                         </h3>
-                                        @if($business->should_show_rating)
+                                        @if($displayRating !== null && $displayRating > 0)
                                         <div class="d-flex flex-wrap align-items-center gap-1 mt-1" style="font-size: 11px; color: #777;">
-                                            <span class="fw-medium text-dark">{{ formatRating($business->display_rating) }}</span>
+                                            <span class="fw-medium text-dark">{{ formatRating($displayRating) }}</span>
                                             <div class="d-flex" style="color: #ffc107;">
-                                                @php $rating = round($business->display_rating); @endphp
+                                                @php $rating = round($displayRating); @endphp
                                                 @for($i = 1; $i <= 5; $i++)
                                                     @if($i <= $rating)
                                                         <i class="fas fa-star" style="margin-right:1px;"></i>

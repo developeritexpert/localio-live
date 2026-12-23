@@ -55,8 +55,9 @@ class ActivityController extends Controller
                 }
             }
             
-            // Now fetch the language record
-            $language = Language::where('lang_code', $langCode)->first();
+            // AppServiceProvider already loads active languages for HTTP requests.
+            $language = app()->bound('languages') ? app('languages')->firstWhere('lang_code', $langCode) : null;
+            $language ??= Language::where('lang_code', $langCode)->first();
             $country = $language->name ?? 'Unknown';
 
             // Inject lang_code, lang_id, and country into metadata
@@ -67,16 +68,20 @@ class ActivityController extends Controller
             $activity['metadata']['lang_id'] = $language->id ?? null;
             $activity['metadata']['country'] = $country;
                     
-            $this->tracker->trackActivity(
+            $tracked = $this->tracker->trackActivity(
                 $validated['user_id'] ?? null,
                 $validated['session_id'],
                 $activity
             );
 
+            if ($tracked === false) {
+                return response()->json(['status' => 'error', 'message' => 'Tracking temporarily unavailable.']);
+            }
+
             return response()->json(['status' => 'success']);
         } catch (\Throwable $th) {
-            \Log::warning('Activity tracking notice: ' . $th->getMessage());
-            return response()->json(['status' => 'error', 'message' => $th->getMessage()], 200);
+            \Log::warning('Activity tracking notice', ['exception' => get_class($th)]);
+            return response()->json(['status' => 'error', 'message' => 'Tracking temporarily unavailable.']);
         }
     }
 

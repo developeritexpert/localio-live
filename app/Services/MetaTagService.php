@@ -525,17 +525,26 @@ class MetaTagService
                 : $business->translations;
         }
 
-        if (!$targetTrans) {
+        // FAQ and review controllers already selected the published translations.
+        // Re-querying a missing locale here can expose a draft's manual metadata.
+        $usePublished = in_array($entityType, ['business_faqs', 'business_reviews'], true)
+            && $business->relationLoaded('translations')
+            && $business->translations instanceof \Illuminate\Database\Eloquent\Collection;
+        if (!$targetTrans && !$usePublished) {
             $targetTrans = BusinessTranslation::where('business_id', $business->id)
                 ->where('lang_id', $langId)
                 ->first();
         }
 
         $fallbackTrans = null;
-        if ((!$targetTrans || empty($targetTrans->name)) && $langId !== 1) {
-            $fallbackTrans = BusinessTranslation::where('business_id', $business->id)
-                ->where('lang_id', 1)
-                ->first();
+        if (!$targetTrans || empty($targetTrans->name)) {
+            if ($usePublished) {
+                $fallbackTrans = $business->translations->firstWhere('lang_id', pageLanguageId(config('app.fallback_locale')));
+            } elseif ($langId !== 1) {
+                $fallbackTrans = BusinessTranslation::where('business_id', $business->id)
+                    ->where('lang_id', 1)
+                    ->first();
+            }
         }
 
         $bizName = !empty($targetTrans?->name) 
@@ -1044,5 +1053,49 @@ class MetaTagService
         }
 
         return trim(preg_replace('/\s+/', ' ', $clean));
+    }
+
+    /**
+     * Read-only, cached SEO title & description resolver for the Claim Business page.
+     * Never writes to the database during public GET requests.
+     *
+     * @return array{title: string, description: string}
+     */
+    public static function resolveClaimBusinessMeta(int $langId = 1): array
+    {
+        $langId = $langId > 0 ? $langId : 1;
+        $version = \Illuminate\Support\Facades\Cache::rememberForever(
+            'meta_rule_claim_business_ver',
+            fn () => 'v1'
+        );
+        $cacheKey = "meta_rule_claim_business_{$version}_{$langId}";
+
+        return \Illuminate\Support\Facades\Cache::remember($cacheKey, 3600, function () use ($langId) {
+            $defaults = MetaTagRule::getDefaultsFor('claim_business');
+
+            try {
+                $rule = MetaTagRule::where('entity_type', 'claim_business')
+                    ->where('lang_id', $langId)
+                    ->first();
+
+                if (!$rule && $langId !== 1) {
+                    $rule = MetaTagRule::where('entity_type', 'claim_business')
+                        ->where('lang_id', 1)
+                        ->first();
+                }
+            } catch (\Throwable $e) {
+                $rule = null;
+            }
+
+            $rawTitle = trim((string) ($rule?->title_primary ?: $defaults['title_primary']));
+            $rawDesc = trim((string) ($rule?->description_primary ?: $defaults['description_primary']));
+
+            $context = self::getGlobalContext($langId);
+
+            return [
+                'title' => self::replacePlaceholders($rawTitle, $context) ?: $defaults['title_primary'],
+                'description' => self::replacePlaceholders($rawDesc, $context) ?: $defaults['description_primary'],
+            ];
+        });
     }
 }

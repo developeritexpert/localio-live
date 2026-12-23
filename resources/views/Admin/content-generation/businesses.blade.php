@@ -34,6 +34,24 @@
             </div>
         </div>
 
+        @foreach($recentImports as $import)
+            <div class="alert {{ $import->status === 'failed' ? 'alert-danger' : ($import->skipped ? 'alert-warning' : 'alert-info') }} mb-2" role="status">
+                <strong>Import #{{ $import->id }} &middot; {{ $import->status === 'completed' && $import->skipped ? 'Completed with skips' : ucfirst($import->status) }}</strong>
+                {{ $import->processed }} of {{ $import->total }} processed &middot; {{ $import->created }} created &middot;
+                {{ $import->updated }} updated &middot; {{ $import->skipped }} skipped
+                @if($import->status === 'failed')
+                    <p>Earlier chunks were saved. Check the import ID in the server log before retrying.</p>
+                @endif
+                @if($import->skip_examples)
+                    <details><summary>Skipped entries (first 10)</summary>
+                        @foreach(json_decode($import->skip_examples, true) as $example)
+                            <div>{{ $example }}</div>
+                        @endforeach
+                    </details>
+                @endif
+            </div>
+        @endforeach
+
         @if(session('success'))
             <div class="alert alert-success alert-dismissible fade show mb-3" role="alert">
                 <em class="icon ni ni-check-circle me-1"></em> {!! session('success') !!}
@@ -87,37 +105,45 @@
 
         {{-- Filters --}}
         <div class="card card-bordered mb-3">
-            <div class="card-inner py-2">
+            <div class="card-inner py-3">
                 <form method="GET" action="{{ route('content-gen.businesses') }}" class="row g-2 align-items-end">
                     <input type="hidden" name="tab" value="{{ $activeTab }}">
-                    <div class="col-md-3">
-                        <label class="form-label mb-1 small">Category</label>
+                    @if(request('sort'))
+                        <input type="hidden" name="sort" value="{{ request('sort') }}">
+                    @endif
+                    @if(request('dir'))
+                        <input type="hidden" name="dir" value="{{ request('dir') }}">
+                    @endif
+                    <div class="col-lg-3 col-md-4 col-sm-6">
+                        <label class="form-label mb-1 small text-soft">Category</label>
                         <select name="category_id" class="form-select form-select-sm">
                             <option value="">All categories</option>
                             @foreach($categories as $cat)
-                                <option value="{{ $cat->id }}" class="fw-bold" {{ request('category_id') == $cat->id ? 'selected' : '' }}>{{ $cat->name }}</option>
+                                @php $catLabel = optional($cat->categoryTranslations->first())->name ?? ('Category #' . $cat->id); @endphp
+                                <option value="{{ $cat->id }}" class="fw-bold" {{ request('category_id') == $cat->id ? 'selected' : '' }}>{{ $catLabel }}</option>
                                 @if(isset($cat->children) && $cat->children->isNotEmpty())
                                     @foreach($cat->children as $sub)
-                                        <option value="{{ $sub->id }}" {{ request('category_id') == $sub->id ? 'selected' : '' }}>&nbsp;&nbsp;— {{ $sub->name }}</option>
+                                        @php $subLabel = optional($sub->categoryTranslations->first())->name ?? ('Category #' . $sub->id); @endphp
+                                        <option value="{{ $sub->id }}" {{ request('category_id') == $sub->id ? 'selected' : '' }}>&nbsp;&nbsp;— {{ $subLabel }}</option>
                                     @endforeach
                                 @endif
                             @endforeach
                         </select>
                     </div>
-                    <div class="col-md-2">
-                        <label class="form-label mb-1 small">Status</label>
+                    <div class="col-lg-2 col-md-4 col-sm-6">
+                        <label class="form-label mb-1 small text-soft">Status</label>
                         <select name="status" class="form-select form-select-sm">
                             <option value="">All</option>
                             <option value="1" {{ (request('status') === '1' || request('status') === 'active') ? 'selected' : '' }}>Live</option>
                             <option value="0" {{ (request('status') === '0' || request('status') === 'inactive') ? 'selected' : '' }}>Offline</option>
                         </select>
                     </div>
-                    <div class="col-md-3">
-                        <label class="form-label mb-1 small">Search business</label>
+                    <div class="col-lg-5 col-md-4 col-sm-8">
+                        <label class="form-label mb-1 small text-soft">Search business</label>
                         <input type="text" name="search" value="{{ request('search') }}" class="form-control form-control-sm" placeholder="Business name...">
                     </div>
-                    <div class="col-md-2">
-                        <label class="form-label mb-1 small">Show</label>
+                    <div class="col-lg-2 col-md-4 col-sm-4">
+                        <label class="form-label mb-1 small text-soft">Show</label>
                         <select name="per_page" class="form-select form-select-sm" onchange="this.form.submit()">
                             <option value="30" {{ (request('per_page', 30) == 30) ? 'selected' : '' }}>30 entries</option>
                             <option value="100" {{ (request('per_page') == 100) ? 'selected' : '' }}>100 entries</option>
@@ -125,9 +151,41 @@
                             <option value="500" {{ (request('per_page') == 500) ? 'selected' : '' }}>500 entries</option>
                         </select>
                     </div>
-                    <div class="col-md-2 d-flex gap-2">
-                        <button type="submit" class="btn btn-sm btn-primary">Filter</button>
-                        <a href="{{ route('content-gen.businesses', ['tab' => $activeTab]) }}" class="btn btn-sm btn-light">Reset</a>
+
+                    <div class="col-lg-3 col-md-4 col-sm-6">
+                        <label class="form-label mb-1 small text-soft">Pros / Cons</label>
+                        <select name="pro_con_filter" class="form-select form-select-sm">
+                            <option value="">All ratios</option>
+                            <option value="cons_gt_pros" {{ request('pro_con_filter') === 'cons_gt_pros' ? 'selected' : '' }}>More Cons than Pros</option>
+                            <option value="pros_gt_cons" {{ request('pro_con_filter') === 'pros_gt_cons' ? 'selected' : '' }}>More Pros than Cons</option>
+                            <option value="equal" {{ request('pro_con_filter') === 'equal' ? 'selected' : '' }}>Equal (Pros = Cons)</option>
+                            <option value="both" {{ request('pro_con_filter') === 'both' ? 'selected' : '' }}>Has Both (&gt; 0)</option>
+                            <option value="no_pros" {{ request('pro_con_filter') === 'no_pros' ? 'selected' : '' }}>Missing Pros (0)</option>
+                            <option value="no_cons" {{ request('pro_con_filter') === 'no_cons' ? 'selected' : '' }}>Missing Cons (0)</option>
+                            <option value="none" {{ request('pro_con_filter') === 'none' ? 'selected' : '' }}>No Pros &amp; No Cons (0 / 0)</option>
+                        </select>
+                    </div>
+                    <div class="col-lg-3 col-md-4 col-sm-6">
+                        <label class="form-label mb-1 small text-soft">Pros count</label>
+                        <div class="input-group input-group-sm">
+                            <input type="number" name="pros_min" min="0" value="{{ request('pros_min') }}" class="form-control" placeholder="Min">
+                            <span class="input-group-text bg-light text-soft px-2">–</span>
+                            <input type="number" name="pros_max" min="0" value="{{ request('pros_max') }}" class="form-control" placeholder="Max">
+                        </div>
+                    </div>
+                    <div class="col-lg-3 col-md-4 col-sm-6">
+                        <label class="form-label mb-1 small text-soft">Cons count</label>
+                        <div class="input-group input-group-sm">
+                            <input type="number" name="cons_min" min="0" value="{{ request('cons_min') }}" class="form-control" placeholder="Min">
+                            <span class="input-group-text bg-light text-soft px-2">–</span>
+                            <input type="number" name="cons_max" min="0" value="{{ request('cons_max') }}" class="form-control" placeholder="Max">
+                        </div>
+                    </div>
+                    <div class="col-lg-3 col-md-12 d-flex justify-content-lg-end gap-2">
+                        <button type="submit" class="btn btn-sm btn-primary px-3">
+                            <em class="icon ni ni-filter me-1"></em> Filter
+                        </button>
+                        <a href="{{ route('content-gen.businesses', ['tab' => $activeTab]) }}" class="btn btn-sm btn-outline-secondary px-3">Reset</a>
                     </div>
                 </form>
             </div>
@@ -137,59 +195,63 @@
         <form id="batchForm" action="{{ route('content-gen.submit-batch') }}" method="POST">
             @csrf
             <input type="hidden" name="tab" value="{{ $activeTab }}">
+            <p class="text-soft small mb-2">Manual submissions over 25 businesses run in the background. Wait for completion in Batch Jobs before preparing the ZIP.</p>
             <input type="hidden" name="submit_all_pending" id="submitAllPendingInput" value="0">
             <input type="hidden" name="category_id" value="{{ request('category_id') }}">
             <input type="hidden" name="status" value="{{ request('status') }}">
             <input type="hidden" name="search" value="{{ request('search') }}">
+            <input type="hidden" name="pro_con_filter" value="{{ request('pro_con_filter') }}">
+            <input type="hidden" name="pros_min" value="{{ request('pros_min') }}">
+            <input type="hidden" name="pros_max" value="{{ request('pros_max') }}">
+            <input type="hidden" name="cons_min" value="{{ request('cons_min') }}">
+            <input type="hidden" name="cons_max" value="{{ request('cons_max') }}">
 
             {{-- Batch Controls Bar --}}
             <div class="card card-bordered mb-3">
                 <div class="card-inner py-2">
-                    <div class="row g-2 align-items-center">
-                        <div class="col-auto">
-                            <span class="text-soft small">Provider:</span>
-                        </div>
-                        <div class="col-auto">
-                            <select name="provider" class="form-select form-select-sm" style="width:200px" title="Batch Generation Mode">
-                                <option value="manual" selected>Manual Batch (JSON for ChatGPT)</option>
-                                <option value="openai">OpenAI (ChatGPT API)</option>
-                                <option value="anthropic">Anthropic (Claude API)</option>
-                            </select>
-                        </div>
-                        <div class="col-auto d-flex align-items-center gap-1">
-                            <span class="text-soft small">Batch Size:</span>
-                            <input type="number" name="batch_size" class="form-control form-control-sm text-center" value="{{ $batchSize ?? 1 }}" min="1" max="50" style="width:65px" title="Businesses merged per batch job">
-                            <span class="text-soft small">/ batch</span>
-                        </div>
-                        <div class="col-auto">
-                            <span class="text-soft small">Fields:</span>
-                        </div>
-                        @foreach($fields as $field)
-                        <div class="col-auto">
-                            <div class="form-check form-check-inline">
-                                <input class="form-check-input field-checkbox" type="checkbox" name="fields[]" value="{{ $field }}" id="field_{{ $field }}" checked>
-                                <label class="form-check-label small" for="field_{{ $field }}">{{ \App\Models\AiContentQueue::$fieldLabels[$field] }}</label>
+                    <div class="d-flex flex-wrap align-items-center justify-content-between  pb-2 border-bottom">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="text-soft small">Provider:</span>
+                                <select name="provider" class="form-select form-select-sm" style="width:220px" title="Batch Generation Mode">
+                                    <option value="manual" selected>Manual Batch (JSON for ChatGPT)</option>
+                                    <option value="openai">OpenAI (ChatGPT API)</option>
+                                    <option value="anthropic">Anthropic (Claude API)</option>
+                                </select>
+                            </div>
+                            <div class="d-flex align-items-center gap-1">
+                                <span class="text-soft small">Batch Size:</span>
+                                <input type="number" name="batch_size" class="form-control form-control-sm text-center" value="{{ $batchSize ?? 1 }}" min="1" max="50" style="width:65px" title="Businesses merged per batch job">
+                                <span class="text-soft small">/ batch</span>
                             </div>
                         </div>
-                        @endforeach
-                        <div class="col-auto ms-auto d-flex flex-wrap align-items-center" style="gap: 12px;">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
                             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectAll()">Select All</button>
                             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="deselectAll()">Clear</button>
-                            <button type="submit" class="btn btn-sm btn-primary ms-1" id="submitBatchBtn" disabled>
-                                <em class="icon ni ni-send"></em> Submit Batch (<span id="selectedCount">0</span>)
+                            <button type="submit" class="btn btn-sm btn-primary" id="submitBatchBtn" disabled>
+                                <em class="icon ni ni-send me-1"></em> Submit Batch (<span id="selectedCount">0</span>)
                             </button>
                             <button type="button"
-                                    class="btn btn-sm btn-outline-primary ms-1"
+                                    class="btn btn-sm btn-outline-primary"
                                     id="submitAllPendingBtn"
                                     onclick="submitAllPending()"
                                     {{ ($submittablePendingCount ?? 0) === 0 ? 'disabled' : '' }}
                                     title="Submit all pending businesses that are not currently Processing">
-                                <em class="icon ni ni-send"></em> Submit All Pending (<span id="submittablePendingCount">{{ $submittablePendingCount ?? 0 }}</span>)
+                                <em class="icon ni ni-send me-1"></em> Submit All Pending (<span id="submittablePendingCount">{{ $submittablePendingCount ?? 0 }}</span>)
                             </button>
-                            <button type="button" class="btn btn-sm btn-outline-danger ms-1" id="deleteSelectedBtn" onclick="deleteSelectedBusinesses()" disabled title="Delete selected businesses">
-                                <em class="icon ni ni-trash"></em> Delete Selected (<span id="selectedCountDelete">0</span>)
+                            <button type="button" class="btn btn-sm btn-outline-danger" id="deleteSelectedBtn" onclick="deleteSelectedBusinesses()" disabled title="Delete selected businesses">
+                                <em class="icon ni ni-trash me-1"></em> Delete Selected (<span id="selectedCountDelete">0</span>)
                             </button>
                         </div>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center  pt-2" style="gap: 20px;">
+                        <span class="text-soft small fw-medium">Fields:</span>
+                        @foreach($fields as $field)
+                        <div class="form-check form-check-inline mb-0 me-0">
+                            <input class="form-check-input field-checkbox" type="checkbox" name="fields[]" value="{{ $field }}" id="field_{{ $field }}" checked>
+                            <label class="form-check-label small" for="field_{{ $field }}">{{ \App\Models\AiContentQueue::$fieldLabels[$field] }}</label>
+                        </div>
+                        @endforeach
                     </div>
                 </div>
             </div>
@@ -198,14 +260,31 @@
             <div class="card card-bordered card-stretch">
                 <div class="card-inner p-0">
                     <div class="table-responsive">
-                    <table class="table table-hover content-gen-table" id="businessTable">
+                    <table class="table table-hover align-middle content-gen-table mb-0" id="businessTable">
                         <thead class="table-light">
                             <tr>
                                 <th class="text-center" style="width:40px">
                                     <input type="checkbox" id="selectAllCheck" class="form-check-input" title="Select all on page">
                                 </th>
-                                <th>Business</th>
-                                <th>Category</th>
+                                <th style="min-width:190px">Business</th>
+                                <th style="min-width:130px">Category</th>
+                                @php
+                                    $nextProsDir = ($sort === 'pros_count' && $direction === 'desc') ? 'asc' : 'desc';
+                                    $nextConsDir = ($sort === 'cons_count' && $direction === 'desc') ? 'asc' : 'desc';
+                                @endphp
+                                <th class="text-center text-nowrap" style="min-width:125px">
+                                    <div class="d-inline-flex align-items-center gap-1">
+                                        <a href="{{ request()->fullUrlWithQuery(['sort' => 'pros_count', 'dir' => $nextProsDir, 'page' => 1]) }}"
+                                           class="text-reset text-decoration-none" title="Sort by Pros count">
+                                            Pros {{ $sort === 'pros_count' ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
+                                        </a>
+                                        <span class="text-muted">/</span>
+                                        <a href="{{ request()->fullUrlWithQuery(['sort' => 'cons_count', 'dir' => $nextConsDir, 'page' => 1]) }}"
+                                           class="text-reset text-decoration-none" title="Sort by Cons count">
+                                            Cons {{ $sort === 'cons_count' ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
+                                        </a>
+                                    </div>
+                                </th>
                                 <th class="text-center" style="min-width:120px">Overall Status</th>
                                 <th class="text-center" style="min-width:85px">Logo</th>
                                 @foreach($fields as $field)
@@ -228,7 +307,10 @@
                             @forelse($businesses as $business)
                                 @php
                                     $name        = optional($business->translations->first())->name ?? 'Business #' . $business->id;
-                                    $catName     = optional($business->category)->name ?? '-';
+                                    $catName     = optional($business->category?->categoryTranslations?->first())->name ?? '-';
+                                    $prosCount   = (int) ($business->pros_count ?? 0);
+                                    $consCount   = (int) ($business->cons_count ?? 0);
+                                    $moreCons    = $consCount > $prosCount;
                                     $isLive      = $business->status == 1 || $business->status === 'active';
                                     $bizFields   = $fieldStatusMap[$business->id] ?? [];
 
@@ -275,6 +357,16 @@
                                     </td>
                                     <td>
                                         <span class="text-soft">{{ $catName }}</span>
+                                    </td>
+                                    <td class="text-center text-nowrap">
+                                        <div class="d-inline-flex align-items-center gap-1"
+                                             title="{{ $moreCons ? 'More cons than pros — ' : '' }}{{ $prosCount }} Pros, {{ $consCount }} Cons">
+                                            <span class="badge badge-dim bg-outline-success">{{ $prosCount }} P</span>
+                                            <span class="badge badge-dim {{ $moreCons ? 'bg-danger text-white' : 'bg-outline-danger' }}">{{ $consCount }} C</span>
+                                            @if($moreCons)
+                                                <em class="icon ni ni-alert-circle text-danger" style="font-size: 14px;" title="More cons than pros"></em>
+                                            @endif
+                                        </div>
                                     </td>
                                     <td class="text-center">
                                         @if(!$hasAny)
@@ -372,7 +464,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="{{ 6 + count($fields) }}" class="text-center text-muted py-5">
+                                    <td colspan="{{ 7 + count($fields) }}" class="text-center text-muted py-5">
                                         @if($activeTab === 'pending')
                                             <em class="icon ni ni-check-circle text-success fs-3 d-block mb-1"></em>
                                             <span class="fw-medium text-dark">No pending businesses found.</span>

@@ -46,7 +46,9 @@ Route::get('/switch-language/{lang_code}', [ViewController::class, 'changeLangua
 // Route for search results page
 
 
-Route::get('/logout', [AuthenticationController::class, 'logout'])->name('logout');
+Route::post('/logout', [AuthenticationController::class, 'logout'])
+    ->middleware('auth:web')
+    ->name('logout');
 Route::post('loginprocc', [AuthenticationController::class, 'loginProcc'])->name('login_process');
 Route::get('admin/verify-2fa', [AuthenticationController::class, 'showAdmin2faForm'])->name('admin.2fa.show');
 Route::post('admin/verify-2fa', [AuthenticationController::class, 'verifyAdmin2fa'])->name('admin.2fa.verify');
@@ -262,8 +264,11 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
     Route::post('/admin-dashboard/content-generation/submit-batch', [ContentGenerationController::class, 'submitBatch'])->name('content-gen.submit-batch');
     Route::post('/admin-dashboard/content-generation/retry-failed', [ContentGenerationController::class, 'retryFailed'])->name('content-gen.retry-failed');
     Route::get('/admin-dashboard/content-generation/batch-jobs', [ContentGenerationController::class, 'batchJobs'])->name('content-gen.batch-jobs');
-    Route::get('/admin-dashboard/content-generation/batch-jobs/download-bulk', [ContentGenerationController::class, 'downloadBulkBatchJson'])->name('content-gen.batch-jobs.download-bulk');
-    Route::get('/admin-dashboard/content-generation/batch-jobs/bulk-payloads', [ContentGenerationController::class, 'getBulkBatchPayloads'])->name('content-gen.batch-jobs.bulk-payloads');
+    Route::post('/admin-dashboard/content-generation/batch-jobs/download-bulk', [ContentGenerationController::class, 'downloadBulkBatchJson'])->name('content-gen.batch-jobs.download-bulk');
+    Route::post('/admin-dashboard/content-generation/batch-jobs/work/{task}/{action}', [ContentGenerationController::class, 'batchWorkAction'])
+        ->where(['task' => '[a-f0-9]{32}', 'action' => 'cancel|retry|download|delete'])->name('content-gen.batch-jobs.work');
+    Route::get('/admin-dashboard/content-generation/batch-jobs/work', [ContentGenerationController::class, 'batchWorkHistory'])->name('content-gen.batch-jobs.history');
+    Route::post('/admin-dashboard/content-generation/batch-jobs/bulk-payloads', [ContentGenerationController::class, 'getBulkBatchPayloads'])->name('content-gen.batch-jobs.bulk-payloads');
     Route::post('/admin-dashboard/content-generation/batch-jobs/bulk-delete', [ContentGenerationController::class, 'bulkDeleteBatchJobs'])->name('content-gen.batch-jobs.bulk-delete');
     Route::get('/admin-dashboard/content-generation/poll-batches', [ContentGenerationController::class, 'pollBatches'])->name('content-gen.poll-batches');
     Route::get('/admin-dashboard/content-generation/result/{item}', [ContentGenerationController::class, 'viewResult'])->name('content-gen.view-result');
@@ -520,6 +525,7 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
         Route::get('/business-reviews', [ContentTemplateController::class, 'businessReviews'])->name('admin.content-templates.business-reviews');
         Route::get('/business-pricing', [ContentTemplateController::class, 'businessPricing'])->name('admin.content-templates.business-pricing');
         Route::get('/business-discussions', [ContentTemplateController::class, 'businessDiscussions'])->name('admin.content-templates.business-discussions');
+        Route::get('/claim-business', [ContentTemplateController::class, 'claimBusiness'])->name('admin.content-templates.claim-business');
         Route::get('/criteria-ratings', [ContentTemplateController::class, 'criteriaRatings'])->name('admin.content-templates.criteria-ratings');
         Route::post('/criteria-ratings/copy', [ContentTemplateController::class, 'copyCriteriaTemplates'])->name('admin.content-templates.criteria-ratings.copy');
 
@@ -596,6 +602,9 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
         Route::post('/features/update-single', [MetaTagController::class, 'updateSingleFeatureMeta'])->name('admin.meta-tags.features.update-single');
         Route::post('/features/reset-single', [MetaTagController::class, 'resetFeatureMeta'])->name('admin.meta-tags.features.reset-single');
         Route::post('/features/update-bulk', [MetaTagController::class, 'updateBulkFeaturesMeta'])->name('admin.meta-tags.features.update-bulk');
+
+        // Claim Business Page
+        Route::get('/claim-business', [MetaTagController::class, 'claimBusiness'])->name('admin.meta-tags.claim-business');
     });
 
     // All Categories Page Content Route
@@ -747,7 +756,14 @@ Route::get('/sitemap-{any}.xml', function ($any) {
 })->where('any', '.*');
 
 // --------------- USER ROUTES ----------------------
-Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically','CaptureAdClickId']], function () {
+// Match before the optional locale homepage, which otherwise redirects this request.
+$refreshCsrf = static function () {
+    return response()->json(['token' => csrf_token()])
+        ->header('Cache-Control', 'private, no-store, no-cache, must-revalidate, max-age=0');
+};
+Route::get('/refresh-csrf', $refreshCsrf);
+
+Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically','CaptureAdClickId']], function () use ($refreshCsrf) {
 
     Route::get('/', [ViewController::class, 'home'])->name('home');
     Route::get('/write-review', [ViewController::class, 'writeReviewPage'])->name('write-review');
@@ -970,9 +986,8 @@ Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically'
     Route::get('/claim-business/verify-link/{token}', [BusinessClaimController::class, 'verifyLink'])->name('claim.verify_link');
     Route::post('/claim-business/resend-code', [BusinessClaimController::class, 'resendCode'])->name('claim.resend_code');
     Route::get('/claim-business/{slug?}', [BusinessClaimController::class, 'index'])->name('claim.index');
-    Route::get('/refresh-csrf', function () {
-        return response()->json(['token' => csrf_token()]);
-    });
+    Route::get('/refresh-csrf', $refreshCsrf);
+
 
     // Dynamic 2-Segment Wildcard Routes (Must be AFTER fixed 2-segment routes)
     Route::get('/{comparison_slug}/{comparison_businesses}', [ProductController::class, 'productComparisonSeo'])
@@ -1009,11 +1024,6 @@ Route::post('/business-discussion/vote', [ViewController::class, 'voteDiscussion
 Route::post('/business-discussion/pin', [ViewController::class, 'pinDiscussionOrComment'])->name('business.discussion.pin');
 Route::delete('/business-discussion/{id}', [ViewController::class, 'destroyDiscussion'])->name('business.discussion.destroy');
 Route::delete('/business-discussion/comment/{id}', [ViewController::class, 'destroyDiscussionComment'])->name('business.discussion.comment.destroy');
-
-
-Route::get('/refresh-csrf', function () {
-    return response()->json(['token' => csrf_token()]);
-});
 
 
 // Ad tracking handling

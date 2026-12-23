@@ -191,6 +191,19 @@ class MetaTagRule extends Model
                     'description_tertiary' => 'All your [category_cap] questions answered on Localio.',
                     'description_quaternary' => '[category_cap] FAQs on Localio.',
                 ];
+            case 'claim_business':
+                return [
+                    'title_char_limit' => 60,
+                    'title_primary' => 'Claim your Business Profile | Localio',
+                    'title_secondary' => 'Claim Your Business Profile | Localio',
+                    'title_tertiary' => 'Claim Business Profile | Localio',
+                    'title_quaternary' => 'Claim Profile | Localio',
+                    'description_char_limit' => 160,
+                    'description_primary' => 'Claim your business profile on Localio to respond to customer reviews, get more ratings, manage your team, and build credibility.',
+                    'description_secondary' => 'Claim your Localio business profile to reply to reviews, update details, and manage team access.',
+                    'description_tertiary' => 'Claim your business profile on Localio and engage with customers.',
+                    'description_quaternary' => 'Claim your business profile on Localio.',
+                ];
             case 'features':
                 return [
                     'title_char_limit' => 60,

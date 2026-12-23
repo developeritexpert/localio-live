@@ -27,18 +27,23 @@ class CategoryController extends Controller
     {
         $lang = Session::get('current_lang');
         $lang_id = getCurrentLanguageID();
-        $categoryImages = CategoryPageContent::where('lang_id', 1)
-            ->whereIn('meta_key', ['header_image', 'header_bg_image'])
-            ->get();
+        [$categoryImages, $headerImage, $backgroundImage, $categoriesContents] = \App\Services\PublicDataCache::editorial(
+            "category-index:v1:$lang_id", 60, function () use ($lang_id) {
+                $categoryImages = CategoryPageContent::where('lang_id', 1)
+                    ->whereIn('meta_key', ['header_image', 'header_bg_image'])
+                    ->get();
 
-        $headerImage = $categoryImages->where('meta_key', 'header_image')->first();
-        $backgroundImage = $categoryImages->where('meta_key', 'header_bg_image')->first();
+                $headerImage = $categoryImages->where('meta_key', 'header_image')->first();
+                $backgroundImage = $categoryImages->where('meta_key', 'header_bg_image')->first();
 
-        $categoriesContents = CategoryPageContent::where('lang_id', $lang_id)->where('type', 'text')->pluck('meta_value', 'meta_key');
+                $categoriesContents = CategoryPageContent::where('lang_id', $lang_id)->where('type', 'text')->pluck('meta_value', 'meta_key');
 
-        if ($categoriesContents->isEmpty()) {
-            $categoriesContents = CategoryPageContent::where('lang_id', 1)->where('type', 'text')->pluck('meta_value', 'meta_key');
-        }
+                if ($categoriesContents->isEmpty()) {
+                    $categoriesContents = CategoryPageContent::where('lang_id', 1)->where('type', 'text')->pluck('meta_value', 'meta_key');
+                }
+                return [$categoryImages, $headerImage, $backgroundImage, $categoriesContents];
+            }
+        );
         // $categories = Category::whereHas('translations', function ($query) use ($lang_id) {
         //     $query->where('lang_id', $lang_id);
         // })
@@ -60,11 +65,12 @@ class CategoryController extends Controller
             ->whereHas('translations', function ($q) use ($lang_id) {
                 $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
             })
+            ->select('id')
             ->withCount('subCategories')
             ->orderByDesc('sub_categories_count')
             ->with(['translations' => function ($q) use ($lang_id) {
-                $q->where('lang_id', $lang_id);
-            }, 'imageMedia'])
+                $q->select('id', 'category_id', 'lang_id', 'name', 'slug')->where('lang_id', $lang_id);
+            }])
             ->get();
 
 
@@ -91,7 +97,7 @@ class CategoryController extends Controller
      }
 
      private function renderCategoryDetailView($lang_code, $slug, $page = null, $feature_slug = null, $parent_slug = null){
-       $matchedLang = Language::where('lang_code', $lang_code)->first();
+       $matchedLang = pageLanguage($lang_code);
        $lang_id = $matchedLang ? $matchedLang->id : getCurrentLanguageID();
        $category = Category::whereHas('translations', function ($query) use ($slug, $lang_id) {
            $query->where('slug', $slug)->where('lang_id', $lang_id);
@@ -134,7 +140,7 @@ class CategoryController extends Controller
        $metaTitle = $resolvedMeta['title'];
        $metaDescription = $resolvedMeta['description'];
 
-       return view('User.category.category_detail', compact('slug', 'parent_slug', 'page', 'feature_slug', 'metaTitle', 'metaDescription'));
+       return view('User.category.category_detail', compact('slug', 'parent_slug', 'page', 'feature_slug', 'metaTitle', 'metaDescription', 'category'));
      }
 
      public function subCategoryFeatureDetail($lang_code, $category_slug, $subcategory_slug, $feature_slug, $page = 1){
@@ -142,7 +148,7 @@ class CategoryController extends Controller
            return redirect()->to('/' . $lang_code . '/' . $category_slug . '/' . $feature_slug, 301);
        }
 
-       $matchedLang = Language::where('lang_code', $lang_code)->first();
+       $matchedLang = pageLanguage($lang_code);
        $lang_id = $matchedLang ? $matchedLang->id : getCurrentLanguageID();
        $category = Category::whereHas('translations', function ($query) use ($subcategory_slug, $lang_id) {
            $query->where('slug', $subcategory_slug)->where('lang_id', $lang_id);
@@ -192,6 +198,7 @@ class CategoryController extends Controller
        }
 
        return view('User.category.category_detail', [
+           'category' => $category,
            'slug' => $subcategory_slug,
            'parent_slug' => $category_slug,
            'feature_slug' => $feature_slug,
@@ -319,7 +326,7 @@ class CategoryController extends Controller
 
     public function categoryFaqs($locale, $slug)
     {
-        $matchedLang = Language::where('lang_code', $locale)->first();
+        $matchedLang = pageLanguage($locale);
         $lang_id = $matchedLang ? $matchedLang->id : getCurrentLanguageID();
 
         $category = Category::with(['imageMedia', 'topRatedImageMedia', 'faqOverlayMedia'])->whereHas('categoryTranslations', function ($query) use ($slug, $lang_id) {
@@ -417,7 +424,7 @@ class CategoryController extends Controller
 
         $recentReviews = ReviewDisplayService::getHighlightedReviews($recentReviews, $locale, $lang_id, 2);
 
-        $languageObj = \App\Models\Language::where('lang_code', $locale)->first();
+        $languageObj = pageLanguage($locale);
         $faqSlug = !empty($languageObj->faq_slug) ? $languageObj->faq_slug : 'faqs';
         $discSlug = !empty($languageObj->discussions_slug) ? $languageObj->discussions_slug : 'discussions';
 

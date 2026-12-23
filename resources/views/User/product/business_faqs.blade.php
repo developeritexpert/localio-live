@@ -65,8 +65,11 @@
 
         $faqList = [];
         $rawFaqs = $business->faqs()->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)])->where('status', 1)->get();
+        // Fetch missing schema translations together, preserving the existing first-row fallback.
+        $missing = $rawFaqs->filter(fn ($faq) => $faq->translations->isEmpty());
+        $missing->load('translations');
         foreach ($rawFaqs as $fItem) {
-            $fTrans = $fItem->translations->first() ?? $fItem->translations()->first();
+            $fTrans = $fItem->translations->first();
             if ($fTrans && !empty($fTrans->question) && !empty($fTrans->answer)) {
                 $faqList[] = [
                     'question' => $fTrans->question,
@@ -133,7 +136,7 @@
                     @endif
                     @if($business)
                         <li class="breadcrumb-item">
-                            <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bTranslation->slug ?? '']) }}" style="color: #64748b; text-decoration: none;">{{ $bName }}</a>
+                            <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $productSlug]) }}" style="color: #64748b; text-decoration: none;">{{ $bName }}</a>
                         </li>
                     @endif
                     <li class="breadcrumb-item active" aria-current="page" style="color: #002347; font-weight: 500;">
@@ -554,7 +557,7 @@
                                 @endif
                             </div>
                             @if(($totalReviews ?? 0) >= 10)
-                            <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bTranslation->slug ?? '']) }}#section14" class="view-review-link" style="color: #06498b; font-weight: 600; font-size: 12px; text-decoration: none; padding-top: 5px;">
+                            <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $productSlug]) }}#section14" class="view-review-link" style="color: #06498b; font-weight: 600; font-size: 12px; text-decoration: none; padding-top: 5px;">
                                 View all reviews
                             </a>
                             @endif
@@ -630,7 +633,7 @@
                                 @elseif(!empty($timeUnit) && !in_array(strtolower($timeUnit), ['one_time', 'na', 'n/a', 'null']))
                                     <p class="starting-price-text">per {{ strtolower($timeUnit) }}</p>
                                 @endif
-                                <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bTranslation->slug ?? '']) }}#section6" class="starting-price-link" >
+                                <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $productSlug]) }}#section6" class="starting-price-link" >
                                     View pricing
                                 </a>
                             </div>
@@ -654,7 +657,7 @@
                         <div class="boxshadow_border bg-white p-4 not-on-mobile" style="border-radius: 16px !important; border: 1px solid #e2e8f0;">
                             <div class="review-header-box pb-3 mb-3" style="border-bottom: 1px solid #f0f0f0; display: flex; justify-content: space-between; align-items: center;">
                                 <h2 class="m-0 card-h-title">Highlighted reviews</h2>
-                                <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bTranslation->slug ?? '']) }}#section14" class="view-review-link">
+                                <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $productSlug]) }}#section14" class="view-review-link">
                                     View all
                                 </a>
                             </div>
@@ -861,7 +864,7 @@
 @if(isset($exploreSubcategories) && isset($exploreSubcategories['items']) && count($exploreSubcategories['items']) > 0)
 @php
     $exploreCat = $exploreSubcategories['category'] ?? ($business->category->parent ?? $business->category ?? null);
-    $exploreCatTrans = $exploreCat ? ($exploreCat->translations->firstWhere('lang_id', $lang_id) ?? $exploreCat->translations->first()) : null;
+    $exploreCatTrans = $exploreSubcategories['translation'] ?? null;
     $defaultExpHeadline = !empty($exploreCatTrans->faq_explore_headline) 
         ? $exploreCatTrans->faq_explore_headline 
         : (!empty($exploreCatTrans->explore_subcategories_headline) 

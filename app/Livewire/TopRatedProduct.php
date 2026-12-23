@@ -8,6 +8,7 @@ use App\Models\Log;
 use App\Models\Product;
 use App\Models\TopProductContent;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -57,7 +58,7 @@ class TopRatedProduct extends Component
         $this->filters = \Illuminate\Support\Facades\Cache::remember("top_rated_filters_v1_{$this->lang_id}", 300, function () {
             $allProducts = Product::with([
                 'filterOptions.filterOption.filter.translations' => fn($q) => $q->where('language_id', $this->lang_id),
-                'filterOptions.filterOption.translations' => fn($q) => $q->where('language_id', $this->lang_id),
+                'filterOptions.filterOption.filter.options.translations' => fn($q) => $q->where('language_id', $this->lang_id),
                 'filterOptions.filterOption.filter.filterType',
             ])
                 ->where('lang_id', $this->lang_id)
@@ -334,11 +335,6 @@ class TopRatedProduct extends Component
                 $filter = $option->filter;
 
                 if (!$filters->has($filter->id)) {
-                    $filter->loadMissing([
-                        'translations' => fn($q) => $q->where('language_id', $this->lang_id),
-                        'options.translations' => fn($q) => $q->where('language_id', $this->lang_id),
-                        'filterType',
-                    ]);
                     $filters->put($filter->id, $filter);
                 }
             }
@@ -389,33 +385,7 @@ class TopRatedProduct extends Component
                                 $countryQuery->where('country_id', getCurrentCountry());
                             });
                     });
-            })
-            ->with([
-                'translations' => fn($q) => $q->where('lang_id', $this->lang_id),
-                'products' => fn($q) => $q
-                    ->with(['prices' => fn($p) => $p->orderBy('price')])
-                    ->where(function ($query) {
-                        $query->where('active_all_countries', 1)
-                            ->orWhere(function ($q) {
-                                $q->where('active_all_countries', 0)
-                                    ->whereHas('countries', function ($countryQuery) {
-                                        $countryQuery->where('country_id', getCurrentCountry());
-                                    });
-                            });
-                    }),
-                'limitedFeatures.translations' => fn($q) => $q->where('lang_id', $this->lang_id),
-                'reviews' => fn($q) => $q->with('translations')
-                    ->whereHas('translations', fn($q) => $q->where('language_id', $this->lang_id))
-                    ->whereIn('status', ['published', 'active'])
-            ])
-            ->withCount(['reviews as approved_reviews_count' => function ($q) {
-                $q->whereIn('status', ['published', 'active']);
-            }])
-            ->withAvg(['reviews as avg_rating' => function ($q) {
-                $q->whereIn('status', ['published', 'active']);
-            }], 'rating')
-            ->orderByDesc('is_affiliate')
-            ->orderBy('id'); // Secondary sort baseline before display_rating sort
+            });
 
         // Apply category filter if categorySlug is present
         if (!empty($this->categorySlug)) {
@@ -478,7 +448,118 @@ class TopRatedProduct extends Component
             });
         }
 
-        $businesses = $query->get();
+        $relations = [
+            'websites',
+            'translations' => fn($q) => $q->where('lang_id', $this->lang_id),
+            'products' => fn($q) => $q
+                ->with(['prices' => fn($p) => $p->orderBy('price')])
+                ->where(function ($query) {
+                    $query->where('active_all_countries', 1)
+                        ->orWhere(function ($q) {
+                            $q->where('active_all_countries', 0)
+                                ->whereHas('countries', function ($countryQuery) {
+                                    $countryQuery->where('country_id', getCurrentCountry());
+                                });
+                        });
+                }),
+            'limitedFeatures.translations' => fn($q) => $q->where('lang_id', $this->lang_id),
+            'reviews' => fn($q) => $q->with('translations')
+                ->whereHas('translations', fn($q) => $q->where('language_id', $this->lang_id))
+                ->whereIn('status', ['published', 'active'])
+        ];
+        $sortBy = $this->sortBy ?? 'highest_rated';
+        $ranking = (clone $query)->select('businesses.id', 'admin_rating', 'is_affiliate', 'affiliate_link');
+        $this->addReviewStats($ranking);
+
+        if (!$this->isPriceFilterActive && in_array($sortBy, ['highest_rated', 'most_reviewed'], true)) {
+            // Match Business::resolveSortRating, including the ten-review threshold.
+            $rating = 'CASE WHEN approved_reviews_count >= 10 THEN ROUND(avg_rating, 1)
+                WHEN admin_rating > 0 THEN ROUND(admin_rating, 1) ELSE NULL END';
+            $scores = DB::query()->fromSub($ranking, 'scores')
+                ->selectRaw("$rating AS score, COUNT(*) AS amount")->groupBy('score')->get();
+            $totalCount = (int) $scores->sum('amount');
+            foreach ([5, 4, 3, 2, 1] as $star) {
+                $this->ratingCounts[$star] = (int) $scores->where('score', '>=', $star)->sum('amount');
+            }
+            $currentPage = $this->clampPage($totalCount);
+            $ranking->withExists(['websites as affiliate_site' => fn ($q) => $q->where('is_affiliate', 1)]);
+            $ordered = DB::query()->fromSub($ranking, 'ranked')
+                ->orderByRaw("CASE WHEN is_affiliate = 1 OR affiliate_site = 1
+                    OR (affiliate_link IS NOT NULL AND affiliate_link NOT IN ('', '0')) THEN 1 ELSE 0 END DESC");
+            $score = "CASE WHEN ($rating) > 0 THEN ($rating) ELSE -1 END DESC";
+            if ($sortBy === 'most_reviewed') {
+                $ordered->orderByDesc('approved_reviews_count')->orderByRaw($score);
+            } else {
+                $ordered->orderByRaw($score)->orderByDesc('approved_reviews_count');
+            }
+            $ids = $ordered->orderBy('id')->forPage($currentPage, $this->perPage)->pluck('id');
+        } else {
+            // Retain PHP comparisons for localized names, recommendations and discounted prices.
+            $filtered = $this->rankCandidates($ranking, $sortBy, $relations);
+            $totalCount = $filtered->count();
+            $currentPage = $this->clampPage($totalCount);
+            $ids = $filtered->forPage($currentPage, $this->perPage)->pluck('id');
+        }
+
+        $this->productsCount = $totalCount;
+        $this->noMatchingProducts = $totalCount === 0;
+        $this->addReviewStats($query);
+        $cards = $query->whereKey($ids->all())->with($relations)->get()->keyBy('id');
+        $paginated = $ids->map(fn ($id) => $cards->get($id))->filter()->values();
+
+        $paginator = new \Illuminate\Pagination\LengthAwarePaginator(
+            $paginated,
+            $totalCount,
+            $this->perPage,
+            $currentPage,
+            [
+                'path' => request()->url(),
+                'pageName' => 'page',
+                'query' => request()->query()
+            ]
+        );
+
+        $this->memoizedProducts = $paginator;
+        return $paginator;
+    }
+
+    private function addReviewStats($query): void
+    {
+        $query
+            ->withCount(['reviews as approved_reviews_count' => function ($q) {
+                $q->whereIn('status', ['published', 'active']);
+            }])
+            ->withAvg(['reviews as avg_rating' => function ($q) {
+                $q->whereIn('status', ['published', 'active']);
+            }], 'rating');
+    }
+
+    private function clampPage(int $totalCount): int
+    {
+        $currentPage = max(1, $this->page);
+        $maxPage = max(1, (int) ceil($totalCount / $this->perPage));
+
+        if ($currentPage > $maxPage) {
+            $currentPage = $maxPage;
+            $this->setPage($currentPage);
+        }
+
+        return $currentPage;
+    }
+
+    private function rankCandidates($query, $sortBy, array $relations)
+    {
+        $needsPrice = in_array($sortBy, ['price_low_high', 'price_high_low'], true);
+        $needsName = in_array($sortBy, ['name_a_z', 'name_z_a'], true);
+        $businesses = $query->with(['websites:business_id,is_affiliate'])
+            ->when($needsPrice || $this->isPriceFilterActive, fn ($q) => $q->with(['products' => $relations['products']]))
+            ->when($needsName, fn ($q) => $q->with(['translations' => fn ($t) =>
+                $t->where('lang_id', $this->lang_id)->select('business_id', 'name')]))
+            ->when($sortBy === 'most_recommended', fn ($q) => $q->with(['reviews' => fn ($r) =>
+                $r->select('business_id', 'recommend', 'status')
+                    ->whereHas('translations', fn ($t) => $t->where('language_id', $this->lang_id))
+                    ->whereIn('status', ['published', 'active'])]))
+            ->orderByDesc('is_affiliate')->orderBy('id')->get();
 
         // Filter businesses by price range
         if (!$this->isPriceFilterActive) {
@@ -534,11 +615,10 @@ class TopRatedProduct extends Component
             return $validPrices->isNotEmpty() ? $validPrices->min() : null;
         };
 
-        $sortBy = $this->sortBy ?? 'highest_rated';
 
         // Compute sort metrics using effective display_rating (10-review / admin_rating rule) for all sort modes
         foreach ($filtered as $business) {
-            $activeReviews = $business->reviews ? $business->reviews->whereIn('status', ['published', 'active']) : collect();
+            $activeReviews = $sortBy === 'most_recommended' ? $business->reviews : collect();
             $reviewCount = (int) $business->approved_reviews_count;
             $avgRating = $business->resolveSortRating();
             $loadedCount = $activeReviews->count();
@@ -547,8 +627,8 @@ class TopRatedProduct extends Component
                 $recCount = $activeReviews->where('recommend', 1)->count();
                 $recRate = (float)(($recCount / $loadedCount) * 100);
             }
-            $name = mb_strtolower(trim($business->translations->first()?->name ?? $business->name ?? ''));
-            $price = $getStartingPrice($business);
+            $name = $needsName ? mb_strtolower(trim($business->translations->first()?->name ?? '')) : '';
+            $price = $needsPrice ? $getStartingPrice($business) : null;
 
             $business->sort_metric = [
                 'id'           => (int) $business->id,
@@ -652,36 +732,9 @@ class TopRatedProduct extends Component
             }
         }
 
-        // Count results
-        $totalCount = $filtered->count();
-        $this->productsCount = $totalCount;
-        $this->noMatchingProducts = $totalCount === 0;
-
-        $currentPage = max(1, $this->page);
-        $maxPage = max(1, ceil($totalCount / $this->perPage));
-
-        if ($currentPage > $maxPage) {
-            $currentPage = $maxPage;
-            $this->setPage($currentPage);
-        }
-
-        $paginated = $filtered->forPage($currentPage, $this->perPage)->values();
-
-        $paginator = new \Illuminate\Pagination\LengthAwarePaginator(
-            $paginated,
-            $totalCount,
-            $this->perPage,
-            $currentPage,
-            [
-                'path' => request()->url(),
-                'pageName' => 'page',
-                'query' => request()->query()
-            ]
-        );
-
-        $this->memoizedProducts = $paginator;
-        return $paginator;
+        return $filtered;
     }
+
     public function updateActiveFilters()
     {
         // Reset active filter options
@@ -886,7 +939,7 @@ class TopRatedProduct extends Component
         $lang_id = $this->lang_id ?: getCurrentLanguageID();
         $country_id = getCurrentCountry();
 
-        return \Illuminate\Support\Facades\Cache::remember("top_rated_explore_cats_v1_{$lang_id}_{$country_id}", 300, function () use ($lang_id, $country_id) {
+        return \Illuminate\Support\Facades\Cache::remember("top_rated_explore_cats_v2_{$lang_id}_{$country_id}", 300, function () use ($lang_id, $country_id) {
             // 1. Fetch configured top-rated categories from TopProductContent for this language (or fallback to lang_id=1)
             $configContent = \App\Models\TopProductContent::where('meta_key', 'top_rated_categories')
                 ->where('lang_id', $lang_id)
@@ -982,10 +1035,9 @@ class TopRatedProduct extends Component
                         $cq->where('country_id', $country_id);
                     });
             })
+            ->select('id', 'category_id', 'icon_id', 'admin_rating', 'is_affiliate', 'affiliate_link')
             ->with([
-                'translations' => function ($q) use ($lang_id) {
-                    $q->where('lang_id', $lang_id);
-                },
+                'websites:business_id,is_affiliate',
                 'subCategories' => function ($q) {
                     $q->select('categories.id');
                 }
@@ -1114,13 +1166,17 @@ class TopRatedProduct extends Component
             ->sort($sortComparator)
             ->values();
 
-        return $affSelected->concat($nonAffSelected)->take(6);
+        $selected = $affSelected->concat($nonAffSelected)->take(6);
+        $businesses->only($selected->pluck('id')->all())->load([
+            'translations' => fn ($q) => $q->where('lang_id', $lang_id)->select('business_id', 'name', 'slug'),
+        ]);
+        return $selected;
     }
 
     public function getTextSectionsProperty()
     {
         $lang_id = $this->lang_id ?: getCurrentLanguageID();
-        return \Illuminate\Support\Facades\Cache::remember("top_rated_text_sections_v1_{$lang_id}", 300, function () use ($lang_id) {
+        return \App\Services\PublicDataCache::editorial("top_rated_text_sections_v1_{$lang_id}", 300, function () use ($lang_id) {
             $content = \App\Models\TopProductContent::where('meta_key', 'top_rated_text_sections')
                 ->where('lang_id', $lang_id)
                 ->first();
@@ -1159,7 +1215,7 @@ class TopRatedProduct extends Component
     public function getFaqsProperty()
     {
         $lang_id = $this->lang_id ?: getCurrentLanguageID();
-        return \Illuminate\Support\Facades\Cache::remember("top_rated_faqs_v1_{$lang_id}", 300, function () use ($lang_id) {
+        return \App\Services\PublicDataCache::editorial("top_rated_faqs_v1_{$lang_id}", 300, function () use ($lang_id) {
             $content = \App\Models\TopProductContent::where('meta_key', 'top_rated_faqs')
                 ->where('lang_id', $lang_id)
                 ->first();
@@ -1195,7 +1251,7 @@ class TopRatedProduct extends Component
     public function getTopProductContentsProperty()
     {
         $lang_id = $this->lang_id ?: getCurrentLanguageID();
-        return \Illuminate\Support\Facades\Cache::remember("top_product_contents_v1_{$lang_id}", 300, function () use ($lang_id) {
+        return \App\Services\PublicDataCache::editorial("top_product_contents_v1_{$lang_id}", 300, function () use ($lang_id) {
             return \App\Models\TopProductContent::where('lang_id', $lang_id)
                 ->pluck('meta_value', 'meta_key')
                 ->toArray();

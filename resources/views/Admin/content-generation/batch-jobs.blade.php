@@ -23,14 +23,14 @@
                             <em class="icon ni ni-download-cloud me-1"></em> Download Batch Jobs
                         </button>
                         <div class="dropdown-menu dropdown-menu-end shadow">
-                            <a class="dropdown-item d-flex align-items-center justify-content-between" href="{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'pending', '_' => now()->timestamp]) }}" onclick="this.href='{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'pending']) }}&_=' + Date.now()" title="Download only new pending batch jobs (excludes already-downloaded processing jobs) inside a ZIP archive">
-                                <span><em class="icon ni ni-file-zip text-warning me-2 fs-5"></em> Download All Pending (ZIP)</span>
+                            <a class="dropdown-item d-flex align-items-center justify-content-between" href="#" onclick="prepareBatchZip('pending'); return false;">
+                                <span><em class="icon ni ni-file-zip text-warning me-2 fs-5"></em> Prepare Pending ZIP</span>
                                 @if(isset($onlyPendingCount) && $onlyPendingCount > 0)
                                     <span class="badge bg-warning ms-3">{{ $onlyPendingCount }}</span>
                                 @endif
                             </a>
-                            <a class="dropdown-item d-flex align-items-center justify-content-between" href="{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'all', '_' => now()->timestamp]) }}" onclick="this.href='{{ route('content-gen.batch-jobs.download-bulk', ['status' => 'all']) }}&_=' + Date.now()" title="Download all batch jobs inside a single ZIP archive">
-                                <span><em class="icon ni ni-archive text-primary me-2 fs-5"></em> Download All Jobs (ZIP)</span>
+                            <a class="dropdown-item d-flex align-items-center justify-content-between" href="#" onclick="prepareBatchZip('all'); return false;">
+                                <span><em class="icon ni ni-archive text-primary me-2 fs-5"></em> Prepare All Jobs ZIP</span>
                                 @if(isset($totalCount) && $totalCount > 0)
                                     <span class="badge bg-secondary ms-3">{{ $totalCount }}</span>
                                 @endif
@@ -91,6 +91,15 @@
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
         @endif
+
+        <form method="POST" id="prepareBatchZipForm" action="{{ route('content-gen.batch-jobs.download-bulk') }}">
+            @csrf
+            <input type="hidden" name="status" value="pending">
+            <input type="hidden" name="ids" disabled>
+        </form>
+        <div id="batchWorkHistory" data-url="{{ route('content-gen.batch-jobs.history') }}">
+            @include('Admin.content-generation.batch-work', ['tasks' => app(\App\Services\BatchWorkQueue::class)->history(auth()->id())])
+        </div>
 
         @if(!empty($activeZipImport) && (in_array($activeZipImport['status'] ?? '', ['queued', 'processing']) || (!empty($activeZipImport['completed_at']) && \Carbon\Carbon::parse($activeZipImport['completed_at'])->gt(now()->subMinutes(10)))))
             @php
@@ -697,7 +706,7 @@ const LocalioBatchUploader = (function() {
         maxRetryAfterMs: 120000,
         jitterMs: 250,
         zipChunkSizeBytes: 1024 * 1024,
-        pollIntervalMs: 3000,
+        pollIntervalMs: 15000,
         retryableStatuses: [429, 502, 503, 504],
     };
 
@@ -1385,11 +1394,14 @@ document.addEventListener("DOMContentLoaded", function() {
                     btnSubmit.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Processing in Background...`;
                     updateProgressCounters(startJson.total_files || 0, 0, 0, startJson.total_files || 0, []);
 
-                    // Poll background worker status (3s interval, skip when tab hidden, backoff on transient errors)
+                    // Poll background worker status (15s interval, skip when tab hidden, backoff on transient errors)
                     const statusUrlBase = "{{ url('/admin-dashboard/content-generation/batch-jobs/zip-import') }}";
                     let pollFailures = 0;
+                    let pollBusy = false;
                     const pollTimer = setInterval(async () => {
                         if (typeof document !== 'undefined' && document.hidden) return;
+                        if (pollBusy) return;
+                        pollBusy = true;
                         try {
                             const stRes = await fetch(`${statusUrlBase}/${encodeURIComponent(importId)}/status?_=${Date.now()}`, {
                                 cache: "no-store",
@@ -1443,6 +1455,8 @@ document.addEventListener("DOMContentLoaded", function() {
                         } catch (pollErr) {
                             pollFailures++;
                             console.warn("ZIP status poll error:", pollErr);
+                        } finally {
+                            pollBusy = false;
                         }
                     }, LocalioBatchUploader.DEFAULT_CONFIG.pollIntervalMs);
                 } catch (zipErr) {
@@ -1471,14 +1485,17 @@ document.addEventListener("DOMContentLoaded", function() {
         });
     }
 
-    // Auto-poll active background ZIP import banner if running (3s interval, skips hidden tabs)
+    // Auto-poll active background ZIP import banner if running (15s interval, skips hidden tabs)
     const bgBanner = document.getElementById("bgZipImportBanner");
     if (bgBanner && bgBanner.dataset.running === "1" && bgBanner.dataset.importId) {
         const importId = bgBanner.dataset.importId;
         const statusUrlBase = "{{ url('/admin-dashboard/content-generation/batch-jobs/zip-import') }}";
         let bannerPollFailures = 0;
+        let bannerBusy = false;
         const bannerTimer = setInterval(async () => {
             if (typeof document !== 'undefined' && document.hidden) return;
+            if (bannerBusy) return;
+            bannerBusy = true;
             try {
                 const res = await fetch(`${statusUrlBase}/${encodeURIComponent(importId)}/status?_=${Date.now()}`, {
                     cache: "no-store",
@@ -1506,6 +1523,8 @@ document.addEventListener("DOMContentLoaded", function() {
                 }
             } catch (e) {
                 bannerPollFailures++;
+            } finally {
+                bannerBusy = false;
             }
         }, LocalioBatchUploader.DEFAULT_CONFIG.pollIntervalMs);
     }
@@ -1653,6 +1672,29 @@ function copyExampleJson() {
 // ==========================================
 // Batch Jobs Selection & Bulk Download Logic
 // ==========================================
+function prepareBatchZip(status, ids = null) {
+    if (!confirm('Prepare a ZIP in the background? You can close this page and come back to Batch Jobs later.')) return;
+    const form = document.getElementById('prepareBatchZipForm');
+    form.elements.status.value = status;
+    form.elements.ids.disabled = !ids;
+    form.elements.ids.value = ids ? ids.join(',') : '';
+    form.submit();
+}
+
+(function monitorBatchWork() {
+    const panel = document.getElementById('batchWorkHistory');
+    if (!panel || !panel.querySelector('[data-working]')) return;
+    setTimeout(async () => {
+        if (!document.hidden) {
+            try {
+                const res = await fetch(panel.dataset.url, {cache: 'no-store', headers: {'X-Requested-With': 'XMLHttpRequest'}});
+                if (res.ok && !res.redirected) panel.innerHTML = await res.text();
+            } catch (err) { console.warn('Task progress unavailable', err); }
+        }
+        monitorBatchWork();
+    }, 45000);
+})();
+
 let isDirectDownloadCancelled = false;
 
 function triggerBlobDownload(jsonObj, filename) {
@@ -1726,18 +1768,23 @@ async function startDirectBulkDownload(status = 'pending', customIds = null) {
     btnClose.classList.add('d-none');
 
     let url = "{{ route('content-gen.batch-jobs.bulk-payloads') }}";
-    if (customIds && customIds.length) {
-        url += '?ids=' + encodeURIComponent(customIds.join(',')) + '&_=' + Date.now();
-    } else {
-        url += '?status=' + encodeURIComponent(status) + '&_=' + Date.now();
-    }
+    const body = new FormData();
+    body.set('_token', document.querySelector('#prepareBatchZipForm input[name="_token"]').value);
+    if (customIds) body.set('ids', customIds.join(','));
+    else body.set('status', status);
 
     try {
         const response = await fetch(url, {
-            cache: 'no-store',
+            method: 'POST', body, cache: 'no-store',
             headers: { 'X-Requested-With': 'XMLHttpRequest' }
         });
         const data = await response.json();
+        if (data.prepareZip) {
+            closeDirectDownloadModal();
+            prepareBatchZip(status, customIds);
+            return;
+        }
+        if (!response.ok) throw new Error(data.message || 'Unable to download selection.');
 
         if (!data.success || !data.items || data.items.length === 0) {
             statusEl.innerHTML = '<span class="text-warning"><em class="icon ni ni-alert-circle me-1"></em> No batch jobs found to download.</span>';
@@ -1842,7 +1889,7 @@ function downloadSelected(type) {
     }
 
     if (type === 'zip') {
-        window.location.href = "{{ route('content-gen.batch-jobs.download-bulk') }}?ids=" + encodeURIComponent(selected.join(',')) + "&_=" + Date.now();
+        prepareBatchZip('selected', selected);
     } else {
         startDirectBulkDownload('custom', selected);
     }
