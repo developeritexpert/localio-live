@@ -16,6 +16,11 @@ class Wishlist extends Component
     public function mount($productId)
     {
         $this->productId = $productId;
+        $prefetched = request()->attributes->get('searchWishlist');
+        if ($prefetched && $prefetched->has($productId)) {
+            $this->isInWishlist = $prefetched->get($productId);
+            return;
+        }
         $this->checkWishlistState();
     }
     protected function checkWishlistState()
