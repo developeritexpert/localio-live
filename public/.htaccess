@@ -93,6 +93,11 @@
     ExpiresByType text/javascript "access plus 1 year"
 
     ExpiresDefault "access plus 2 days"
+
+    # Keep the disclosure response's private browser policy through internal rewrites.
+    <If "%{THE_REQUEST} =~ m#\s/en-us/affiliate-disclosure[?\s]#">
+        ExpiresActive Off
+    </If>
 </IfModule>
 
 <IfModule mod_headers.c>

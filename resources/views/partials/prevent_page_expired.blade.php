@@ -58,9 +58,42 @@
             return pending;
         }
 
+        @if(request()->attributes->get('localio.disclosure') === true)
+        // No session on a shared document. Hold the first Livewire input or
+        // login submit until the existing private endpoint issues a token.
+        const needsToken = () => !document.querySelector('meta[name="csrf-token"]').content;
+        const waiting = new WeakSet();
+        function resume(target, action) {
+            if (waiting.has(target)) return;
+            waiting.add(target);
+            refreshCsrfToken().then(token => {
+                waiting.delete(target);
+                if (!target.isConnected) return;
+                if (token) action();
+                else location.replace(location.pathname + '?private=1');
+            });
+        }
+        document.addEventListener('input', event => {
+            const input = event.target;
+            if (!needsToken() || !input.matches('.search-box input[name="query"]')) return;
+            event.stopImmediatePropagation();
+            resume(input, () => input.dispatchEvent(new Event('input', { bubbles: true })));
+        }, true);
+        document.addEventListener('submit', event => {
+            const form = event.target;
+            if (!needsToken() || form.method !== 'post') return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            resume(form, () => form.requestSubmit(event.submitter || undefined));
+        }, true);
+        @endif
+
         // Keep only one timer per document. A hidden tab catches up once on return.
         function scheduleRefresh() {
             clearTimeout(timer);
+            @if(request()->attributes->get('localio.disclosure') === true)
+            if (needsToken()) return;
+            @endif
             if (document.hidden || pending) return;
             const remaining = interval - (Date.now() - lastAttempt);
             if (remaining <= 0) refreshCsrfToken();
