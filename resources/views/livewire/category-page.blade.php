@@ -55,13 +55,13 @@
                             <ol class="breadcrumb m-0"
                                 style="background: transparent;padding: 0;display: flex;align-items: center;">
                                 <li class="breadcrumb-item">
-                                    <a href="{{ url('/' . (request()->segment(1) ?? 'en-us') . '/categories') }}"
+                                    <a href="{{ url('/' . ($locale ?? 'en-us') . '/categories') }}"
                                         style="color: inherit; text-decoration: none; font-size: 13px;"
                                         onmouseout="this.style.color=''">All</a>
                                 </li>
                                 @if($category->parent)
                                 <li class="breadcrumb-item">
-                                    <a href="{{ route('category.detail', ['locale' => request()->segment(1) ?? 'en-us', 'slug' => $category->parent?->translations?->slug ?? '']) }}"
+                                    <a href="{{ route('category.detail', ['locale' => $locale ?? 'en-us', 'slug' => $category->parent?->translations?->slug ?? '']) }}"
                                         style="color: inherit; text-decoration: none; font-size: 13px;"
                                         onmouseout="this.style.color=''">
                                         {{ $category->parent?->translations?->name ?? 'Main Category' }}
@@ -222,6 +222,11 @@
                                     </div>
                                     <div class="col-md-12 sticky-top" style="top: 100px; z-index: 10; padding-bottom: 20px;">
                                         <!-- Rating Filter Section - Styled like the image -->
+                                        @if($this->hasActiveFilters() || $sortBy !== 'highest_rated')
+                                            <button type="button" class="btn btn-link p-0 mb-2" wire:click="clearFilters">
+                                                {{ static_text('reset_filter') ?: 'Reset filters' }}
+                                            </button>
+                                        @endif
                                         <div class="filter-section">
                                             <p class="fw-semibold text-dark mb-2">
                                                 {{ static_text('user_rating') ?: 'User rating' }}
@@ -328,7 +333,7 @@
                                                             <input type="radio" class="form-check-input"
                                                                 name="filter_{{ $filter->id }}"
                                                                 wire:key="radio-{{ $filter->id }}-{{ $option->id }}"
-                                                                wire:click="toggleFilterOption({{ $option->id }})"
+                                                                wire:change="selectOption({{ $filter->id }}, $event.target.value)"
                                                                 {{ in_array($option->id, $selectedOptions) ? 'checked' : '' }}
                                                                 value="{{ $option->id }}" id="option-{{ $option->id }}"
                                                                 style="margin-right: 8px; cursor: pointer;">
@@ -339,22 +344,11 @@
                                                         </div>
                                                         @endforeach
                                                         @elseif($filterType === 'dropdown')
-                                                        @php
-                                                        $selected = $filter->options->firstWhere(
-                                                        'id',
-                                                        $selectedOptions[0] ?? null,
-                                                        );
-                                                        $selectedOptionName = $selected
-                                                        ? $selected->translations
-                                                        ->where('language_id', $lang_id)
-                                                        ->first()->name ?? $selected->name
-                                                        : __('Select');
-                                                        @endphp
-                                                        <div class="">
+                                                    <div class="">
                                                             <select
                                                                 class="form-select w-full p-2 border border-gray-300 rounded-md text-sm"
-                                                                wire:model.live="selectedOptions.{{ $filter->id }}">
-                                                                <option value="">{{ __('Select') }}</option>
+                                                                wire:change="selectOption({{ $filter->id }}, $event.target.value)">
+                                                                <option value="" @selected(empty($activeFilters[$filter->id]['options']))>{{ __('Select') }}</option>
                                                                 @foreach ($filter->options as $option)
                                                                 @php
                                                                 $optionName =
@@ -362,7 +356,7 @@
                                                                 ->where('language_id', $lang_id)
                                                                 ->first()->name ?? $option->name;
                                                                 @endphp
-                                                                <option value="{{ $option->id }}">
+                                                                <option value="{{ $option->id }}" @selected(in_array($option->id, $selectedOptions))>
                                                                     {{ $optionName }}</option>
                                                                 @endforeach
                                                             </select>
@@ -407,11 +401,11 @@
                                                         </div>
                                                         @endforeach
                                                         @elseif($filterType === 'slider')
-                                                        <div x-data="{
+                                                        <div wire:key="range-{{ $filter->id }}-{{ implode('-', $optionRanges[$filter->id] ?? []) }}" x-data="{
                                                                     min: {{ $filter->options->min('min_value') ?? 0 }},
                                                                     max: {{ $filter->options->max('max_value') ?? 100 }},
-                                                                    currentMin: {{ $minPrice }},
-                                                                    currentMax: {{ $maxPrice }},
+                                                                    currentMin: {{ $optionRanges[$filter->id][0] ?? $filter->options->min('min_value') ?? 0 }},
+                                                                    currentMax: {{ $optionRanges[$filter->id][1] ?? $filter->options->max('max_value') ?? 100 }},
                                                                     unit: '{{ $filter->options->first() ? $filter->options->first()->translations->where('language_id', $lang_id)->first()->unit ?? ($filter->options->first()->unit ?? '') : '' }}',
 
                                                                     init() {
@@ -422,7 +416,7 @@
 
                                                                     setupSlider() {
                                                                         const slider = this.$refs.slider;
-                                                                        if (typeof noUiSlider !== 'undefined' && slider) {
+                                                                        if (typeof noUiSlider !== 'undefined' && slider && this.max > this.min) {
                                                                             if (slider.noUiSlider) {
                                                                                 slider.noUiSlider.destroy();
                                                                             }
@@ -442,7 +436,7 @@
                                                                             });
 
                                                                             slider.noUiSlider.on('end', () => {
-                                                                                $wire.setPriceRange(this.currentMin, this.currentMax);
+                                                                                $wire.setOptionRange({{ $filter->id }}, this.currentMin, this.currentMax);
                                                                             });
                                                                         }
                                                                     }
@@ -512,14 +506,14 @@
                                                     <div class="price-input">
                                                         <span class="currency">$</span>
                                                         <input type="number" id="minPriceInput2"
-                                                            wire:model.live="minPrice" min="0" max="5000"
+                                                            wire:model.change.number="minPrice" min="0" max="{{ $maxPriceValue }}"
                                                             class="form-control form-control-sm">
                                                     </div>
                                                     <span class="price-separator">to</span>
                                                     <div class="price-input">
                                                         <span class="currency">$</span>
                                                         <input type="number" id="maxPriceInput2"
-                                                            wire:model.live="maxPrice" min="0" max="5000"
+                                                            wire:model.change.number="maxPrice" min="0" max="{{ $maxPriceValue }}"
                                                             class="form-control form-control-sm">
                                                     </div>
                                                 </div>
@@ -639,7 +633,8 @@
                                                 <path d="M2 5h10m4 0h6M12 2.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM2 13h4m4 0h12M6 10.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
                                             </svg>
                                             @php
-                                                $activeFilterCount = count($selectedRatings ?? []) + count($selectedCategories ?? []) + count($selectedFeatures ?? []) + (!empty($priceRange) ? 1 : 0);
+                                                $activeFilterCount = count($selectedRatings) + count($selectedSubCategories) + count($selectedFeatures)
+                                                    + count($selectedOptions) + count($optionRanges) + count($selectedCriteriaRatings) + (int) $isPriceFilterActive;
                                             @endphp
                                             @if($activeFilterCount > 0)
                                                 <span class="filter-badge">{{ $activeFilterCount }}</span>
@@ -2151,74 +2146,7 @@
         </div>
         @endif
         <script src="https://cdn.jsdelivr.net/npm/nouislider@15.7.0/dist/nouislider.min.js"></script>
-        <script>
-        function initPriceSlider() {
-            setTimeout(() => {
-                const slider = document.getElementById('priceRangeSlider2');
-                const minInput = document.getElementById('minPriceInput2');
-                const maxInput = document.getElementById('maxPriceInput2');
-                // Get the dynamic maximum price from the data attribute
-                const maxPriceValue = slider && slider.dataset.maxPrice ? parseInt(slider.dataset.maxPrice) : 10000;
-
-                if (!slider || !minInput || !maxInput || typeof noUiSlider === 'undefined') {
-                    console.warn("Slider init failed.");
-            return;
-        }
-
-        if (slider.noUiSlider) {
-            slider.noUiSlider.destroy();
-        }
-
-        noUiSlider.create(slider, {
-            start: [parseInt(minInput.value) || 0, parseInt(maxInput.value) || maxPriceValue],
-            connect: true,
-            range: {
-                min: 0,
-                max: maxPriceValue
-            },
-            step: Math.max(1, Math.floor(maxPriceValue / 100)) // Dynamic step based on max price
-        });
-
-        slider.noUiSlider.on('update', function(values) {
-            const min = Math.round(values[0]);
-            const max = Math.round(values[1]);
-            minInput.value = min;
-            maxInput.value = max;
-        });
-
-        slider.noUiSlider.on('change', function() {
-            minInput.dispatchEvent(new Event('input', {
-                bubbles: true
-            }));
-            maxInput.dispatchEvent(new Event('input', {
-                bubbles: true
-            }));
-        });
-
-        minInput.addEventListener('change', function() {
-            slider.noUiSlider.set([this.value, null]);
-        });
-
-        maxInput.addEventListener('change', function() {
-            slider.noUiSlider.set([null, this.value]);
-        });
-    }, 100); // slight delay to ensure DOM is updated
-    }
-
-document.addEventListener('DOMContentLoaded', initPriceSlider);
-document.addEventListener('livewire:load', initPriceSlider);
-
-// Set up a listener for Livewire events that might update max price
-document.addEventListener('livewire:initialized', () => {
-    Livewire.on('set-price-range', (data) => {
-        const slider = document.getElementById('priceRangeSlider2');
-        if (slider && data.maxPrice) {
-            slider.dataset.maxPrice = data.maxPrice;
-            initPriceSlider();
-        }
-    });
-});
-</script>
+        @include('partials.category-filter-history')
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const compareBar = document.getElementById('compareBar');
@@ -2272,12 +2200,6 @@ window.addEventListener('scroll-to-top', function() {
         top: 0,
         behavior: 'smooth'
     });
-});
-window.addEventListener('update-pagination-url', function(event) {
-    var nextUrl = (event && event.detail && (event.detail.url || (Array.isArray(event.detail) && event.detail[0] && event.detail[0].url))) || null;
-    if (nextUrl) {
-        window.history.pushState(null, '', nextUrl);
-    }
 });
 </script>
 

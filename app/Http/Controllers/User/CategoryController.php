@@ -81,6 +81,15 @@ class CategoryController extends Controller
             'categories', 'categoriesContents', 'categoryImages', 'backgroundImage', 'headerImage',
         ));
     }
+     public static function redirectListing(string $path, $page = null)
+     {
+         if ((int) $page > 1) {
+             $path .= '/' . (int) $page;
+         }
+         $query = request()->getQueryString();
+         return redirect()->to($path . ($query ? '?' . $query : ''), 301);
+     }
+
      public function categoryFeaturePage($lang_code, $slug, $feature_slug, $page = 1)
      {
          $request = request();
@@ -122,7 +131,11 @@ class CategoryController extends Controller
                ?? $targetCat->categoryTranslations()->where('lang_id', 1)->first()
                ?? $targetCat->categoryTranslations()->first();
            if ($targetTrans && $targetTrans->slug && $targetTrans->slug !== $slug) {
-               return redirect()->to('/' . $lang_code . '/' . $targetTrans->slug, 301);
+               $target = '/' . $lang_code . '/' . $targetTrans->slug;
+               if ($feature_slug) {
+                   $target .= '/' . $feature_slug;
+               }
+               return self::redirectListing($target, $page);
            }
        }
 
@@ -145,7 +158,7 @@ class CategoryController extends Controller
 
      public function subCategoryFeatureDetail($lang_code, $category_slug, $subcategory_slug, $feature_slug, $page = 1){
        if ($category_slug === $subcategory_slug) {
-           return redirect()->to('/' . $lang_code . '/' . $category_slug . '/' . $feature_slug, 301);
+           return self::redirectListing('/' . $lang_code . '/' . $category_slug . '/' . $feature_slug, $page);
        }
 
        $matchedLang = pageLanguage($lang_code);

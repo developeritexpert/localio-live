@@ -786,18 +786,18 @@ Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically'
 
     // 301 Redirects for Legacy Category URLs
     Route::get('/categories/{slug}/{page}', function ($locale, $slug, $page) {
-        return redirect()->to('/' . $locale . '/' . $slug . '/' . $page, 301);
+        return CategoryController::redirectListing('/' . $locale . '/' . $slug, $page);
     })->where('page', '[0-9]+');
 
     Route::get('/categories/{category_slug}/{subcategory_slug}/{feature_slug}', function ($locale, $category_slug, $subcategory_slug, $feature_slug) {
         if ($category_slug === $subcategory_slug) {
-            return redirect()->to('/' . $locale . '/' . $category_slug . '/' . $feature_slug, 301);
+            return CategoryController::redirectListing('/' . $locale . '/' . $category_slug . '/' . $feature_slug);
         }
-        return redirect()->to('/' . $locale . '/' . $category_slug . '/' . $subcategory_slug . '/' . $feature_slug, 301);
+        return CategoryController::redirectListing('/' . $locale . '/' . $category_slug . '/' . $subcategory_slug . '/' . $feature_slug);
     });
 
     Route::get('/categories/{slug}', function ($locale, $slug) {
-        return redirect()->to('/' . $locale . '/' . $slug, 301);
+        return CategoryController::redirectListing('/' . $locale . '/' . $slug);
     });
 
     // All Categories page

@@ -971,7 +971,7 @@ class ViewController extends Controller
                     ?? $targetCat->categoryTranslations()->where('lang_id', 1)->first()
                     ?? $targetCat->categoryTranslations()->first();
                 if ($targetTrans && $targetTrans->slug && $targetTrans->slug !== $slug) {
-                    return redirect()->to('/' . $locale . '/' . $targetTrans->slug, 301);
+                    return CategoryController::redirectListing('/' . $locale . '/' . $targetTrans->slug);
                 }
             }
             return app(\App\Http\Controllers\User\CategoryController::class)->categoryDetail($locale, $slug);
