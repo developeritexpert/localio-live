@@ -123,7 +123,7 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
 
     Route::get('admin-dashboard/businesses/edit/{id?}', [AdminBusinessController::class, 'EditBusiness'])->name('edit.business');
 
-    Route::get('admin-dashboard/businesses/delete/{id}', [AdminBusinessController::class, 'DeleteBusiness'])->name('delete.business');
+    Route::delete('admin-dashboard/businesses/delete/{id}', [AdminBusinessController::class, 'DeleteBusiness'])->whereNumber('id')->name('delete.business');
 
     // Business Intergration Route
     Route::get('admin-dashboard/businesses/integration/{business}', [AdminBusinessController::class, 'editIntegration'])
@@ -290,8 +290,6 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
     Route::get('/admin-dashboard/content-generation/batch-jobs/zip-import/{importId}/status', [ContentGenerationController::class, 'getBatchZipImportStatus'])->name('content-gen.batch-jobs.zip-import-status');
     Route::post('/admin-dashboard/content-generation/batch-jobs/{job}/upload-result', [ContentGenerationController::class, 'uploadBatchResult'])->name('content-gen.batch-jobs.upload-result');
     Route::delete('/admin-dashboard/content-generation/batch-jobs/{job}', [ContentGenerationController::class, 'deleteBatchJob'])->name('content-gen.batch-jobs.delete');
-    Route::match(['DELETE', 'POST'], '/admin-dashboard/content-generation/businesses/bulk-delete', [ContentGenerationController::class, 'deleteBulkBusinesses'])->name('content-gen.delete-bulk-businesses');
-    Route::match(['DELETE', 'POST'], '/admin-dashboard/content-generation/businesses/{id}', [ContentGenerationController::class, 'deleteBusiness'])->name('content-gen.delete-business');
 
     // ===== Translations =====
     Route::get('/admin-dashboard/translations/businesses', [TranslationsController::class, 'businesses'])->name('translations.businesses');

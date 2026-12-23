@@ -238,9 +238,14 @@
                                                         </li>
 
                                                         <li>
-                                                            <a href="{{ route('delete.business', $business->id) }}">
-                                                                <em class="icon ni ni-trash-fill"></em>Delete
-                                                            </a>
+                                                            <form method="POST" action="{{ route('delete.business', $business->id) }}"
+                                                                  onsubmit="return confirm('Permanently delete this business?')">
+                                                                @csrf
+                                                                @method('DELETE')
+                                                                <button type="submit" class="dropdown-item">
+                                                                    <em class="icon ni ni-trash-fill"></em>Delete
+                                                                </button>
+                                                            </form>
                                                         </li>
 
                                                         <li>

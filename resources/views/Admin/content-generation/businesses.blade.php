@@ -239,9 +239,6 @@
                                     title="Submit all pending businesses that are not currently Processing">
                                 <em class="icon ni ni-send me-1"></em> Submit All Pending (<span id="submittablePendingCount">{{ $submittablePendingCount ?? 0 }}</span>)
                             </button>
-                            <button type="button" class="btn btn-sm btn-outline-danger" id="deleteSelectedBtn" onclick="deleteSelectedBusinesses()" disabled title="Delete selected businesses">
-                                <em class="icon ni ni-trash me-1"></em> Delete Selected (<span id="selectedCountDelete">0</span>)
-                            </button>
                         </div>
                     </div>
                     <div class="d-flex flex-wrap align-items-center  pt-2" style="gap: 20px;">
@@ -456,9 +453,6 @@
                                                     <em class="icon ni ni-save me-1"></em> Apply
                                                 </button>
                                             @endif
-                                            <button type="button" class="btn btn-xs btn-outline-danger" title="Delete this business entry" onclick="deleteBusiness({{ $business->id }}, '{{ addslashes($name) }}')" style="white-space: nowrap;">
-                                                <em class="icon ni ni-trash"></em> Delete
-                                            </button>
                                         </div>
                                     </td>
                                 </tr>
@@ -516,18 +510,6 @@
             <input type="hidden" name="business_id" id="apply_business_id">
         </form>
 
-        {{-- Single Delete hidden form --}}
-        <form id="deleteBusinessForm" action="" method="POST" class="d-none">
-            @csrf
-            @method('DELETE')
-        </form>
-
-        {{-- Bulk Delete hidden form --}}
-        <form id="deleteBulkForm" action="{{ route('content-gen.delete-bulk-businesses') }}" method="POST" class="d-none">
-            @csrf
-            @method('DELETE')
-            <div id="bulkDeleteInputs"></div>
-        </form>
 
     </div>
 </div>
@@ -561,12 +543,6 @@ function updateCount() {
     const count = document.querySelectorAll('.business-check:checked').length;
     document.getElementById('selectedCount').textContent = count;
     document.getElementById('submitBatchBtn').disabled = count === 0;
-    const delBtn = document.getElementById('deleteSelectedBtn');
-    if (delBtn) {
-        delBtn.disabled = count === 0;
-        const countDeleteSpan = document.getElementById('selectedCountDelete');
-        if (countDeleteSpan) countDeleteSpan.textContent = count;
-    }
 }
 
 function selectAll() {
@@ -675,34 +651,6 @@ function applyAllCompleted(businessId) {
     }
 }
 
-function deleteBusiness(businessId, businessName) {
-    const label = businessName ? `"${businessName}"` : `Business #${businessId}`;
-    if (confirm(`Are you sure you want to delete ${label}?\n\nThis will permanently delete the business and all its content generation queues.`)) {
-        const form = document.getElementById('deleteBusinessForm');
-        form.action = '{{ url("/admin-dashboard/content-generation/businesses") }}/' + businessId;
-        form.submit();
-    }
-}
-
-function deleteSelectedBusinesses() {
-    const checked = document.querySelectorAll('.business-check:checked');
-    if (checked.length === 0) {
-        alert('Please select at least one business to delete.');
-        return;
-    }
-    if (confirm(`Are you sure you want to delete ${checked.length} selected business(es)?\n\nThis will permanently delete the businesses and all their content generation queues.`)) {
-        const container = document.getElementById('bulkDeleteInputs');
-        container.innerHTML = '';
-        checked.forEach(cb => {
-            const input = document.createElement('input');
-            input.type = 'hidden';
-            input.name = 'business_ids[]';
-            input.value = cb.value;
-            container.appendChild(input);
-        });
-        document.getElementById('deleteBulkForm').submit();
-    }
-}
 
 function insertSampleJson() {
     const sample = JSON.stringify([

@@ -1256,11 +1256,6 @@
                                                                 </a>
                                                             </li>
 
-                                                            <li>
-                                                                <a wire:click="deleteBusiness({{ $business->id }})">
-                                                                    <em class="icon ni ni-trash-fill"></em>Delete
-                                                                </a>
-                                                            </li>
 
                                                         </ul>
                                                     </div>
