@@ -30,35 +30,25 @@
     .claim-hero-sec {
         background: linear-gradient(180deg, #f3f7fc 0%, #f8fafd 100%);
         border-bottom: 1px solid #e6edf5;
-        padding: 132px 0 42px;
-    }
-    .claim-hero-grid {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 32px;
-    }
-    .claim-hero-copy {
-        max-width: 580px;
+        padding: 132px 0 38px;
     }
     .claim-hero-copy h1 {
-        color: #002244 !important;
-        font-size: clamp(28px, 3.2vw, 42px) !important;
-        font-weight: 800;
-        line-height: 1.18 !important;
-        letter-spacing: -0.02em;
-        margin: 0 0 12px;
+        color: var(--color-dark-blue-text, #002347) !important;
+        font-size: 34px !important;
+        font-weight: 700 !important;
+        line-height: 1.25 !important;
+        margin: 0 0 10px;
+        text-align: left;
     }
     .claim-hero-copy p {
         color: #334155;
-        font-size: 17px;
+        font-size: 16px;
         line-height: 1.55;
         margin: 0;
-        max-width: 48ch;
+        max-width: 52ch;
     }
     .claim-hero-visual {
-        flex: 0 0 auto;
-        width: 260px;
+        width: 280px;
         max-width: 100%;
     }
     .claim-hero-visual svg {
@@ -68,7 +58,7 @@
     }
 
     .claim-main-wrap {
-        padding: 28px 0 54px;
+        padding: 52px 0 76px;
     }
 
     /* Search Card (Matches Mockup) */
@@ -76,8 +66,8 @@
         background: #f1f5fb;
         border: 1px solid #e2eaf4;
         border-radius: 14px;
-        padding: 26px 32px;
-        margin: 0 auto 30px;
+        padding: 28px 32px;
+        margin: 0 auto 52px;
         max-width: 1040px;
     }
     .claim-search-card-inner {
@@ -102,11 +92,11 @@
         min-width: 0;
     }
     .claim-search-content h2 {
-        color: #002244 !important;
-        font-size: 22px !important;
-        font-weight: 700;
+        color: var(--color-dark-blue-text, #002347) !important;
+        font-size: 24px !important;
+        font-weight: 700 !important;
         line-height: 1.3 !important;
-        margin: 0 0 4px;
+        margin: 0 0 6px;
     }
     .claim-search-content .claim-search-sub {
         color: #475569;
@@ -207,7 +197,7 @@
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 0;
-        margin: 0 auto 30px;
+        margin: 0 auto 52px;
         padding: 8px 0;
     }
     .claim-benefit-item {
@@ -256,8 +246,8 @@
     .claim-info-grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 22px;
-        margin-bottom: 24px;
+        gap: 24px;
+        margin-bottom: 52px;
     }
     .claim-info-card {
         background: #ffffff;
@@ -267,9 +257,9 @@
         box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
     }
     .claim-info-card h2 {
-        color: #002244 !important;
-        font-size: 21px !important;
-        font-weight: 700;
+        color: var(--color-dark-blue-text, #002347) !important;
+        font-size: 24px !important;
+        font-weight: 700 !important;
         line-height: 1.3 !important;
         margin: 0 0 8px;
     }
@@ -363,11 +353,11 @@
         padding: 24px 26px;
     }
     .claim-after-box h2 {
-        color: #002244 !important;
-        font-size: 20px !important;
-        font-weight: 700;
+        color: var(--color-dark-blue-text, #002347) !important;
+        font-size: 24px !important;
+        font-weight: 700 !important;
         line-height: 1.3 !important;
-        margin: 0 0 4px;
+        margin: 0 0 6px;
     }
     .claim-after-box .claim-after-sub {
         color: #475569;
@@ -523,14 +513,11 @@
         .claim-hero-sec {
             padding: 28px 0 26px;
         }
-        .claim-hero-grid {
-            flex-direction: column;
-            align-items: flex-start;
-            gap: 20px;
+        .claim-hero-sec .cat_img_header {
+            justify-content: center;
         }
         .claim-hero-visual {
-            width: 210px;
-            align-self: center;
+            width: 220px;
         }
         .claim-benefits-strip {
             grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -577,9 +564,28 @@
         }
     }
 
+    @media (max-width: 767.98px) {
+        .claim-hero-copy h1 {
+            font-size: 24px !important;
+        }
+        .claim-search-content h2,
+        .claim-info-card h2,
+        .claim-after-box h2 {
+            font-size: 21px !important;
+        }
+    }
+
     @media (max-width: 575.98px) {
         .claim-hero-sec {
             padding: 22px 0;
+        }
+        .claim-main-wrap {
+            padding: 36px 0 52px;
+        }
+        .claim-search-card,
+        .claim-benefits-strip,
+        .claim-info-grid {
+            margin-bottom: 36px;
         }
         .claim-hero-copy p {
             font-size: 15px;
@@ -627,12 +633,13 @@
 <!-- HERO SECTION -->
 <section class="claim-hero-sec">
     <div class="container">
-        <div class="claim-hero-grid">
-            <div class="claim-hero-copy">
+        <div class="host-parra row align-items-center justify-content-between">
+            <div class="col-md-6 text-start claim-hero-copy">
                 <h1>{{ $claimText('claim_hero', 'headline') }}</h1>
                 <p>{{ $claimText('claim_hero', 'subtext') }}</p>
             </div>
-            <div class="claim-hero-visual" aria-hidden="true">
+            <div class="col-md-6 mt-4 mt-md-0 text-end cat_img_header">
+                <div class="cat-hero-img-wrap position-relative d-inline-block claim-hero-visual" aria-hidden="true">
                 <svg viewBox="0 0 280 185" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <rect x="8" y="22" width="234" height="148" rx="14" fill="#FFFFFF" stroke="#6483A8" stroke-width="2"/>
                     <line x1="8" y1="50" x2="242" y2="50" stroke="#D7E2F0" stroke-width="2"/>
@@ -656,6 +663,7 @@
                     <circle cx="231" cy="44" r="22" fill="#3B82F6"/>
                     <path d="M221 44.5l6.8 6.8L242 37" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
+                </div>
             </div>
         </div>
     </div>
@@ -690,13 +698,6 @@
                         </div>
                         <div id="search-dropdown" class="search-results-dropdown" role="listbox" aria-label="Business search results"></div>
                     </div>
-
-                    @if($claimText('claim_auth_notice', 'headline') !== '')
-                        <div class="claim-auth-note">
-                            <i class="fas fa-info-circle" aria-hidden="true"></i>
-                            <span>{{ $claimText('claim_auth_notice', 'headline') }}</span>
-                        </div>
-                    @endif
                 </div>
             </div>
         </div>
