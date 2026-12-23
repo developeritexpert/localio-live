@@ -9,15 +9,11 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Redis;
 use App\Models\UserInterest;
+use App\Services\InterestTracker;
 use Illuminate\Support\Facades\Log;
 
 class SyncUserInterests implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
-
-    /**
-     * Create a new job instance.
-     */
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     protected $userId;
@@ -32,60 +28,44 @@ class SyncUserInterests implements ShouldQueue
      */
     public function handle()
     {
+        if (!InterestTracker::canUseRedis()) {
+            return;
+        }
+
         try {
             $redis = Redis::connection();
+            // Purge interests deleted during a Redis outage before syncing back to MySQL.
+            InterestTracker::flushPendingRedisDeletes($redis);
             $pattern = "user_interest:{$this->userId}:*:*";
-            $keys = $redis->keys($pattern);
-            
-            Log::info('Starting SyncUserInterests', [
-                'user_id' => $this->userId,
-                'total_redis_keys' => count($keys)
-            ]);
-            
+            $keys = InterestTracker::scanKeys($redis, $pattern);
+
             if (empty($keys)) {
-                Log::info('No Redis keys found for user', ['user_id' => $this->userId]);
                 return;
             }
-            
-            $processedCount = 0;
-            $skippedCount = 0;
-            $errorCount = 0;
-            
+
             // Process in batches to avoid memory issues
-            $keyBatches = array_chunk($keys, 50);
-            
-            foreach ($keyBatches as $keyBatch) {
+            foreach (array_chunk($keys, 50) as $keyBatch) {
                 foreach ($keyBatch as $key) {
                     try {
-                        $result = $this->processRedisKey($redis, $key);
-                        
-                        if ($result === 'processed') {
-                            $processedCount++;
-                        } elseif ($result === 'skipped') {
-                            $skippedCount++;
+                        $this->processRedisKey($redis, $key);
+                    } catch (\Throwable $e) {
+                        if (InterestTracker::isRedisUnavailableException($e)) {
+                            InterestTracker::tripRedisBackoff($e);
+                            return;
                         }
-                        
-                    } catch (\Exception $e) {
-                        $errorCount++;
                         Log::error('Error processing individual Redis key', [
                             'user_id' => $this->userId,
                             'key' => $key,
                             'error' => $e->getMessage()
                         ]);
-                        continue;
                     }
                 }
             }
-            
-            Log::info('SyncUserInterests completed', [
-                'user_id' => $this->userId,
-                'total_keys' => count($keys),
-                'processed' => $processedCount,
-                'skipped' => $skippedCount,
-                'errors' => $errorCount
-            ]);
-            
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            if (InterestTracker::isRedisUnavailableException($e)) {
+                InterestTracker::tripRedisBackoff($e);
+                return;
+            }
             Log::error('SyncUserInterests job failed', [
                 'user_id' => $this->userId,
                 'error' => $e->getMessage(),
@@ -101,18 +81,12 @@ class SyncUserInterests implements ShouldQueue
         
         // Validate score
         if ($score === null || $score === false || $score === '' || !is_numeric($score)) {
-            Log::debug('Skipping invalid Redis score', [
-                'key' => $key,
-                'score' => $score,
-                'type' => gettype($score)
-            ]);
             return 'skipped';
         }
         
         // Parse key
         $parts = explode(':', $key);
         if (count($parts) < 4) {
-            Log::warning('Invalid Redis key format', ['key' => $key]);
             return 'skipped';
         }
         
@@ -122,32 +96,20 @@ class SyncUserInterests implements ShouldQueue
         
         // Skip very low scores
         if ($numericScore <= 0.1) {
-            Log::debug('Skipping low score', [
-                'key' => $key,
-                'score' => $numericScore
-            ]);
             return 'skipped';
         }
 
         // Validate interest type and ID
         if (!in_array($interestType, ['product', 'category', 'business'])) {
-            Log::warning('Invalid interest type', [
-                'key' => $key,
-                'type' => $interestType
-            ]);
             return 'skipped';
         }
 
         if (!is_numeric($interestId) || $interestId <= 0) {
-            Log::warning('Invalid interest ID', [
-                'key' => $key,
-                'interest_id' => $interestId
-            ]);
             return 'skipped';
         }
 
         // Update or create user interest
-        $userInterest = UserInterest::updateOrCreate(
+        UserInterest::updateOrCreate(
             [
                 'user_id' => $this->userId,
                 'interest_type' => $interestType,
@@ -158,13 +120,6 @@ class SyncUserInterests implements ShouldQueue
                 'last_updated' => now()
             ]
         );
-        
-        Log::debug('Processed user interest', [
-            'key' => $key,
-            'user_interest_id' => $userInterest->id,
-            'score' => $numericScore,
-            'was_created' => $userInterest->wasRecentlyCreated
-        ]);
         
         return 'processed';
     }

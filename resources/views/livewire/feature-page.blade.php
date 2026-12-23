@@ -60,7 +60,7 @@
     </div>
     @endif
         <!-- section top-rated automaotive -->
-        <section class="top-rated-heading-sec cat_main_page_sec">
+        <section class="top-rated-heading-sec cat_main_page_sec" @if(!empty($category?->id)) data-category-id="{{ $category->id }}" @endif>
             <div class="container">
                 <div class=" bread_row row align-items-center mb-2">
                     <div class="col-8 ">

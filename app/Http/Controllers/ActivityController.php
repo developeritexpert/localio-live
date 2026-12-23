@@ -25,11 +25,17 @@ class ActivityController extends Controller
 
     }
 
+    public static function signUserId(int $userId): string
+    {
+        return hash_hmac('sha256', 'localio:track:' . $userId, (string) config('app.key'));
+    }
+
     public function track(Request $request)
     {
         try {
             $validated = $request->validate([
-                'user_id' => 'nullable|integer',
+                'user_id' => 'nullable|integer|min:1',
+                'user_track_token' => 'nullable|string|size:64',
                 'session_id' => 'required|string',
                 'activity' => 'required|array',
                 'activity.type' => 'required|string',
@@ -39,6 +45,24 @@ class ActivityController extends Controller
                 'activity.duration' => 'nullable|integer',
                 'activity.metadata' => 'nullable|array'
             ]);
+
+            $sanctumUser = Auth::guard('sanctum')->user();
+            $requestedUserId = $validated['user_id'] ?? null;
+            if ($sanctumUser) {
+                $verifiedUserId = (int) $sanctumUser->id;
+            } elseif ($requestedUserId !== null) {
+                $token = (string) ($validated['user_track_token'] ?? '');
+                $expected = self::signUserId((int) $requestedUserId);
+                if ($token === '' || !hash_equals($expected, $token)) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Unauthorized tracking user identity.',
+                    ], 403);
+                }
+                $verifiedUserId = (int) $requestedUserId;
+            } else {
+                $verifiedUserId = null;
+            }
 
             $activity = $validated['activity'];
 
@@ -57,7 +81,7 @@ class ActivityController extends Controller
             
             // AppServiceProvider already loads active languages for HTTP requests.
             $language = app()->bound('languages') ? app('languages')->firstWhere('lang_code', $langCode) : null;
-            $language ??= Language::where('lang_code', $langCode)->first();
+            $language ??= pageLanguage($langCode);
             $country = $language->name ?? 'Unknown';
 
             // Inject lang_code, lang_id, and country into metadata
@@ -67,9 +91,9 @@ class ActivityController extends Controller
             $activity['metadata']['lang_code'] = $langCode;
             $activity['metadata']['lang_id'] = $language->id ?? null;
             $activity['metadata']['country'] = $country;
-                    
+
             $tracked = $this->tracker->trackActivity(
-                $validated['user_id'] ?? null,
+                $verifiedUserId,
                 $validated['session_id'],
                 $activity
             );
@@ -79,8 +103,16 @@ class ActivityController extends Controller
             }
 
             return response()->json(['status' => 'success']);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Invalid tracking payload.',
+            ], 422);
         } catch (\Throwable $th) {
-            \Log::warning('Activity tracking notice', ['exception' => get_class($th)]);
+            \Log::error('Activity tracking failed', [
+                'exception' => get_class($th),
+                'message' => $th->getMessage(),
+            ]);
             return response()->json(['status' => 'error', 'message' => 'Tracking temporarily unavailable.']);
         }
     }
@@ -164,85 +196,26 @@ class ActivityController extends Controller
     }
 
 
-    // In your API controller, you can use it like this:
-    public function getPersonalizedDealsApi(Request $request)
-    {
-        $userId = 17;
-        
-        if (!$userId) {
-            return response()->json(['dealheres' => []]);
-        }
-
-        // Get user interests
-        $interests = $this->tracker->getUserInterests($userId);
-        
-        
-        // Get personalized deals based on interests
-        $deals = $this->tracker->getPersonalizedDeals($interests, $userId);
-        
-        // For debugging, you can return the debug info
-        if ($request->has('debug')) {
-            return response()->json($deals);
-        }
-        
-        // For production, return only the deals
-        return response()->json([
-            'success' => true,
-            'deals' => $deals // This is already the list of deals
-        ]);
-        
-    }
     public function deleteUserInterestDeal(Request $request)
     {
-        // dd('here');
         $user = Auth::user();
-        $userId= $user->id; // or pass from request
-        // dd($userId);
-        // $userId = 17;
-        // $dealId = $request->input('deal_id');
-        $dealId = $request->deal_id;
-        $interestType = $request->interest_type;
-        // dd($userId,$dealId ,$interestType);
-     // $dealId=10;
-        $deleted = $this->tracker->deleteSpecificDeal($userId, $dealId,$interestType);
-    
-        return response()->json([
-            'deleted' => (bool)$deleted,
-            'message' => $deleted ? 'Deal removed successfully.' : 'Deal not found.'
+        if (!$user) {
+            return response()->json(['deleted' => false, 'message' => 'User not authenticated.'], 401);
+        }
+
+        $validated = $request->validate([
+            'deal_id' => 'required|integer|min:1',
+            'interest_type' => 'required|in:product,category,business',
         ]);
-    }
 
-    public function deleteTestUserInterestDeal(Request $request)
-    {
-        // dd('here');
-        
+        $deleted = $this->tracker->deleteSpecificDeal(
+            $user->id,
+            (int) $validated['deal_id'],
+            $validated['interest_type']
+        );
 
-        $userId =16;
-
-       // or pass from request
-        // dd($userId);
-        // $userId = 17;
-        // $dealId = $request->input('deal_id');
-        $dealId = 10 ;
-        $interestType = "category";
-        // dd($dealId ,$interestType);
-     // $dealId=10;
-        $deleted = $this->tracker->deleteSpecificDeal($userId, $dealId,$interestType);
-    
         return response()->json([
-            'deleted' => (bool)$deleted,
-            'message' => $deleted ? 'Deal removed successfully.' : 'Deal not found.'
-        ]);
-    }
-
-
-
-
-    public function deleteAllUserInterst(){
-        $userId=16;
-        $deleted = $this->tracker->clearUserData($userId);
-        return response()->json([
-            'deleted' => (bool)$deleted,
+            'deleted' => (bool) $deleted,
             'message' => $deleted ? 'Deal removed successfully.' : 'Deal not found.'
         ]);
     }
