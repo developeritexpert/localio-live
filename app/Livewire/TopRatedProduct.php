@@ -833,7 +833,7 @@ class TopRatedProduct extends Component
         $lang_id = $this->lang_id ?: getCurrentLanguageID();
         $country_id = getCurrentCountry();
 
-        return \Illuminate\Support\Facades\Cache::remember("top_rated_explore_cats_v2_{$lang_id}_{$country_id}", 300, function () use ($lang_id, $country_id) {
+        $compact = \Illuminate\Support\Facades\Cache::remember("top_rated_explore_cats_v3_{$lang_id}_{$country_id}", 300, function () use ($lang_id, $country_id) {
             // 1. Fetch configured top-rated categories from TopProductContent for this language (or fallback to lang_id=1)
             $configContent = \App\Models\TopProductContent::where('meta_key', 'top_rated_categories')
                 ->where('lang_id', $lang_id)
@@ -848,19 +848,21 @@ class TopRatedProduct extends Component
                 ? json_decode($configContent->meta_value, true)
                 : null;
 
+            $categories = collect();
             if (!empty($configCategories) && is_array($configCategories)) {
                 $categoryIds = array_filter(array_column($configCategories, 'category_id'));
                 $fetchedCats = Category::whereIn('id', $categoryIds)
                     ->where('status', 1)
+                    ->select('id', 'parent_id', 'target_category_id')
                     ->with([
                         'translations' => function ($q) use ($lang_id) {
-                            $q->where('lang_id', $lang_id);
+                            $q->where('lang_id', $lang_id)
+                                ->select('id', 'category_id', 'lang_id', 'name', 'slug', 'see_all_text', 'top_rated_description', 'description');
                         }
                     ])
                     ->get()
                     ->keyBy('id');
 
-                $categories = collect();
                 foreach ($configCategories as $item) {
                     $cId = $item['category_id'] ?? null;
                     if ($cId && isset($fetchedCats[$cId])) {
@@ -870,34 +872,91 @@ class TopRatedProduct extends Component
                         $categories->push($cat);
                     }
                 }
-                if ($categories->isNotEmpty()) {
-                    return $categories;
+            }
+
+            if ($categories->isEmpty()) {
+                $categories = Category::onlyParents()
+                    ->where('status', 1)
+                    ->where(function ($q) {
+                        $q->has('subCategories')->orWhereHas('businesses');
+                    })
+                    ->whereHas('translations', function ($q) use ($lang_id) {
+                        $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
+                    })
+                    ->select('id', 'parent_id', 'target_category_id')
+                    ->withCount('businesses')
+                    ->orderByDesc('businesses_count')
+                    ->with([
+                        'translations' => function ($q) use ($lang_id) {
+                            $q->where('lang_id', $lang_id)
+                                ->select('id', 'category_id', 'lang_id', 'name', 'slug', 'see_all_text', 'top_rated_description', 'description');
+                        }
+                    ])
+                    ->take(5)
+                    ->get();
+
+                foreach ($categories as $cat) {
+                    $cat->top_businesses = $this->selectTopBusinessesForCategory($cat, $lang_id, $country_id);
                 }
             }
 
-            $categories = Category::onlyParents()
-                ->where('status', 1)
-                ->where(function ($q) {
-                    $q->has('subCategories')->orWhereHas('businesses');
-                })
-                ->whereHas('translations', function ($q) use ($lang_id) {
-                    $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
-                })
-                ->withCount('businesses')
-                ->orderByDesc('businesses_count')
-                ->with([
-                    'translations' => function ($q) use ($lang_id) {
-                        $q->where('lang_id', $lang_id);
-                    }
-                ])
-                ->take(5)
-                ->get();
+            // Store compact scalar arrays instead of oversized Eloquent graphs.
+            return $categories->map(static function ($cat) {
+                $t = $cat->translations;
+                return [
+                    'id' => (int) $cat->id,
+                    'parent_id' => $cat->parent_id ? (int) $cat->parent_id : null,
+                    'target_category_id' => $cat->target_category_id ? (int) $cat->target_category_id : null,
+                    'custom_top_rated_description' => $cat->custom_top_rated_description ?? '',
+                    'translation' => $t ? [
+                        'name' => $t->name,
+                        'slug' => $t->slug,
+                        'see_all_text' => $t->see_all_text,
+                        'top_rated_description' => $t->top_rated_description,
+                        'description' => $t->description,
+                    ] : null,
+                    'top_businesses' => collect($cat->top_businesses ?? [])->map(static function ($b) {
+                        $bt = $b->translations->first();
+                        return [
+                            'id' => (int) $b->id,
+                            'category_id' => (int) $b->category_id,
+                            'icon_id' => $b->icon_id,
+                            'admin_rating' => $b->admin_rating,
+                            'is_affiliate' => (int) $b->is_affiliate,
+                            'approved_reviews_count' => (int) ($b->active_reviews_count ?? 0),
+                            'avg_rating' => $b->average_rating !== null ? (float) $b->average_rating : null,
+                            'name' => $bt->name ?? null,
+                            'slug' => $bt->slug ?? null,
+                        ];
+                    })->all(),
+                ];
+            })->all();
+        });
 
-            foreach ($categories as $cat) {
-                $cat->top_businesses = $this->selectTopBusinessesForCategory($cat, $lang_id, $country_id);
-            }
-
-            return $categories;
+        return collect($compact)->map(static function ($row) {
+            $cat = (new Category())->forceFill([
+                'id' => $row['id'],
+                'parent_id' => $row['parent_id'],
+                'target_category_id' => $row['target_category_id'],
+            ]);
+            $cat->exists = true;
+            $cat->custom_top_rated_description = $row['custom_top_rated_description'];
+            $cat->setRelation('translations', $row['translation'] ? (object) $row['translation'] : null);
+            $cat->top_businesses = collect($row['top_businesses'])->map(static function ($bRow) {
+                $b = (new Business())->forceFill([
+                    'id' => $bRow['id'],
+                    'category_id' => $bRow['category_id'],
+                    'icon_id' => $bRow['icon_id'],
+                    'admin_rating' => $bRow['admin_rating'],
+                    'is_affiliate' => $bRow['is_affiliate'],
+                    'approved_reviews_count' => $bRow['approved_reviews_count'],
+                    'avg_rating' => $bRow['avg_rating'],
+                ]);
+                $b->exists = true;
+                $b->setRelation('translations', collect([(object) ['name' => $bRow['name'], 'slug' => $bRow['slug']]]));
+                return $b;
+            });
+            return $cat;
         });
     }
 

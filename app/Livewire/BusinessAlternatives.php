@@ -253,7 +253,7 @@ class BusinessAlternatives extends Component
     public function getCleanUrl($page)
     {
         $locale = app()->getLocale();
-        $languageObj = \App\Models\Language::where('lang_code', $locale)->first();
+        $languageObj = pageLanguage($locale);
         $expectedAlternativesSlug = !empty($languageObj->alternatives_slug) ? $languageObj->alternatives_slug : 'alternatives';
         $businessSlug = $this->business->translations->first()?->slug ?? $this->business->slug ?? '';
 
@@ -735,7 +735,7 @@ class BusinessAlternatives extends Component
         $this->dispatch('scroll-to-middle');
 
         $locale = app()->getLocale();
-        $languageObj = \App\Models\Language::where('lang_code', $locale)->first();
+        $languageObj = pageLanguage($locale);
         $expectedAlternativesSlug = !empty($languageObj->alternatives_slug) ? $languageObj->alternatives_slug : 'alternatives';
         $businessSlug = $this->business->translations->first()?->slug ?? $this->business->slug ?? '';
 

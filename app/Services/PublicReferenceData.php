@@ -43,7 +43,52 @@ class PublicReferenceData
 
     private function countries(): Collection
     {
-        return $this->remember('countries', fn () => Country::with('language')->get());
+        $rows = $this->remember('countries_v2', static function () {
+            return Country::with([
+                'language:id,base_language_id,name,lang_code,html_lang,faq_slug,alternatives_slug,reviews_slug,comparisons_slug,discussions_slug,country_id,status',
+            ])
+                ->get(['id', 'name', 'country_code', 'status', 'show_disclaimer', 'rating_separator'])
+                ->map(static function ($country) {
+                    $lang = $country->language;
+                    return [
+                        'id' => (int) $country->id,
+                        'name' => $country->name,
+                        'country_code' => $country->country_code,
+                        'status' => (int) $country->status,
+                        'show_disclaimer' => (int) $country->show_disclaimer,
+                        'rating_separator' => $country->rating_separator,
+                        'language' => $lang ? [
+                            'id' => (int) $lang->id,
+                            'base_language_id' => $lang->base_language_id,
+                            'name' => $lang->name,
+                            'lang_code' => $lang->lang_code,
+                            'html_lang' => $lang->html_lang,
+                            'faq_slug' => $lang->faq_slug,
+                            'alternatives_slug' => $lang->alternatives_slug,
+                            'reviews_slug' => $lang->reviews_slug,
+                            'comparisons_slug' => $lang->comparisons_slug,
+                            'discussions_slug' => $lang->discussions_slug,
+                            'country_id' => $lang->country_id,
+                            'status' => (int) $lang->status,
+                        ] : null,
+                    ];
+                })->all();
+        });
+
+        return new Collection(array_map(static function ($row) {
+            $langData = $row['language'];
+            unset($row['language']);
+            $country = (new Country())->forceFill($row);
+            $country->exists = true;
+            if ($langData) {
+                $lang = (new Language())->forceFill($langData);
+                $lang->exists = true;
+                $country->setRelation('language', $lang);
+            } else {
+                $country->setRelation('language', null);
+            }
+            return $country;
+        }, is_array($rows) ? $rows : []));
     }
 
     public function footerCountries(): Collection

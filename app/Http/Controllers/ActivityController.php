@@ -25,9 +25,30 @@ class ActivityController extends Controller
 
     }
 
-    public static function signUserId(int $userId): string
+    private const TRACK_TOKEN_TTL_SECONDS = 86400; // 24 hours
+
+    public static function signUserId(int $userId, ?int $expiresAt = null): string
     {
-        return hash_hmac('sha256', 'localio:track:' . $userId, (string) config('app.key'));
+        $exp = $expiresAt ?? (now()->timestamp + self::TRACK_TOKEN_TTL_SECONDS);
+        $sig = hash_hmac('sha256', "localio:track:{$userId}:{$exp}", (string) config('app.key'));
+        return "{$exp}.{$sig}";
+    }
+
+    public static function verifySignedUserId(int $userId, string $token): bool
+    {
+        if (!str_contains($token, '.')) {
+            return false;
+        }
+        [$expStr, $sig] = explode('.', $token, 2);
+        if (!ctype_digit($expStr) || strlen($sig) !== 64) {
+            return false;
+        }
+        $exp = (int) $expStr;
+        if ($exp < now()->timestamp) {
+            return false;
+        }
+        $expected = hash_hmac('sha256', "localio:track:{$userId}:{$exp}", (string) config('app.key'));
+        return hash_equals($expected, $sig);
     }
 
     public function track(Request $request)
@@ -35,7 +56,7 @@ class ActivityController extends Controller
         try {
             $validated = $request->validate([
                 'user_id' => 'nullable|integer|min:1',
-                'user_track_token' => 'nullable|string|size:64',
+                'user_track_token' => 'nullable|string|max:96',
                 'session_id' => 'required|string',
                 'activity' => 'required|array',
                 'activity.type' => 'required|string',
@@ -52,8 +73,7 @@ class ActivityController extends Controller
                 $verifiedUserId = (int) $sanctumUser->id;
             } elseif ($requestedUserId !== null) {
                 $token = (string) ($validated['user_track_token'] ?? '');
-                $expected = self::signUserId((int) $requestedUserId);
-                if ($token === '' || !hash_equals($expected, $token)) {
+                if ($token === '' || !self::verifySignedUserId((int) $requestedUserId, $token)) {
                     return response()->json([
                         'status' => 'error',
                         'message' => 'Unauthorized tracking user identity.',

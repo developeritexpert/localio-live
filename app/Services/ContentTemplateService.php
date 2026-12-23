@@ -3972,6 +3972,20 @@ class ContentTemplateService
     /**
      * Resolves a business page template section headline and subtext using assigned/default template.
      */
+    private static function hasBusinessAssignment(int $businessId, int $langId, string $fieldKey): bool
+    {
+        $cacheKey = "business:{$businessId}:{$langId}";
+        if (!isset(self::$entityAssignmentsCache[$cacheKey])) {
+            self::$entityAssignmentsCache[$cacheKey] = ContentTemplateAssignment::where('entity_type', 'business')
+                ->where('entity_id', $businessId)
+                ->where('lang_id', $langId)
+                ->with('template')
+                ->get()
+                ->keyBy('field_key');
+        }
+        return self::$entityAssignmentsCache[$cacheKey]->has($fieldKey);
+    }
+
     public static function resolveBusinessSection(\App\Models\Business $business, string $fieldKey, int $langId = 1, array $extraTags = []): array
     {
         if ($fieldKey === 'business_discussions_prompt_placeholder') {
@@ -4003,20 +4017,12 @@ class ContentTemplateService
 
         $category = $business->category ?? $business->subCategories->first();
 
-        // Check if there is an explicit assignment for this specific field_key
-        $hasExplicitAsgn = ContentTemplateAssignment::where('entity_type', 'business')
-            ->where('entity_id', $business->id)
-            ->where('lang_id', $langId)
-            ->where('field_key', $fieldKey)
-            ->exists();
+        // Check if there is an explicit assignment for this specific field_key (prefetched once per business/lang)
+        $hasExplicitAsgn = self::hasBusinessAssignment($business->id, $langId, $fieldKey);
 
         // Cross-section fallback: if reviews_pros_cons_under_10 has no explicit lock, check profile_pros_cons_under_10
         if (!$hasExplicitAsgn && $fieldKey === 'reviews_pros_cons_under_10') {
-            $hasProfileAsgn = ContentTemplateAssignment::where('entity_type', 'business')
-                ->where('entity_id', $business->id)
-                ->where('lang_id', $langId)
-                ->where('field_key', 'profile_pros_cons_under_10')
-                ->exists();
+            $hasProfileAsgn = self::hasBusinessAssignment($business->id, $langId, 'profile_pros_cons_under_10');
             if ($hasProfileAsgn) {
                 $profTpl = self::getTemplateForResolution('business', $business->id, 'profile_pros_cons_under_10', $langId, 'business_profile');
                 if ($profTpl) {
@@ -4034,11 +4040,7 @@ class ContentTemplateService
 
         // Cross-section fallback: if profile_faqs has no explicit lock, check faqs_h1 from business_faqs
         if (!$hasExplicitAsgn && $fieldKey === 'profile_faqs') {
-            $hasFaqAsgn = ContentTemplateAssignment::where('entity_type', 'business')
-                ->where('entity_id', $business->id)
-                ->where('lang_id', $langId)
-                ->where('field_key', 'faqs_h1')
-                ->exists();
+            $hasFaqAsgn = self::hasBusinessAssignment($business->id, $langId, 'faqs_h1');
             if ($hasFaqAsgn) {
                 $faqH1Tpl = self::getTemplateForResolution('business', $business->id, 'faqs_h1', $langId, 'business_faqs');
                 $faqSubTpl = self::getTemplateForResolution('business', $business->id, 'faqs_subtext', $langId, 'business_faqs');
@@ -4057,11 +4059,7 @@ class ContentTemplateService
 
         // Cross-section fallback: if profile_discussions_empty_headline has no explicit lock, check discussions_empty_headline
         if (!$hasExplicitAsgn && $fieldKey === 'profile_discussions_empty_headline') {
-            $hasDiscEmpty = ContentTemplateAssignment::where('entity_type', 'business')
-                ->where('entity_id', $business->id)
-                ->where('lang_id', $langId)
-                ->where('field_key', 'discussions_empty_headline')
-                ->exists();
+            $hasDiscEmpty = self::hasBusinessAssignment($business->id, $langId, 'discussions_empty_headline');
             if ($hasDiscEmpty) {
                 $emptyTpl = self::getTemplateForResolution('business', $business->id, 'discussions_empty_headline', $langId, 'business_discussions');
                 if ($emptyTpl) {
@@ -4078,11 +4076,7 @@ class ContentTemplateService
 
         // Cross-section fallback: if profile_discussions_prompt_placeholder has no explicit lock, check discussions_prompt_placeholder
         if (!$hasExplicitAsgn && $fieldKey === 'profile_discussions_prompt_placeholder') {
-            $hasDiscPrompt = ContentTemplateAssignment::where('entity_type', 'business')
-                ->where('entity_id', $business->id)
-                ->where('lang_id', $langId)
-                ->where('field_key', 'discussions_prompt_placeholder')
-                ->exists();
+            $hasDiscPrompt = self::hasBusinessAssignment($business->id, $langId, 'discussions_prompt_placeholder');
             if ($hasDiscPrompt) {
                 $promptTpl = self::getTemplateForResolution('business', $business->id, 'discussions_prompt_placeholder', $langId, 'business_discussions');
                 if ($promptTpl) {
@@ -4099,11 +4093,7 @@ class ContentTemplateService
 
         // Cross-section fallback: if faq_page_discussions has no explicit lock, check profile_discussions
         if (!$hasExplicitAsgn && $fieldKey === 'faq_page_discussions') {
-            $hasProfDisc = ContentTemplateAssignment::where('entity_type', 'business')
-                ->where('entity_id', $business->id)
-                ->where('lang_id', $langId)
-                ->where('field_key', 'profile_discussions')
-                ->exists();
+            $hasProfDisc = self::hasBusinessAssignment($business->id, $langId, 'profile_discussions');
             if ($hasProfDisc) {
                 $profDiscTpl = self::getTemplateForResolution('business', $business->id, 'profile_discussions', $langId, 'business_profile');
                 if ($profDiscTpl) {
@@ -4121,11 +4111,7 @@ class ContentTemplateService
 
         // Cross-section fallback: if faq_discussions_prompt_placeholder has no explicit lock, check discussions_prompt_placeholder
         if (!$hasExplicitAsgn && $fieldKey === 'faq_discussions_prompt_placeholder') {
-            $hasPromptDisc = ContentTemplateAssignment::where('entity_type', 'business')
-                ->where('entity_id', $business->id)
-                ->where('lang_id', $langId)
-                ->where('field_key', 'discussions_prompt_placeholder')
-                ->exists();
+            $hasPromptDisc = self::hasBusinessAssignment($business->id, $langId, 'discussions_prompt_placeholder');
             if ($hasPromptDisc) {
                 $promptTpl = self::getTemplateForResolution('business', $business->id, 'discussions_prompt_placeholder', $langId, 'business_discussions');
                 if ($promptTpl) {
@@ -4142,11 +4128,7 @@ class ContentTemplateService
 
         // Cross-section fallback: if compare_page_discussions has no explicit lock, check profile_discussions
         if (!$hasExplicitAsgn && $fieldKey === 'compare_page_discussions') {
-            $hasProfDisc = ContentTemplateAssignment::where('entity_type', 'business')
-                ->where('entity_id', $business->id)
-                ->where('lang_id', $langId)
-                ->where('field_key', 'profile_discussions')
-                ->exists();
+            $hasProfDisc = self::hasBusinessAssignment($business->id, $langId, 'profile_discussions');
             if ($hasProfDisc) {
                 $profDiscTpl = self::getTemplateForResolution('business', $business->id, 'profile_discussions', $langId, 'business_profile');
                 if ($profDiscTpl) {
@@ -4164,11 +4146,7 @@ class ContentTemplateService
 
         // Cross-section fallback: if compare_discussions_prompt_placeholder has no explicit lock, check discussions_prompt_placeholder
         if (!$hasExplicitAsgn && $fieldKey === 'compare_discussions_prompt_placeholder') {
-            $hasPromptDisc = ContentTemplateAssignment::where('entity_type', 'business')
-                ->where('entity_id', $business->id)
-                ->where('lang_id', $langId)
-                ->where('field_key', 'discussions_prompt_placeholder')
-                ->exists();
+            $hasPromptDisc = self::hasBusinessAssignment($business->id, $langId, 'discussions_prompt_placeholder');
             if ($hasPromptDisc) {
                 $promptTpl = self::getTemplateForResolution('business', $business->id, 'discussions_prompt_placeholder', $langId, 'business_discussions');
                 if ($promptTpl) {
@@ -4185,11 +4163,7 @@ class ContentTemplateService
 
         // Cross-section fallback: if reviews_user_reviews has no explicit lock, check profile_reviews
         if (!$hasExplicitAsgn && $fieldKey === 'reviews_user_reviews') {
-            $hasProfRev = ContentTemplateAssignment::where('entity_type', 'business')
-                ->where('entity_id', $business->id)
-                ->where('lang_id', $langId)
-                ->where('field_key', 'profile_reviews')
-                ->exists();
+            $hasProfRev = self::hasBusinessAssignment($business->id, $langId, 'profile_reviews');
             if ($hasProfRev) {
                 $profRevTpl = self::getTemplateForResolution('business', $business->id, 'profile_reviews', $langId, 'business_profile');
                 if ($profRevTpl) {
@@ -4207,11 +4181,7 @@ class ContentTemplateService
 
         // Cross-section fallback: if reviews_page_discussions has no explicit lock, check profile_discussions
         if (!$hasExplicitAsgn && $fieldKey === 'reviews_page_discussions') {
-            $hasProfDisc = ContentTemplateAssignment::where('entity_type', 'business')
-                ->where('entity_id', $business->id)
-                ->where('lang_id', $langId)
-                ->where('field_key', 'profile_discussions')
-                ->exists();
+            $hasProfDisc = self::hasBusinessAssignment($business->id, $langId, 'profile_discussions');
             if ($hasProfDisc) {
                 $profDiscTpl = self::getTemplateForResolution('business', $business->id, 'profile_discussions', $langId, 'business_profile');
                 if ($profDiscTpl) {
@@ -4229,11 +4199,7 @@ class ContentTemplateService
 
         // Cross-section fallback: if reviews_discussions_prompt_placeholder has no explicit lock, check discussions_prompt_placeholder
         if (!$hasExplicitAsgn && $fieldKey === 'reviews_discussions_prompt_placeholder') {
-            $hasPromptDisc = ContentTemplateAssignment::where('entity_type', 'business')
-                ->where('entity_id', $business->id)
-                ->where('lang_id', $langId)
-                ->where('field_key', 'discussions_prompt_placeholder')
-                ->exists();
+            $hasPromptDisc = self::hasBusinessAssignment($business->id, $langId, 'discussions_prompt_placeholder');
             if ($hasPromptDisc) {
                 $promptTpl = self::getTemplateForResolution('business', $business->id, 'discussions_prompt_placeholder', $langId, 'business_discussions');
                 if ($promptTpl) {
@@ -4250,11 +4216,7 @@ class ContentTemplateService
 
         // Cross-section fallback: if profile_alternatives has no explicit lock, check alternatives_h1 from business_alternatives
         if (!$hasExplicitAsgn && $fieldKey === 'profile_alternatives') {
-            $hasAltAsgn = ContentTemplateAssignment::where('entity_type', 'business')
-                ->where('entity_id', $business->id)
-                ->where('lang_id', $langId)
-                ->where('field_key', 'alternatives_h1')
-                ->exists();
+            $hasAltAsgn = self::hasBusinessAssignment($business->id, $langId, 'alternatives_h1');
             if ($hasAltAsgn) {
                 $altH1Tpl = self::getTemplateForResolution('business', $business->id, 'alternatives_h1', $langId, 'business_alternatives');
                 $altSubTpl = self::getTemplateForResolution('business', $business->id, 'alternatives_subtext', $langId, 'business_alternatives');

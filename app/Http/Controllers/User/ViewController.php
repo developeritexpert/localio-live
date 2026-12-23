@@ -37,31 +37,38 @@ class ViewController extends Controller
         session(['lang_id' => $lang_id]); // Required for translationForCurrentLang to work
 
         try {
-            $cachedHome = Cache::remember("home_page_v2_{$lang_id}_{$country_id}", 300, function () use ($lang_id, $country_id) {
-                $homeContents = HomeContent::where('lang_id', $lang_id)->pluck('meta_value', 'meta_key');
-                if ($homeContents->isEmpty()) {
-                    $homeContents = HomeContent::where('lang_id', 1)->pluck('meta_value', 'meta_key');
+            $cachedHome = Cache::remember("home_page_v3_{$lang_id}_{$country_id}", 300, function () use ($lang_id, $country_id) {
+                $homeContents = HomeContent::where('lang_id', $lang_id)->pluck('meta_value', 'meta_key')->all();
+                if (empty($homeContents)) {
+                    $homeContents = HomeContent::where('lang_id', 1)->pluck('meta_value', 'meta_key')->all();
                 }
 
                 $homepageCategories = Category::where('show_on_homepage', 1)
+                    ->select('id', 'category_icon', 'homepage_order', 'homepage_product_limit')
                     ->with([
-                        'translations' => fn($q) => $q->where('lang_id', $lang_id),
+                        'translations' => fn($q) => $q->where('lang_id', $lang_id)
+                            ->select('id', 'category_id', 'lang_id', 'name', 'slug', 'homepage_link_text', 'title'),
                         'subCategories:id,parent_id',
+                        'media:id,dir_path,file_name',
                     ])
                     ->orderBy('homepage_order', 'asc')
                     ->get();
 
                 if ($homepageCategories->isEmpty()) {
                     $categories = Category::whereHas('businesses.reviews')
+                        ->select('id', 'category_icon', 'homepage_order', 'homepage_product_limit')
                         ->with([
-                            'translations' => fn($q) => $q->where('lang_id', $lang_id),
+                            'translations' => fn($q) => $q->where('lang_id', $lang_id)
+                                ->select('id', 'category_id', 'lang_id', 'name', 'slug', 'homepage_link_text', 'title'),
                             'subCategories:id,parent_id',
+                            'media:id,dir_path,file_name',
                             'businesses.reviews:id,business_id,rating',
                         ])
                         ->get()
                         ->map(function ($category) {
                             $ratings = $category->businesses->flatMap->reviews->pluck('rating');
                             $category->average_rating = $ratings->isNotEmpty() ? $ratings->avg() : 0;
+                            $category->unsetRelation('businesses');
                             return $category;
                         })
                         ->sortByDesc('average_rating')
@@ -71,7 +78,8 @@ class ViewController extends Controller
                     $categories = $homepageCategories;
                 }
 
-                $categories->each(function ($category) use ($lang_id, $country_id) {
+                $compactCategories = [];
+                foreach ($categories as $category) {
                     $limit = $category->homepage_product_limit ?? 6;
                     if ($limit <= 0) $limit = 6;
 
@@ -100,18 +108,52 @@ class ViewController extends Controller
                         ->whereHas('languages', function ($query) use ($lang_id) {
                             $query->where('language_id', $lang_id);
                         })
-                        ->withAvg('reviews', 'rating')
+                        ->select('id', 'category_id', 'icon_id', 'is_affiliate', 'admin_rating', 'affiliate_link')
+                        ->withCount(['reviews as approved_reviews_count' => fn($q) => $q->whereIn('status', ['published', 'active'])])
+                        ->withAvg(['reviews as reviews_avg_rating' => fn($q) => $q->whereIn('status', ['published', 'active'])], 'rating')
                         ->with([
-                            'translations' => fn($q) => $q->where('lang_id', $lang_id),
-                            'reviews:id,business_id,rating,status',
-                            'usps',
+                            'translations' => fn($q) => $q->where('lang_id', $lang_id)
+                                ->select('id', 'business_id', 'lang_id', 'name', 'slug', 'short_description'),
+                            'usps:id,business_id,text',
                         ])
                         ->orderByRaw('COALESCE(reviews_avg_rating, 0) DESC')
                         ->take($limit)
                         ->get();
 
-                    $category->setRelation('businesses', $businesses);
-                });
+                    $catTrans = $category->translations;
+                    $compactCategories[] = [
+                        'id' => (int) $category->id,
+                        'media' => $category->media ? [
+                            'dir_path' => $category->media->dir_path,
+                            'file_name' => $category->media->file_name,
+                        ] : null,
+                        'translation' => $catTrans ? [
+                            'name' => $catTrans->name,
+                            'slug' => $catTrans->slug,
+                            'homepage_link_text' => $catTrans->homepage_link_text,
+                            'title' => $catTrans->title,
+                        ] : null,
+                        'businesses' => $businesses->map(static function ($b) {
+                            $t = $b->translations->first();
+                            return [
+                                'id' => (int) $b->id,
+                                'category_id' => (int) $b->category_id,
+                                'icon_id' => $b->icon_id,
+                                'is_affiliate' => (int) $b->is_affiliate,
+                                'admin_rating' => $b->admin_rating,
+                                'affiliate_link' => $b->affiliate_link,
+                                'approved_reviews_count' => (int) ($b->approved_reviews_count ?? 0),
+                                'reviews_avg_rating' => $b->reviews_avg_rating !== null ? (float) $b->reviews_avg_rating : null,
+                                'translation' => $t ? [
+                                    'name' => $t->name,
+                                    'slug' => $t->slug,
+                                    'short_description' => $t->short_description,
+                                ] : null,
+                                'usps' => $b->usps->take(4)->pluck('text')->all(),
+                            ];
+                        })->all(),
+                    ];
+                }
 
                 $homeContantImages = HomeContent::where('lang_id', 1)
                     ->whereIn('meta_key', [
@@ -129,15 +171,42 @@ class ViewController extends Controller
                         'price_compare_img',
                         'independent_img',
                     ])
-                    ->get()
-                    ->keyBy('meta_key');
+                    ->get(['meta_key', 'meta_value'])
+                    ->mapWithKeys(static fn($r) => [$r->meta_key => $r->meta_value])
+                    ->all();
 
-                return compact('homeContents', 'categories', 'homeContantImages');
+                return compact('homeContents', 'compactCategories', 'homeContantImages');
             });
 
-            $homeContents = $cachedHome['homeContents'];
-            $categories = $cachedHome['categories'];
-            $homeContantImages = $cachedHome['homeContantImages'];
+            $homeContents = collect($cachedHome['homeContents']);
+            $homeContantImages = collect($cachedHome['homeContantImages'])->map(
+                static fn($val, $key) => (object) ['meta_key' => $key, 'meta_value' => $val]
+            );
+            $categories = collect($cachedHome['compactCategories'])->map(static function ($row) {
+                $cat = (new Category())->forceFill(['id' => $row['id']]);
+                $cat->exists = true;
+                $cat->setRelation('translations', $row['translation'] ? (object) $row['translation'] : null);
+                $cat->setRelation('media', $row['media'] ? (object) $row['media'] : null);
+                $bizCollection = collect($row['businesses'])->map(static function ($bRow) {
+                    $b = (new Business())->forceFill([
+                        'id' => $bRow['id'],
+                        'category_id' => $bRow['category_id'],
+                        'icon_id' => $bRow['icon_id'],
+                        'is_affiliate' => $bRow['is_affiliate'],
+                        'admin_rating' => $bRow['admin_rating'],
+                        'affiliate_link' => $bRow['affiliate_link'],
+                        'approved_reviews_count' => $bRow['approved_reviews_count'],
+                        'reviews_avg_rating' => $bRow['reviews_avg_rating'],
+                        'avg_rating' => $bRow['reviews_avg_rating'],
+                    ]);
+                    $b->exists = true;
+                    $b->setRelation('translations', $bRow['translation'] ? collect([(object) $bRow['translation']]) : collect());
+                    $b->setRelation('usps', collect($bRow['usps'])->map(static fn($text) => (object) ['text' => $text]));
+                    return $b;
+                });
+                $cat->setRelation('businesses', $bizCollection);
+                return $cat;
+            });
 
             // Sections currently disabled in User/home/index.blade.php; preserve view contract without heavy queries
             $default_image = null;
@@ -257,47 +326,53 @@ class ViewController extends Controller
         $criteria = $business->category ? $business->category->getEffectiveRatingCriteria() : collect();
         $activeReviewIds = $activeReviews->pluck('id')->toArray();
 
-        foreach ($criteria as $criterion) {
-            $totalScore = 0;
-            $count = 0;
+        if (empty($activeReviewIds)) {
+            foreach ($criteria as $criterion) {
+                $criterion->average_rating = 0;
+            }
+        } else {
+            foreach ($criteria as $criterion) {
+                $totalScore = 0;
+                $count = 0;
 
-            $matchingCriteriaIds = CategoryRatingCriteria::where('id', $criterion->id)
-                ->orWhere(function ($q) use ($criterion) {
-                    if ($criterion->default_key) {
-                        $q->where('default_key', $criterion->default_key);
-                    }
-                    $q->orWhereRaw('LOWER(name) = ?', [strtolower($criterion->name)]);
-                })
-                ->pluck('id')
-                ->toArray();
+                $matchingCriteriaIds = CategoryRatingCriteria::where('id', $criterion->id)
+                    ->orWhere(function ($q) use ($criterion) {
+                        if ($criterion->default_key) {
+                            $q->where('default_key', $criterion->default_key);
+                        }
+                        $q->orWhereRaw('LOWER(name) = ?', [strtolower($criterion->name)]);
+                    })
+                    ->pluck('id')
+                    ->toArray();
 
-            $ratingRecords = ReviewRating::whereIn('review_id', $activeReviewIds)
-                ->whereIn('criteria_id', $matchingCriteriaIds)
-                ->get();
+                $ratingRecords = ReviewRating::whereIn('review_id', $activeReviewIds)
+                    ->whereIn('criteria_id', $matchingCriteriaIds)
+                    ->get();
 
-            if ($ratingRecords->isNotEmpty()) {
-                $totalScore = $ratingRecords->sum('rating');
-                $count = $ratingRecords->count();
-            } else {
-                foreach ($activeReviews as $review) {
-                    $legacyVal = null;
-                    $cName = strtolower($criterion->name);
-                    if ($cName === 'ease of use') {
-                        $legacyVal = $review->ease_of_use_rating;
-                    } elseif ($cName === 'customer service') {
-                        $legacyVal = $review->customer_service_rating;
-                    } elseif ($cName === 'features') {
-                        $legacyVal = $review->exclusive_service_rating;
-                    } elseif ($cName === 'value for money') {
-                        $legacyVal = $review->value_for_money_rating;
-                    }
-                    if (!is_null($legacyVal) && $legacyVal > 0) {
-                        $totalScore += $legacyVal;
-                        $count++;
+                if ($ratingRecords->isNotEmpty()) {
+                    $totalScore = $ratingRecords->sum('rating');
+                    $count = $ratingRecords->count();
+                } else {
+                    foreach ($activeReviews as $review) {
+                        $legacyVal = null;
+                        $cName = strtolower($criterion->name);
+                        if ($cName === 'ease of use') {
+                            $legacyVal = $review->ease_of_use_rating;
+                        } elseif ($cName === 'customer service') {
+                            $legacyVal = $review->customer_service_rating;
+                        } elseif ($cName === 'features') {
+                            $legacyVal = $review->exclusive_service_rating;
+                        } elseif ($cName === 'value for money') {
+                            $legacyVal = $review->value_for_money_rating;
+                        }
+                        if (!is_null($legacyVal) && $legacyVal > 0) {
+                            $totalScore += $legacyVal;
+                            $count++;
+                        }
                     }
                 }
+                $criterion->average_rating = $count > 0 ? round($totalScore / $count, 1) : 0;
             }
-            $criterion->average_rating = $count > 0 ? round($totalScore / $count, 1) : 0;
         }
 
         if ($ratingCount > 0) {
@@ -444,47 +519,53 @@ class ViewController extends Controller
         $criteria = $business->category ? $business->category->getEffectiveRatingCriteria() : collect();
         $activeReviewIds = $activeReviews->pluck('id')->toArray();
 
-        foreach ($criteria as $criterion) {
-            $totalScore = 0;
-            $count = 0;
+        if (empty($activeReviewIds)) {
+            foreach ($criteria as $criterion) {
+                $criterion->average_rating = 0;
+            }
+        } else {
+            foreach ($criteria as $criterion) {
+                $totalScore = 0;
+                $count = 0;
 
-            $matchingCriteriaIds = CategoryRatingCriteria::where('id', $criterion->id)
-                ->orWhere(function ($q) use ($criterion) {
-                    if ($criterion->default_key) {
-                        $q->where('default_key', $criterion->default_key);
-                    }
-                    $q->orWhereRaw('LOWER(name) = ?', [strtolower($criterion->name)]);
-                })
-                ->pluck('id')
-                ->toArray();
+                $matchingCriteriaIds = CategoryRatingCriteria::where('id', $criterion->id)
+                    ->orWhere(function ($q) use ($criterion) {
+                        if ($criterion->default_key) {
+                            $q->where('default_key', $criterion->default_key);
+                        }
+                        $q->orWhereRaw('LOWER(name) = ?', [strtolower($criterion->name)]);
+                    })
+                    ->pluck('id')
+                    ->toArray();
 
-            $ratingRecords = ReviewRating::whereIn('review_id', $activeReviewIds)
-                ->whereIn('criteria_id', $matchingCriteriaIds)
-                ->get();
+                $ratingRecords = ReviewRating::whereIn('review_id', $activeReviewIds)
+                    ->whereIn('criteria_id', $matchingCriteriaIds)
+                    ->get();
 
-            if ($ratingRecords->isNotEmpty()) {
-                $totalScore = $ratingRecords->sum('rating');
-                $count = $ratingRecords->count();
-            } else {
-                foreach ($activeReviews as $review) {
-                    $legacyVal = null;
-                    $cName = strtolower($criterion->name);
-                    if ($cName === 'ease of use') {
-                        $legacyVal = $review->ease_of_use_rating;
-                    } elseif ($cName === 'customer service') {
-                        $legacyVal = $review->customer_service_rating;
-                    } elseif ($cName === 'features') {
-                        $legacyVal = $review->exclusive_service_rating;
-                    } elseif ($cName === 'value for money') {
-                        $legacyVal = $review->value_for_money_rating;
-                    }
-                    if (!is_null($legacyVal) && $legacyVal > 0) {
-                        $totalScore += $legacyVal;
-                        $count++;
+                if ($ratingRecords->isNotEmpty()) {
+                    $totalScore = $ratingRecords->sum('rating');
+                    $count = $ratingRecords->count();
+                } else {
+                    foreach ($activeReviews as $review) {
+                        $legacyVal = null;
+                        $cName = strtolower($criterion->name);
+                        if ($cName === 'ease of use') {
+                            $legacyVal = $review->ease_of_use_rating;
+                        } elseif ($cName === 'customer service') {
+                            $legacyVal = $review->customer_service_rating;
+                        } elseif ($cName === 'features') {
+                            $legacyVal = $review->exclusive_service_rating;
+                        } elseif ($cName === 'value for money') {
+                            $legacyVal = $review->value_for_money_rating;
+                        }
+                        if (!is_null($legacyVal) && $legacyVal > 0) {
+                            $totalScore += $legacyVal;
+                            $count++;
+                        }
                     }
                 }
+                $criterion->average_rating = $count > 0 ? round($totalScore / $count, 1) : 0;
             }
-            $criterion->average_rating = $count > 0 ? round($totalScore / $count, 1) : 0;
         }
 
         // Starting Price
@@ -501,11 +582,15 @@ class ViewController extends Controller
             $additional_info = $bPrice['additional_info'] ?? 'NA';
         }
 
-        $allBusinessReviews = Review::with(['user', 'business', 'ratings.criteria', 'translations'])
-            ->where('business_id', $business->id)
-            ->whereIn('status', ['published', 'active'])
-            ->get();
-        $topReviews = ReviewDisplayService::getHighlightedReviews($allBusinessReviews, $locale, $lang_id, 2);
+        if ($totalReviews > 0) {
+            $allBusinessReviews = Review::with(['user', 'business', 'ratings.criteria', 'translations'])
+                ->where('business_id', $business->id)
+                ->whereIn('status', ['published', 'active'])
+                ->get();
+            $topReviews = ReviewDisplayService::getHighlightedReviews($allBusinessReviews, $locale, $lang_id, 2);
+        } else {
+            $topReviews = collect();
+        }
 
         // FAQ Categories & Grouped FAQs
         $faqCategories = BusinessFaqCategory::where('business_id', $business->id)
@@ -594,6 +679,7 @@ class ViewController extends Controller
                     $q->where('status', 1);
                 }])
                 ->get();
+            \App\Models\Category::attachListingCounts($subcats, $lang_id, getCurrentCountry());
             $exploreSubcategories = [
                 'title' => 'Explore ' . (!empty($catForName) ? $catForName : ($business->category->translations->name ?? '')) . ' categories',
                 'items' => $subcats,

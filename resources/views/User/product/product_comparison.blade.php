@@ -967,53 +967,45 @@
                             </div>
 
                             <!-- Tab Panes -->
+                            <style>
+                                .cft-t{width:100%;border-collapse:separate;border-spacing:0}
+                                .cft-th{font-size:14px;font-weight:600;color:#1e293b;padding:14px 16px;background:transparent;border-bottom:1px solid #e2e8f0}
+                                .cft-th-n{width:40%}
+                                .cft-r{border-bottom:1px solid #f1f5f9}
+                                .cft-n{font-size:14px;color:#334155;padding:14px 16px;font-weight:400;border-bottom:1px solid #f1f5f9}
+                                .cft-c{padding:14px 16px;font-size:13.5px;color:#475569;border-bottom:1px solid #f1f5f9}
+                                .cft-v{font-weight:500;color:#334155}
+                                .cft-i{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;font-size:11px}
+                                .cft-y{background:#ecfdf5;color:#10b981}
+                                .cft-x{background:#fef2f2;color:#ef4444}
+                            </style>
                             <div class="comp-feature-tab-panes">
                                 @foreach($featureTabs as $idx => $tabData)
                                     @php $isActive = $idx === 0; @endphp
                                     <div class="comp-feat-pane {{ $isActive ? '' : 'd-none' }}" id="pane-comp-feat-{{ $tabData['slug'] }}">
                                         <div class="table-responsive">
-                                            <table class="table align-middle mb-0" style="width: 100%; border-collapse: separate; border-spacing: 0;">
+                                            <table class="table align-middle mb-0 cft-t">
                                                 <thead>
-                                                    <tr style="border-bottom: 1px solid #e2e8f0;">
-                                                        <th style="font-size: 14px; font-weight: 600; color: #1e293b; padding: 14px 16px; width: 40%; background: transparent; border-bottom: 1px solid #e2e8f0;">Feature</th>
+                                                    <tr>
+                                                        <th class="cft-th cft-th-n">Feature</th>
                                                         @foreach($businesses as $b)
-                                                            @php $bColName = $b->translations->first()?->name ?? $b->name ?? 'Business'; @endphp
-                                                            <th class="text-center" style="font-size: 14px; font-weight: 600; color: #1e293b; padding: 14px 16px; background: transparent; border-bottom: 1px solid #e2e8f0;">
-                                                                {{ $bColName }}
-                                                            </th>
+                                                            <th class="text-center cft-th">{{ $b->translations->first()?->name ?? $b->name ?? 'Business' }}</th>
                                                         @endforeach
                                                     </tr>
                                                 </thead>
                                                 <tbody>
                                                     @foreach($tabData['features'] as $fIdx => $feat)
-                                                        @php $isExtra = $fIdx >= 10; @endphp
-                                                        <tr class="comp-feat-row {{ $isExtra ? 'comp-feat-extra d-none' : '' }}" style="border-bottom: 1px solid #f1f5f9;">
-                                                            <td style="font-size: 14px; color: #334155; padding: 14px 16px; font-weight: 400; border-bottom: 1px solid #f1f5f9;">
-                                                                {{ $feat['name'] }}
-                                                            </td>
+                                                        <tr class="comp-feat-row{{ $fIdx >= 10 ? ' comp-feat-extra d-none' : '' }} cft-r">
+                                                            <td class="cft-n">{{ $feat['name'] }}</td>
                                                             @foreach($businesses as $b)
                                                                 @php
                                                                     $hasFeature = isset($bizFeatureLookup[$b->id][$feat['id']]);
                                                                     $customVal = $bizFeatureValues[$b->id][$feat['id']] ?? null;
+                                                                    $cvNorm = is_string($customVal) ? strtolower(trim($customVal)) : '';
+                                                                    $hasCustomText = !empty($customVal) && !in_array($cvNorm, ['yes', 'no', 'true', 'false', '1', '0'], true);
+                                                                    $isYes = $hasFeature || in_array($cvNorm, ['yes', 'true', '1'], true);
                                                                 @endphp
-                                                                <td class="text-center" style="padding: 14px 16px; font-size: 13.5px; color: #475569; border-bottom: 1px solid #f1f5f9;">
-                                                                    @php
-                                                                    $isYes = $hasFeature || (is_string($customVal) && in_array(strtolower(trim($customVal)), ['yes', 'true', '1']));
-                                                                    $isNo = !$hasFeature || (is_string($customVal) && in_array(strtolower(trim($customVal)), ['no', 'false', '0']));
-                                                                    $hasCustomText = !empty($customVal) && !in_array(strtolower(trim($customVal)), ['yes', 'no', 'true', 'false', '1', '0']);
-                                                                @endphp
-                                                                @if($hasCustomText)
-                                                                    <span style="font-weight: 500; color: #334155;">{{ $customVal }}</span>
-                                                                @elseif($isYes)
-                                                                    <span class="d-inline-flex align-items-center justify-content-center" style="width: 22px; height: 22px; border-radius: 50%; background: #ecfdf5;">
-                                                                        <i class="fas fa-check" style="font-size: 11px; color: #10b981;"></i>
-                                                                    </span>
-                                                                @else
-                                                                    <span class="d-inline-flex align-items-center justify-content-center" style="width: 22px; height: 22px; border-radius: 50%; background: #fef2f2;">
-                                                                        <i class="fas fa-times" style="font-size: 11px; color: #ef4444;"></i>
-                                                                    </span>
-                                                                @endif
-                                                                </td>
+                                                                <td class="text-center cft-c">@if($hasCustomText)<span class="cft-v">{{ $customVal }}</span>@elseif($isYes)<span class="cft-i cft-y" aria-label="Yes"><i class="fas fa-check"></i></span>@else<span class="cft-i cft-x" aria-label="No"><i class="fas fa-times"></i></span>@endif</td>
                                                             @endforeach
                                                         </tr>
                                                     @endforeach

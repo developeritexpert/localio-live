@@ -1334,8 +1334,8 @@ class CategoryPage extends Component
     {
         if (!$this->category) return;
         $catIds = array_filter([$this->category->id, $this->category->parent_id]);
-        $cacheKey = 'cat_avail_feats_v3_' . implode('_', $catIds) . '_' . $this->lang_id;
-        $this->memoizedAvailableFeatures = \App\Services\PublicDataCache::remember($cacheKey, 120, function () use ($catIds) {
+        $cacheKey = 'cat_avail_feats_v4_' . implode('_', $catIds) . '_' . $this->lang_id;
+        $compressed = \App\Services\PublicDataCache::remember($cacheKey, 120, function () use ($catIds) {
             // A business may belong to several categories. Only feature ownership defines this filter.
             $rows = DB::table('features as f')
                 ->join('feature_translations as t', 't.feature_id', '=', 'f.id')
@@ -1361,8 +1361,19 @@ class CategoryPage extends Component
                 $groups[$key]['ids'][] = $id;
             }
             ksort($groups, SORT_STRING);
-            return array_values($groups);
+            // Compress large feature lists so they stay well below Memcached's 700 KB promotion ceiling.
+            $json = json_encode(array_values($groups), JSON_UNESCAPED_UNICODE);
+            return function_exists('gzcompress') ? ['gz' => gzcompress($json, 3)] : ['raw' => array_values($groups)];
         });
+
+        if (is_array($compressed) && isset($compressed['gz'])) {
+            $decoded = json_decode((string) gzuncompress($compressed['gz']), true);
+            $this->memoizedAvailableFeatures = is_array($decoded) ? $decoded : [];
+        } elseif (is_array($compressed) && isset($compressed['raw'])) {
+            $this->memoizedAvailableFeatures = $compressed['raw'];
+        } else {
+            $this->memoizedAvailableFeatures = is_array($compressed) ? $compressed : [];
+        }
 
         if (!empty($this->feature_slug)) {
             $matched = \App\Models\Feature::findBySlug($this->feature_slug, $this->category->id, $this->lang_id);

@@ -330,7 +330,7 @@ public function imageMedia()
         $q = Business::where('status', 1);
 
         if ($parentId === null) {
-            $childIds = self::where('parent_id', 'target_category_id', $catId)->pluck('id')->toArray();
+            $childIds = self::where('parent_id', $catId)->pluck('id')->toArray();
             $allIds = array_merge([$catId], $childIds);
             $q->where(function ($sub) use ($allIds) {
                 $sub->whereIn('category_id', $allIds)
@@ -370,6 +370,80 @@ public function imageMedia()
         }
 
         return $q->count();
+    }
+
+    public static function attachListingCounts(iterable $categories, ?int $langId = null, ?int $countryId = null): void
+    {
+        $items = [];
+        $catIds = [];
+        foreach ($categories as $cat) {
+            if ($cat && !empty($cat->id)) {
+                $id = (int) $cat->id;
+                $items[$id] = $cat;
+                $catIds[] = $id;
+            }
+        }
+        if (empty($catIds)) {
+            return;
+        }
+        $catIds = array_values(array_unique($catIds));
+
+        $langId = $langId ?? (function_exists('getCurrentLanguageID') ? getCurrentLanguageID() : null);
+        $countryId = $countryId ?? (function_exists('getCurrentCountry') ? getCurrentCountry() : null);
+
+        $cacheKey = 'cat_listing_counts_v1_' . implode('_', $catIds) . '_' . ($langId ?? 0) . '_' . ($countryId ?? 0);
+        $counts = \App\Services\PublicDataCache::remember($cacheKey, 300, static function () use ($catIds, $langId, $countryId) {
+            $visibleIds = \Illuminate\Support\Facades\DB::table('businesses as b')
+                ->where('b.status', 1)
+                ->when($langId, function ($q) use ($langId) {
+                    $q->where(function ($lq) use ($langId) {
+                        $lq->whereExists(function ($sub) use ($langId) {
+                            $sub->selectRaw('1')->from('business_languages as bl')
+                                ->whereColumn('bl.business_id', 'b.id')
+                                ->where('bl.language_id', $langId);
+                        })->orWhereExists(function ($sub) use ($langId) {
+                            $sub->selectRaw('1')->from('business_translations as bt')
+                                ->whereColumn('bt.business_id', 'b.id')
+                                ->where('bt.lang_id', $langId);
+                        });
+                    });
+                })
+                ->when($countryId, function ($q) use ($countryId) {
+                    $q->where(function ($cq) use ($countryId) {
+                        $cq->where('b.active_all_countries', 1)
+                            ->orWhereExists(function ($sub) use ($countryId) {
+                                $sub->selectRaw('1')->from('business_country as bc')
+                                    ->whereColumn('bc.business_id', 'b.id')
+                                    ->where('bc.country_id', $countryId);
+                            });
+                    });
+                })
+                ->select('b.id', 'b.category_id');
+
+            $direct = \Illuminate\Support\Facades\DB::table('businesses as b')
+                ->where('b.status', 1)
+                ->whereIn('b.category_id', $catIds)
+                ->whereIn('b.id', (clone $visibleIds)->select('b.id'))
+                ->select('b.id as business_id', 'b.category_id');
+
+            $pivot = \Illuminate\Support\Facades\DB::table('business_sub_category as bsc')
+                ->whereIn('bsc.category_id', $catIds)
+                ->whereIn('bsc.business_id', (clone $visibleIds)->select('b.id'))
+                ->select('bsc.business_id', 'bsc.category_id');
+
+            $union = $direct->union($pivot);
+            return \Illuminate\Support\Facades\DB::query()
+                ->fromSub($union, 'pairs')
+                ->selectRaw('category_id, COUNT(*) as cnt')
+                ->groupBy('category_id')
+                ->pluck('cnt', 'category_id')
+                ->map(fn ($v) => (int) $v)
+                ->all();
+        });
+
+        foreach ($items as $id => $cat) {
+            $cat->setAttribute('listings_count', $counts[$id] ?? 0);
+        }
     }
 
     public function getListingsCountAttribute()

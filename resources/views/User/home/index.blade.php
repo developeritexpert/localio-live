@@ -138,9 +138,7 @@
                                             @foreach ($businesses as $index => $business)
                                                 @php
                                                     $businessTranslation = $business->translations->first();
-                                                    $review = $business->reviews->first();
-                                                    $reviewTranslation = $review && $review->translations ? $review->translations->first() : null;
-                                                    $avgRating = $business->display_rating;  
+                                                    $avgRating = $business->display_rating;
                                                     $ratingsCount = $business->approved_reviews_count;
                                                     $isBestValue = $index === 0;
                                                 @endphp

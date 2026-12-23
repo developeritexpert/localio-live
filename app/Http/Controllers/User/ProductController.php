@@ -140,8 +140,15 @@ class ProductController extends Controller
             return $query;
         };
 
-        $query = Review::with('translations')->where('business_id', $business->id);
-        $filtered = $applyFiltersAndSort($query)->get();
+        if (!$request->ajax() && empty($selectedStars) && $sort === 'recent' && $business->relationLoaded('reviews')) {
+            $filtered = $business->reviews
+                ->whereIn('status', ['published', 'active'])
+                ->sortByDesc('created_at')
+                ->values();
+        } else {
+            $query = Review::with('translations')->where('business_id', $business->id);
+            $filtered = $applyFiltersAndSort($query)->get();
+        }
         $context = ReviewDisplayService::resolveActiveLocaleContext($locale, $lang_id);
         [$allReviews, $ourReviews, $topReviews] = ReviewDisplayService::detailPreview(
             $filtered, $context, $user?->id, $sort, !$request->ajax() && !$selectedStars
@@ -193,7 +200,7 @@ class ProductController extends Controller
         } else {
             $activeReviews = $filtered;
         }
-        $languages = Language::all();
+        $languages = getLanguages();
 
         $startingPrice = null;
         $currency = '$';
@@ -1094,52 +1101,60 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
         $recommendCount = $business->reviews->whereIn('status', ['published', 'active'])->where('recommend', 1)->count();
         $recommendPercent = ($hasUserRatings && $totalReviews > 0) ? round(($recommendCount / $totalReviews) * 100) : 0;
 
-        $reviews = Review::where('business_id', $business->id)->get();
-        $activeReviews = $reviews->whereIn('status', ['published', 'active']);
+        // Reuse eager-loaded reviews instead of re-querying.
+        $activeReviews = $business->relationLoaded('reviews')
+            ? $business->reviews->whereIn('status', ['published', 'active'])
+            : Review::where('business_id', $business->id)->whereIn('status', ['published', 'active'])->get();
         $criteria = $business->category ? $business->category->getEffectiveRatingCriteria() : (\App\Models\Category::whereNull('parent_id')->orderBy('id')->first()?->getEffectiveRatingCriteria() ?? collect());
         $activeReviewIds = $activeReviews->pluck('id')->toArray();
 
-        foreach ($criteria as $criterion) {
-            $totalScore = 0;
-            $count = 0;
+        if (empty($activeReviewIds)) {
+            foreach ($criteria as $criterion) {
+                $criterion->average_rating = 0;
+            }
+        } else {
+            foreach ($criteria as $criterion) {
+                $totalScore = 0;
+                $count = 0;
 
-            $matchingCriteriaIds = \App\Models\CategoryRatingCriteria::where('id', $criterion->id)
-                ->orWhere(function ($q) use ($criterion) {
-                    if ($criterion->default_key) {
-                        $q->where('default_key', $criterion->default_key);
-                    }
-                    $q->orWhereRaw('LOWER(name) = ?', [strtolower($criterion->name)]);
-                })
-                ->pluck('id')
-                ->toArray();
+                $matchingCriteriaIds = \App\Models\CategoryRatingCriteria::where('id', $criterion->id)
+                    ->orWhere(function ($q) use ($criterion) {
+                        if ($criterion->default_key) {
+                            $q->where('default_key', $criterion->default_key);
+                        }
+                        $q->orWhereRaw('LOWER(name) = ?', [strtolower($criterion->name)]);
+                    })
+                    ->pluck('id')
+                    ->toArray();
 
-            $ratingRecords = \App\Models\ReviewRating::whereIn('review_id', $activeReviewIds)
-                ->whereIn('criteria_id', $matchingCriteriaIds)
-                ->get();
+                $ratingRecords = \App\Models\ReviewRating::whereIn('review_id', $activeReviewIds)
+                    ->whereIn('criteria_id', $matchingCriteriaIds)
+                    ->get();
 
-            if ($ratingRecords->isNotEmpty()) {
-                $totalScore = $ratingRecords->sum('rating');
-                $count = $ratingRecords->count();
-            } else {
-                foreach ($activeReviews as $review) {
-                    $legacyVal = null;
-                    $cName = strtolower($criterion->name);
-                    if ($cName === 'ease of use') {
-                        $legacyVal = $review->ease_of_use_rating;
-                    } elseif ($cName === 'customer service') {
-                        $legacyVal = $review->customer_service_rating;
-                    } elseif ($cName === 'features') {
-                        $legacyVal = $review->exclusive_service_rating;
-                    } elseif ($cName === 'value for money') {
-                        $legacyVal = $review->value_for_money_rating;
-                    }
-                    if (!is_null($legacyVal) && $legacyVal > 0) {
-                        $totalScore += $legacyVal;
-                        $count++;
+                if ($ratingRecords->isNotEmpty()) {
+                    $totalScore = $ratingRecords->sum('rating');
+                    $count = $ratingRecords->count();
+                } else {
+                    foreach ($activeReviews as $review) {
+                        $legacyVal = null;
+                        $cName = strtolower($criterion->name);
+                        if ($cName === 'ease of use') {
+                            $legacyVal = $review->ease_of_use_rating;
+                        } elseif ($cName === 'customer service') {
+                            $legacyVal = $review->customer_service_rating;
+                        } elseif ($cName === 'features') {
+                            $legacyVal = $review->exclusive_service_rating;
+                        } elseif ($cName === 'value for money') {
+                            $legacyVal = $review->value_for_money_rating;
+                        }
+                        if (!is_null($legacyVal) && $legacyVal > 0) {
+                            $totalScore += $legacyVal;
+                            $count++;
+                        }
                     }
                 }
+                $criterion->average_rating = $count > 0 ? round($totalScore / $count, 1) : 0;
             }
-            $criterion->average_rating = $count > 0 ? round($totalScore / $count, 1) : 0;
         }
 
         $parentCat = $business->category ? ($business->category->parent ?? $business->category) : null;
@@ -1169,12 +1184,13 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
             });
         }
 
-        // Popular comparisons (6 items)
+        // Popular comparisons (6 items) — aggregate review metrics in SQL instead of hydrating reviews
         $popularComparisons = (clone $basePeerQuery)
             ->with([
                 'translations' => fn($q) => $q->where('lang_id', $lang_id),
-                'reviews' => fn($q) => $q->whereIn('status', ['published', 'active']),
             ])
+            ->withCount(['reviews as approved_reviews_count' => fn($q) => $q->whereIn('status', ['published', 'active'])])
+            ->withAvg(['reviews as avg_rating' => fn($q) => $q->whereIn('status', ['published', 'active'])], 'rating')
             ->limit(6)
             ->get();
 
@@ -1217,27 +1233,62 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
         $peerComparisons = $filteredPeerQuery
             ->with([
                 'translations' => fn($q) => $q->where('lang_id', $lang_id),
-                'reviews' => fn($q) => $q->whereIn('status', ['published', 'active']),
             ])
+            ->withCount(['reviews as approved_reviews_count' => fn($q) => $q->whereIn('status', ['published', 'active'])])
+            ->withAvg(['reviews as avg_rating' => fn($q) => $q->whereIn('status', ['published', 'active'])], 'rating')
             ->simplePaginate(12)
             ->appends(request()->query());
 
-        # All searchable businesses for live comparison search box
-        $allSearchableBusinesses = Business::frontendVisible($lang_id)
-            ->where('id', '!=', $business->id)
-            ->with(['translations'])
-            ->get()
-            ->map(function($b) use ($lang_id) {
-                $trans = $b->translations->firstWhere('lang_id', $lang_id) ?? $b->translations->first();
-                return [
-                    'id' => $b->id,
-                    'name' => trim($trans->name ?? $b->slug),
-                    'slug' => $trans->slug ?? $b->slug,
-                    'icon' => !empty($b->icon_id) ? asset($b->icon_id) : '',
+        # All searchable businesses for live comparison search box (compact cached array, exact fallback parity, 0 Eloquent hydration)
+        $allSearchablePool = \App\Services\PublicDataCache::remember("comp_searchable_biz_v2_{$lang_id}", 300, static function () use ($lang_id) {
+            $firstTransSub = DB::table('business_translations')
+                ->select('business_id', DB::raw('MIN(id) as min_id'))
+                ->groupBy('business_id');
+
+            $rows = DB::table('businesses as b')
+                ->where('b.status', 1)
+                ->whereExists(function ($q) use ($lang_id) {
+                    $q->selectRaw('1')->from('business_translations as bt_vis')
+                        ->whereColumn('bt_vis.business_id', 'b.id')
+                        ->whereIn('bt_vis.lang_id', array_values(array_unique([$lang_id, 1])))
+                        ->where(function ($c) {
+                            $c->where(function ($x) {
+                                $x->whereNotNull('bt_vis.short_description')->whereRaw("TRIM(bt_vis.short_description) <> ''");
+                            })->orWhere(function ($x) {
+                                $x->whereNotNull('bt_vis.description')->whereRaw("TRIM(bt_vis.description) <> ''");
+                            });
+                        });
+                })
+                ->leftJoin('business_translations as bt_cur', function ($j) use ($lang_id) {
+                    $j->on('bt_cur.business_id', '=', 'b.id')
+                        ->where('bt_cur.lang_id', '=', $lang_id);
+                })
+                ->leftJoinSub($firstTransSub, 'bt_min', 'bt_min.business_id', '=', 'b.id')
+                ->leftJoin('business_translations as bt_fb', 'bt_fb.id', '=', 'bt_min.min_id')
+                ->selectRaw('b.id, b.icon_id, COALESCE(bt_cur.name, bt_fb.name) as name, COALESCE(bt_cur.slug, bt_fb.slug) as slug')
+                ->orderBy('b.id')
+                ->get();
+
+            $list = [];
+            foreach ($rows as $row) {
+                $item = [
+                    'id' => (int) $row->id,
+                    'name' => trim((string) ($row->name ?? $row->slug)),
+                    'slug' => (string) ($row->slug ?? ''),
                 ];
-            })
-            ->values()
-            ->toArray();
+                if (!empty($row->icon_id)) {
+                    $item['icon'] = asset($row->icon_id);
+                }
+                $list[] = $item;
+            }
+            return $list;
+        });
+
+        $currentBizId = (int) $business->id;
+        $allSearchableBusinesses = array_values(array_filter(
+            $allSearchablePool,
+            static fn ($item) => $item['id'] !== $currentBizId
+        ));
 
         # Recently viewed comparisons (from session with fallback to popular)
         $recentIds = session()->get('recently_viewed_biz_' . $business->id, []);
@@ -1246,7 +1297,9 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
             $recentlyViewedComparisons = Business::frontendVisible($lang_id)
                 ->whereIn('id', $recentIds)
                 ->where('id', '!=', $business->id)
-                ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id), 'reviews' => fn($q) => $q->whereIn('status', ['published', 'active'])])
+                ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)])
+                ->withCount(['reviews as approved_reviews_count' => fn($q) => $q->whereIn('status', ['published', 'active'])])
+                ->withAvg(['reviews as avg_rating' => fn($q) => $q->whereIn('status', ['published', 'active'])], 'rating')
                 ->get();
         }
         if ($recentlyViewedComparisons->count() < 3) {
@@ -1275,6 +1328,7 @@ return view('User.product.top_rated_faqs', compact('topProductContents', 'faqs',
                     $q->where('status', 1);
                 }])
                 ->get();
+            \App\Models\Category::attachListingCounts($subcats, $lang_id, getCurrentCountry());
             $exploreSubcategories = [
                 'title' => 'Explore ' . (!empty($parentName) ? $parentName : ($business->category->translations->firstWhere('lang_id', $lang_id)->name ?? '')) . ' categories',
                 'items' => $subcats
