@@ -1,13 +1,25 @@
-
-User-agent: SemrushBot
-User-agent: GPTBot
-Disallow: /
+# AI training opt-outs without blocking search visibility
 
 User-agent: Applebot-Extended
 Disallow: /
 
 User-agent: Google-Extended
 Disallow: /
+
+# Crawlers blocked by Cloudflare
+
+User-agent: SemrushBot
+User-agent: GPTBot
+User-agent: Reflectionbot
+User-agent: ClaudeBot
+User-agent: Bytespider
+User-agent: CCBot
+User-agent: meta-externalagent
+User-agent: meta-externalads
+User-agent: Amazonbot
+Disallow: /
+
+# General crawling rules
 
 User-agent: *
 Disallow: /admin/
@@ -22,5 +34,7 @@ Disallow: /switch-language/
 Disallow: /user/
 Disallow: /vendor/
 Disallow: /clear-registration-session
+
+# XML sitemap
 
 Sitemap: https://localio.com/sitemap.xml
