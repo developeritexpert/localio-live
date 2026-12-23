@@ -23,6 +23,7 @@ $app::setInstance($app);
 Facade::setFacadeApplication($app);
 $app->instance('db', $db->getDatabaseManager());
 $app->instance('session', collect());
+$app->instance('cache', new Illuminate\Cache\Repository(new Illuminate\Cache\ArrayStore()));
 $app->instance('request', Request::create('/en-us/example'));
 $conn = $db->getConnection();
 $conn->getPdo()->exec(<<<'SQL'
@@ -36,7 +37,8 @@ CREATE TABLE business_languages (business_id INTEGER,language_id INTEGER);
 CREATE TABLE countries (id INTEGER);
 CREATE TABLE business_country (business_id INTEGER,country_id INTEGER);
 CREATE TABLE business_sub_category (business_id INTEGER,category_id INTEGER);
-CREATE TABLE features (id INTEGER);
+CREATE TABLE features (id INTEGER, category_id INTEGER, status TEXT);
+CREATE TABLE feature_translations (id INTEGER PRIMARY KEY,feature_id INTEGER,lang_id INTEGER,name TEXT);
 CREATE TABLE business_feature (business_id INTEGER,feature_id INTEGER);
 CREATE TABLE reviews (id INTEGER PRIMARY KEY,business_id INTEGER,status TEXT,rating REAL,recommend INTEGER);
 CREATE TABLE review_translations (reviews_id INTEGER,language_id INTEGER);
@@ -54,7 +56,11 @@ INSERT INTO business_translations VALUES (1,1,'Zulu','text',NULL),(2,1,'Alpha','
 INSERT INTO reviews VALUES (1,1,'active',2,1),(2,2,'published',3,0),(3,2,'active',4,1),(4,2,'failed',5,1);
 INSERT INTO review_translations SELECT id,1 FROM reviews;
 INSERT INTO review_ratings VALUES (1,6,5),(2,6,2);
-INSERT INTO features VALUES (7),(8);
+INSERT INTO features VALUES (7,1,'active'),(8,1,'active'),(9,2,'active'),(10,3,'active'),
+    (11,1,'inactive'),(12,1,'active'),(13,1,'active');
+INSERT INTO feature_translations (feature_id,lang_id,name) VALUES
+    (7,1,'Storage'),(7,2,'Stockage'),(8,1,'Hosting'),(9,1,'Child'),(10,1,'Sibling'),
+    (11,1,'Disabled'),(12,1,'  STORAGE  '),(13,1,'   ');
 INSERT INTO business_feature VALUES (1,7),(2,8);
 INSERT INTO products VALUES (1,1,1),(2,1,1),(3,1,1),(4,1,1),(5,0,1);
 INSERT INTO business_product VALUES (1,1),(2,2),(3,3),(1,4),(2,5);
@@ -101,7 +107,13 @@ foreach ([
 verifyCategory($ids(['selectedRatings' => [4]]), [1,3]);
 verifyCategory($ids(['selectedCriteriaRatings' => [6 => 4]]), [1]);
 verifyCategory($ids(['selectedSubCategories' => [4]]), [2]);
+verifyCategory(array_column($page->getAvailableFeaturesProperty(), 'name'), ['Hosting','Storage']);
 verifyCategory($ids(['selectedFeatures' => [7]]), [1]);
+$conn->insert('INSERT INTO business_feature VALUES (2,12),(1,10)');
+verifyCategory($ids(['selectedFeatures' => [7,12]]), [1,2]);
+verifyCategory($page->selectedFeatures, ['7']);
+verifyCategory($ids(['selectedFeatures' => [9,10,11]]), [1,2,3]);
+verifyCategory($page->selectedFeatures, []);
 verifyCategory($ids(['selectedOptions' => [101,102]]), [2]);
 verifyCategory($ids(['selectedOptions' => [103]]), []);
 verifyCategory($ids(['optionRanges' => [13 => [0,5]]]), [2]);
@@ -113,5 +125,11 @@ parse_str(parse_url($page->getCleanUrl(2), PHP_URL_QUERY), $params);
 verifyCategory($ids($params), [2]);
 $page->isParentCategory = false;
 $page->category = Category::find(2);
+$page->loadAvailableFeatures();
+verifyCategory(array_column($page->getAvailableFeaturesProperty(), 'name'), ['Child','Hosting','Storage']);
+$page->lang_id = 2;
+$page->loadAvailableFeatures();
+verifyCategory(array_column($page->getAvailableFeaturesProperty(), 'name'), ['Child','Hosting','Stockage','STORAGE']);
+$page->lang_id = 1;
 verifyCategory($ids(['selectedOptions' => [101,102]]), [2]);
 echo "Category filter and sort checks passed\n";

@@ -159,7 +159,7 @@ class CategoryPage extends Component
         }
         $this->selectedSubCategories = $this->isParentCategory
             ? array_values(array_intersect($ids($params['selectedSubCategories'] ?? []), $this->childIds())) : [];
-        $this->selectedFeatures = array_values(array_diff($ids($params['selectedFeatures'] ?? []), [$this->locked_feature_id]));
+        $this->selectedFeatures = $this->allowedFeatureIds($ids($params['selectedFeatures'] ?? []));
         $this->optionRanges = [];
         foreach ((array) ($params['optionRanges'] ?? []) as $id => $range) {
             if (is_array($range) && is_numeric($range[0] ?? null) && is_numeric($range[1] ?? null)) {
@@ -441,9 +441,15 @@ class CategoryPage extends Component
         }
 
         // Filter by secondary / user-selected features
-        $secondaryFeatIds = array_values(array_filter($this->selectedFeatures, function($id) {
-            return !empty($id) && (int)$id !== (int)$this->locked_feature_id;
-        }));
+        $secondaryFeatIds = [];
+        if ($this->selectedFeatures) {
+            $selected = array_flip($this->selectedFeatures);
+            foreach ($this->getAvailableFeaturesProperty() as $feature) {
+                if (isset($selected[$feature['id']])) {
+                    array_push($secondaryFeatIds, ...$feature['ids']);
+                }
+            }
+        }
         if (!empty($secondaryFeatIds)) {
             $query->whereHas('features', function ($q) use ($secondaryFeatIds) {
                 $q->whereIn('features.id', $secondaryFeatIds);
@@ -905,12 +911,7 @@ class CategoryPage extends Component
 
     public function updatedSelectedFeatures()
     {
-        $lockedId = $this->locked_feature_id ? (int)$this->locked_feature_id : null;
-        $this->selectedFeatures = array_values(array_unique(array_filter(
-            array_map('strval', (array)$this->selectedFeatures),
-            fn($v) => !empty($v) && ($lockedId === null || (int)$v !== $lockedId)
-        )));
-
+        $this->selectedFeatures = $this->allowedFeatureIds((array) $this->selectedFeatures);
         if (!$this->locked_feature_id) {
             $this->feature_slug = null;
         }
@@ -1332,47 +1333,35 @@ class CategoryPage extends Component
     public function loadAvailableFeatures()
     {
         if (!$this->category) return;
-        $subCatIds = [];
-        if (!empty($this->subCategories)) {
-            $subCatIds = is_array($this->subCategories)
-                ? array_column($this->subCategories, 'id')
-                : (method_exists($this->subCategories, 'pluck') ? $this->subCategories->pluck('id')->toArray() : []);
-        }
-        $parentCatIds = $this->category->parent_id ? [(int)$this->category->parent_id] : [];
-        $catIds = array_values(array_filter(array_unique(array_merge(
-            [(int)$this->category->id],
-            $parentCatIds,
-            array_map('intval', $subCatIds)
-        ))));
-        sort($catIds);
-
-        $cacheKey = 'cat_avail_feats_v2_' . md5(implode(',', $catIds)) . '_' . $this->lang_id;
+        $catIds = array_filter([$this->category->id, $this->category->parent_id]);
+        $cacheKey = 'cat_avail_feats_v3_' . implode('_', $catIds) . '_' . $this->lang_id;
         $this->memoizedAvailableFeatures = \App\Services\PublicDataCache::remember($cacheKey, 120, function () use ($catIds) {
-            // Start at the matching categories instead of checking every feature for membership.
-            $linked = DB::table('businesses as b')
-                ->join('business_feature as bf', 'bf.business_id', '=', 'b.id')
-                ->whereIn('b.category_id', $catIds)
-                ->select('bf.feature_id');
-            $ids = DB::table('features')->whereIn('category_id', $catIds)->select('id')->union($linked);
-
-            $rows = DB::query()->fromSub($ids, 'available')
-                ->join('features as f', 'f.id', '=', 'available.id')
-                ->leftJoin('feature_translations as t', function ($join) {
-                    $join->on('t.feature_id', '=', 'f.id')->whereIn('t.lang_id', [$this->lang_id, 1]);
-                })
+            // A business may belong to several categories. Only feature ownership defines this filter.
+            $rows = DB::table('features as f')
+                ->join('feature_translations as t', 't.feature_id', '=', 'f.id')
+                ->whereIn('f.category_id', $catIds)
+                ->where('f.status', 'active')
+                ->whereIn('t.lang_id', [$this->lang_id, 1])
                 ->orderBy('f.id')->orderBy('t.id')
                 ->get(['f.id', 't.lang_id', 't.name']);
 
-            // Preserve ID order for duplicate names, independent of physical table order.
-            $features = [];
+            $names = [];
             foreach ($rows as $row) {
-                if (!isset($features[$row->id]) || $row->lang_id == $this->lang_id) {
-                    $name = trim((string) $row->name);
-                    $features[$row->id] = ['id' => (int) $row->id, 'name' => $name !== '' ? $name : 'Feature'];
+                $name = trim(preg_replace('/\s+/u', ' ', (string) $row->name));
+                if ($name !== '' && (!isset($names[$row->id]) || $row->lang_id == $this->lang_id)) {
+                    $names[$row->id] = $name;
                 }
             }
 
-            return collect($features)->sortBy(fn($f) => mb_strtolower($f['name']))->values()->all();
+            // Keep every eligible ID behind one localized label so duplicate records still match.
+            $groups = [];
+            foreach ($names as $id => $name) {
+                $key = mb_strtolower($name);
+                $groups[$key] ??= ['id' => $id, 'name' => $name, 'ids' => []];
+                $groups[$key]['ids'][] = $id;
+            }
+            ksort($groups, SORT_STRING);
+            return array_values($groups);
         });
 
         if (!empty($this->feature_slug)) {
@@ -1389,41 +1378,44 @@ class CategoryPage extends Component
                 $fTrans = $matched->translations->firstWhere('lang_id', $this->lang_id) ?? $matched->translations->first();
                 $this->locked_feature_name = $fTrans?->name ?? $matched->name ?? 'Feature';
 
-                // Strip locked feature from selectedFeatures so URL query string stays clean
-                $this->selectedFeatures = array_values(array_filter(
-                    $this->selectedFeatures,
-                    fn($v) => (int)$v !== (int)$matched->id
+                // The feature page already shows the locked label separately.
+                $this->memoizedAvailableFeatures = array_values(array_filter(
+                    $this->memoizedAvailableFeatures,
+                    fn ($feature) => !in_array($matched->id, $feature['ids'])
                 ));
             }
         }
     }
 
+    private function allowedFeatureIds(array $ids): array
+    {
+        if (!$ids) {
+            return [];
+        }
+
+        $requested = array_fill_keys(array_filter($ids, 'is_scalar'), true);
+        $selected = [];
+        foreach ($this->getAvailableFeaturesProperty() as $feature) {
+            foreach ($feature['ids'] as $id) {
+                if (isset($requested[$id])) {
+                    $selected[] = (string) $feature['id'];
+                    break;
+                }
+            }
+        }
+        return $selected;
+    }
+
     public function toggleFeature($featureId)
     {
-        $idStr = (string)$featureId;
-        $idInt = (int)$featureId;
-
-        // If this is the locked feature on a feature page, it cannot be removed
-        if ($this->locked_feature_id && $idInt === (int)$this->locked_feature_id) {
+        $id = $this->allowedFeatureIds([$featureId])[0] ?? null;
+        if ($id === null) {
             return;
         }
-
-        $current = array_values(array_unique(array_filter(array_map('strval', (array)$this->selectedFeatures))));
-        if (in_array($idStr, $current, true)) {
-            $this->selectedFeatures = array_values(array_filter($current, fn($v) => (string)$v !== $idStr));
+        if (in_array($id, $this->selectedFeatures, true)) {
+            $this->selectedFeatures = array_values(array_diff($this->selectedFeatures, [$id]));
         } else {
-            $current[] = $idStr;
-            $this->selectedFeatures = array_values(array_unique($current));
-        }
-
-        if ($this->locked_feature_id) {
-            $lockedId = (string)$this->locked_feature_id;
-            $this->selectedFeatures = array_values(array_filter(
-                $this->selectedFeatures,
-                fn($v) => (string)$v !== $lockedId
-            ));
-        } else {
-            $this->feature_slug = null;
+            $this->selectedFeatures[] = $id;
         }
         $this->resetPage();
         $this->dispatch('features-updated', selected: $this->selectedFeatures);
