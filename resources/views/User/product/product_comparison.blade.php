@@ -1153,6 +1153,12 @@
         </div>
     </section>
 
+    @php
+        $hasAnyComparisonReviews = collect($businesses)->contains(function ($b) {
+            return $b->reviews && $b->reviews->whereIn('status', ['published', 'active'])->isNotEmpty();
+        });
+    @endphp
+    @if($hasAnyComparisonReviews)
     <!-- Reviews Section (Matches user reference: Business Cards with conditional Visit Website button, Filter by rating, Sort, and Reviews List) -->
     <div class="crm_sec light pb-0 rev-tabi" id="comparison-reviews-section">
         <div class="container">
@@ -1630,6 +1636,7 @@
             });
         });
     </script>
+    @endif
 
 
     <!-- Alternatives Section (Native Localio Design) -->
@@ -1700,22 +1707,50 @@
                                 </div>
 
                                 {{-- Alternatives List --}}
+                                @once
+                                @push('styles')
+                                <style>
+                                    .comp-alt-item {
+                                        cursor: pointer;
+                                        transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+                                    }
+                                    .comp-alt-item .comp-alt-link {
+                                        flex: 1 1 0%;
+                                        min-width: 0;
+                                        cursor: pointer;
+                                        text-decoration: none;
+                                        color: inherit;
+                                    }
+                                    .comp-alt-item .comp-alt-link:hover .comp-alt-name {
+                                        text-decoration: underline;
+                                    }
+                                    .comp-alt-item .alt-add-to-comp-btn {
+                                        cursor: pointer;
+                                        transition: background-color 0.15s ease, transform 0.15s ease;
+                                    }
+                                    .comp-alt-item .alt-add-to-comp-btn:hover {
+                                        background-color: #cbd5e1;
+                                    }
+                                </style>
+                                @endpush
+                                @endonce
                                 <div class="d-flex flex-column flex-grow-1" style="gap: 12px;">
                                     @forelse($alts as $alt)
                                         @php
                                             $altName = $alt->translations->first()?->name ?? 'Product';
                                             $altProdId = $alt->products->first()?->id ?? $alt->id;
                                             $altRating = $alt->display_rating ?? 0;
+                                            $altUrl = route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $alt->translations->first()?->slug ?? $alt->slug]);
                                         @endphp
-                                        <div class="comp-alt-item d-flex align-items-center justify-content-between p-2 rounded" style="background-color: #f8fafc; border: 1px solid #edf2f7;   ">
-                                            <div class="d-flex align-items-center gap-2" style="min-width: 0;">
+                                        <div class="comp-alt-item d-flex align-items-center justify-content-between p-2 rounded" style="background-color: #f8fafc; border: 1px solid #edf2f7;">
+                                            <a href="{{ $altUrl }}" class="comp-alt-link d-flex align-items-center gap-2" title="{{ $altName }}">
                                                 <div class="top-product-medium-logo" style="width: 34px; height: 34px; flex-shrink: 0;">
                                                     <x-business-logo :business="$alt" :name="$altName" />
                                                 </div>
                                                 <div style="min-width: 0;">
-                                                    <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $alt->translations->first()?->slug ?? $alt->slug]) }}" style="font-size: 13.5px; font-weight: 600; color: #002347; text-decoration: none; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="{{ $altName }}">
+                                                    <span class="comp-alt-name" style="font-size: 13.5px; font-weight: 600; color: #002347; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                                                         {{ $altName }}
-                                                    </a>
+                                                    </span>
                                                     @if($altRating > 0)
                                                         <div class="d-flex align-items-center gap-1" style="font-size: 11px; color: #64748b;">
                                                             <i class="fas fa-star text-warning" style="font-size: 10px;"></i>
@@ -1723,7 +1758,7 @@
                                                         </div>
                                                     @endif
                                                 </div>
-                                            </div>
+                                            </a>
 
                                             <button type="button" 
                                                     class="alt-add-to-comp-btn flex-shrink-0 ms-2" 
