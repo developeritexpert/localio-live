@@ -1,5 +1,6 @@
 <?php
     $lang_id = $lang_id ?? getCurrentLanguageID();
+    $headerCategoryUrl ??= \App\Services\PublicHeaderData::categoryUrls(app()->getLocale());
     if (!isset($headerLogo)) {
         $headerLogo = \App\Models\HeaderContent::where([['lang_id', 1], ['meta_key', 'header_logo']])->first();
     }
@@ -153,10 +154,7 @@
                                     @endphp
                                     @if($headerCategoryTrans && !empty($headerCategorySlug) && !empty($headerCategoryName))
                                     <li class="menu-item">
-                                        <a href="{{ route('category.detail', [
-                                                    'locale' => app()->getLocale(),
-                                                    'slug' => $headerCategorySlug
-                                                ]) }}">
+                                        <a href="{{ $headerCategoryUrl($headerCategorySlug) }}">
                                             {{ $headerCategoryName }}
                                         </a>
                                     </li>
@@ -347,10 +345,7 @@
                                     $isCatActive = !empty($catSlug) && (request()->is('*' . $catSlug . '*') || (request()->segment(2) === $catSlug) || (request()->segment(3) === $catSlug));
                                 @endphp
                                 @if(!empty($catSlug) && !empty($catName))
-                                <a href="{{ route('category.detail', [
-                                            'locale' => app()->getLocale(),
-                                            'slug' => $catSlug
-                                        ]) }}"
+                                <a href="{{ $headerCategoryUrl($catSlug) }}"
                                    class="mobile-cat-nav-link {{ $isCatActive ? 'active' : '' }}">
                                     {{ $catName }}
                                 </a>
@@ -490,7 +485,7 @@ function msp_backToMain() {
 <button type="button" class="mobile-sidebar-close" aria-label="Close menu"><i class="fa-solid fa-xmark"></i></button>
 </div>
 <div class="mobile-subcat-body" id="mobile-subcat-body"></div>
-<template id="mobile-subcat-panes-tpl">@foreach($sidebarCategories as $cat)@if($cat->translation)<div class="mobile-subcat-pane" id="mobile-subcat-pane-{{ $cat->id }}" style="display: none;"><div class="mobile-subcat-parent-heading"><a href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $cat->translation->slug]) }}" class="mobile-subcat-parent-link">{{ $cat->translation->name }}</a></div><ul class="mobile-subcat-items-list">@foreach($cat->subCategories as $subCat)@if($subCat->translation)<li><a href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $subCat->translation->slug]) }}">{{ $subCat->translation->name }}</a></li>@endif @endforeach</ul></div>@endif @endforeach</template>
+<template id="mobile-subcat-panes-tpl">@foreach($sidebarCategories as $cat)@if($cat->translation)<div class="mobile-subcat-pane" id="mobile-subcat-pane-{{ $cat->id }}" style="display: none;"><div class="mobile-subcat-parent-heading"><a href="{{ $headerCategoryUrl($cat->translation->slug) }}" class="mobile-subcat-parent-link">{{ $cat->translation->name }}</a></div><ul class="mobile-subcat-items-list">@foreach($cat->subCategories as $subCat)@if($subCat->translation)<li><a href="{{ $headerCategoryUrl($subCat->translation->slug) }}">{{ $subCat->translation->name }}</a></li>@endif @endforeach</ul></div>@endif @endforeach</template>
 </div>
 </div>
 </div>
