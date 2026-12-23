@@ -1336,19 +1336,19 @@ class ContentGenerationController extends Controller
     /**
      * Single-pass queue summary for business content fields.
      *
-     * @return array{completed: array<int, int>, busy: array<int, int>}
+     * @return array<int, string> Business ID to processing, completed or inactive.
      */
-    private function getBusinessQueueStateIds(): array
+    private function businessQueueStates(): array
     {
         $fields = self::CONTENT_FIELDS;
         $placeholders = implode(',', array_fill(0, count($fields), '?'));
         $params = array_merge(['business'], $fields);
 
+        $states = array_fill_keys(app(BatchWorkQueue::class)->pendingCreationIds(), 'processing');
         $rows = DB::select("
             SELECT resource_id,
                    SUM(CASE WHEN completed_cnt > 0 THEN 1 ELSE 0 END) AS completed_fields,
-                   MAX(CASE WHEN latest_status IN ('pending', 'processing') THEN 1 ELSE 0 END) AS has_active,
-                   MAX(CASE WHEN latest_status = 'failed' THEN 1 ELSE 0 END) AS has_failed
+                   MAX(CASE WHEN latest_status IN ('pending', 'processing') THEN 1 ELSE 0 END) AS has_active
             FROM (
                 SELECT resource_id,
                        content_field,
@@ -1363,19 +1363,16 @@ class ContentGenerationController extends Controller
         ", $params);
 
         $fieldCount = count($fields);
-        $completed = [];
-        $busy = [];
-
         foreach ($rows as $row) {
-            $bizId = (int) $row->resource_id;
-            if ((int) $row->completed_fields >= $fieldCount) {
-                $completed[] = $bizId;
-            } elseif ((int) $row->has_active === 1 && (int) $row->has_failed === 0) {
-                $busy[] = $bizId;
-            }
+            $id = (int) $row->resource_id;
+            $states[$id] = match (true) {
+                isset($states[$id]), (int) $row->has_active === 1 => 'processing',
+                (int) $row->completed_fields >= $fieldCount => 'completed',
+                default => 'inactive', // Failed or partial results remain available in All Businesses.
+            };
         }
 
-        return ['completed' => $completed, 'busy' => $busy];
+        return $states;
     }
 
     /**
@@ -1463,14 +1460,13 @@ class ContentGenerationController extends Controller
         $query = Business::query()->select('businesses.id');
         $this->applyBusinessListFilters($request, $query);
 
-        $state = $this->getBusinessQueueStateIds();
-        $excludeIds = array_values(array_unique(array_merge($state['completed'], $state['busy'])));
+        $queued = app(BatchWorkQueue::class)->pendingCreationIds();
 
-        if (!empty($excludeIds)) {
-            $query->whereNotIn('businesses.id', $excludeIds);
-        }
-
-        return $query;
+        return $query->whereIntegerNotInRaw('businesses.id', $queued)
+            ->whereNotIn('businesses.id', AiContentQueue::select('resource_id')
+                ->where('resource_type', 'business')
+                ->whereNotNull('resource_id')
+                ->whereIn('content_field', self::CONTENT_FIELDS));
     }
 
     public function businesses(Request $request)
@@ -1478,11 +1474,7 @@ class ContentGenerationController extends Controller
         $fields = self::CONTENT_FIELDS;
 
         // Single-pass queue state eliminates 5 repeated full scans of ai_content_queue.
-        $queueState = $this->getBusinessQueueStateIds();
-        $completedIds = $queueState['completed'];
-        $busyIds = $queueState['busy'];
-        $completedMap = array_flip($completedIds);
-        $busyMap = array_flip($busyIds);
+        $states = $this->businessQueueStates();
 
         $baseQuery = Business::query();
         $joinProCon = $this->hasProConFilterOrSort($request);
@@ -1491,26 +1483,24 @@ class ContentGenerationController extends Controller
         }
         $this->applyBusinessListFilters($request, $baseQuery, $joinProCon);
 
-        // Compute Pending / Completed / All / Submittable counts from one lightweight ID scan.
-        $filteredIds = (clone $baseQuery)->pluck('businesses.id');
-        $allCount = $filteredIds->count();
-        $completedCount = 0;
-        $busyCount = 0;
-        foreach ($filteredIds as $id) {
-            $bizId = (int) $id;
-            if (isset($completedMap[$bizId])) {
-                $completedCount++;
-            } elseif (isset($busyMap[$bizId])) {
-                $busyCount++;
-            }
-        }
-        $pendingCount = $allCount - $completedCount;
-        $submittablePendingCount = $pendingCount - $busyCount;
-
         $activeTab = $request->get('tab', 'pending');
-        if (!in_array($activeTab, ['pending', 'completed', 'all'])) {
+        if (!in_array($activeTab, ['pending', 'processing', 'completed', 'all'], true)) {
             $activeTab = 'pending';
         }
+
+        $counts = ['pending' => 0, 'processing' => 0, 'completed' => 0, 'inactive' => 0];
+        $tabIds = [];
+        foreach ((clone $baseQuery)->pluck('businesses.id') as $id) {
+            $state = $states[$id] ?? 'pending';
+            $counts[$state]++;
+            if ($activeTab === $state) {
+                $tabIds[] = $id;
+            }
+        }
+        $allCount = array_sum($counts);
+        $pendingCount = $submittablePendingCount = $counts['pending'];
+        $processingCount = $counts['processing'];
+        $completedCount = $counts['completed'];
 
         $selectColumns = [
             'businesses.id',
@@ -1538,16 +1528,8 @@ class ContentGenerationController extends Controller
                 },
             ]);
 
-        if ($activeTab === 'pending') {
-            if (!empty($completedIds)) {
-                $query->whereNotIn('businesses.id', $completedIds);
-            }
-        } elseif ($activeTab === 'completed') {
-            if (empty($completedIds)) {
-                $query->whereRaw('1 = 0');
-            } else {
-                $query->whereIn('businesses.id', $completedIds);
-            }
+        if ($activeTab !== 'all') {
+            $query->whereIntegerInRaw('businesses.id', $tabIds);
         }
 
         $sort = $request->get('sort', 'id');
@@ -1644,7 +1626,7 @@ class ContentGenerationController extends Controller
         return view('Admin.content-generation.businesses', compact(
             'recentImports',
             'businesses', 'fieldStatusMap', 'categories', 'fields', 'configuredPrompts', 'lastPollAt', 'batchSize',
-            'activeTab', 'pendingCount', 'completedCount', 'allCount', 'perPage', 'submittablePendingCount',
+            'activeTab', 'pendingCount', 'processingCount', 'completedCount', 'allCount', 'perPage', 'submittablePendingCount', 'states',
             'sort', 'direction'
         ));
     }

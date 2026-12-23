@@ -81,6 +81,19 @@ final class BatchWorkQueue
         return !in_array($task['status'], self::ACTIVE, true) && $task['updated'] + self::RETENTION <= time();
     }
 
+    /** Businesses accepted for manual creation before their queue rows exist. */
+    public function pendingCreationIds(): array
+    {
+        foreach ($this->tasks() as $task) {
+            if ($task['kind'] === 'create' && in_array($task['status'], self::ACTIVE, true)) {
+                // enqueue() allows only one active creation task across administrators.
+                return array_slice($task['ids'], $task['cursor']);
+            }
+        }
+
+        return [];
+    }
+
     public function history(int $owner): array
     {
         $rows = [];

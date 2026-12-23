@@ -95,7 +95,13 @@ INSERT INTO ai_content_queue (resource_id,resource_type,content_field,status,upd
 SQL);
 $method = new ReflectionMethod($controller, 'submittableBusinesses');
 $eligible = $method->invoke($controller, Illuminate\Http\Request::create('/'))->orderBy('id')->pluck('id')->all();
-verifyImport($eligible === DB::table('businesses')->where('id', '>', 1)->orderBy('id')->pluck('id')->all(), 'latest queue status, failed override and untouched entries');
+verifyImport($eligible === DB::table('businesses')->where('id', '>', 3)->orderBy('id')->pluck('id')->all(), 'only never-submitted businesses are pending');
+$work = app(App\Services\BatchWorkQueue::class);
+$taskId = $work->enqueue(42, 'create', [4, 5], ['size' => 1, 'fields' => ['usps']]);
+$remaining = $method->invoke($controller, Illuminate\Http\Request::create('/'))->orderBy('id')->pluck('id')->all();
+verifyImport($remaining === array_values(array_diff($eligible, [4, 5])), 'queued manual submissions excluded before batch creation');
+$work->action(42, $taskId, 'cancel');
+verifyImport($work->pendingCreationIds() === [], 'cancelled submissions released');
 echo "Dashboard checks passed\n";
 
 $zips = new BatchZipImportService();
