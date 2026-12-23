@@ -78,7 +78,7 @@
                             </div>
                             <div class="col-lg-4 mt-4 mt-md-0 text-start">
                                 <div class="mb-4">
-                                    <x-review-breakdown-card :business="$business" :showDetailedRatings="false" />
+                                    <x-review-breakdown-card :business="$business" :showDetailedRatings="false" :showRecommend="false" />
                                 </div>
                             </div>
                         </div>
@@ -1333,7 +1333,7 @@
     @endif
 
     <!-- Discussions Section (From business details page) -->
-    <section class="business-discussions-sec py-5" id="sectionDiscussions">
+    <section class="business-discussions-sec py-5" id="sectionDiscussions" style="background: #f7f9fb; border-top: 1px solid #e2e8f0;">
         <div class="container">
         @php
             $totalDiscsCount = $business->discussions()->where('status', 'active')->count();

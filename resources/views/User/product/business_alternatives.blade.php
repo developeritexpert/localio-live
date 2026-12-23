@@ -111,7 +111,7 @@
                 </div>
             </div>
             <div class="col-md-4 col-12 text-start mt-md-0 mt-3">
-                <x-review-breakdown-card :business="$business" :showDetailedRatings="false" />
+                <x-review-breakdown-card :business="$business" :showDetailedRatings="false" :showRecommend="false" />
             </div>
         </div>
     </div>
