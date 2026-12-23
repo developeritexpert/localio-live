@@ -49,7 +49,7 @@ function getAdminLangCode()
     }
 
     try {
-        if (class_exists(Redis::class)) {
+        if (\App\Services\InterestTracker::canUseRedis()) {
             $redisCode = Redis::get('admin_lang_code');
             if (!empty($redisCode)) {
                 Session::put('admin_lang_code', $redisCode);
@@ -57,7 +57,9 @@ function getAdminLangCode()
             }
         }
     } catch (\Throwable $e) {
-        // Silently catch Redis connection/server errors
+        if (\App\Services\InterestTracker::isRedisUnavailableException($e)) {
+            \App\Services\InterestTracker::tripRedisBackoff($e);
+        }
     }
 
     return getCurrentLocale('lang_code') ?: 'en-us';
@@ -74,7 +76,7 @@ function getAdminLangId()
     }
 
     try {
-        if (class_exists(Redis::class)) {
+        if (\App\Services\InterestTracker::canUseRedis()) {
             $redisId = Redis::get('admin_lang_id');
             if (!empty($redisId)) {
                 Session::put('admin_lang_id', (int) $redisId);
@@ -82,7 +84,9 @@ function getAdminLangId()
             }
         }
     } catch (\Throwable $e) {
-        // Silently catch Redis connection/server errors
+        if (\App\Services\InterestTracker::isRedisUnavailableException($e)) {
+            \App\Services\InterestTracker::tripRedisBackoff($e);
+        }
     }
 
     $code = getAdminLangCode();
@@ -105,12 +109,14 @@ function setAdminLanguage($langCode, $langId)
     Session::put('admin_lang_id', (int) $langId);
 
     try {
-        if (class_exists(Redis::class)) {
+        if (\App\Services\InterestTracker::canUseRedis()) {
             Redis::set('admin_lang_code', $langCode);
             Redis::set('admin_lang_id', (int) $langId);
         }
     } catch (\Throwable $e) {
-        // Silently catch Redis connection/server errors
+        if (\App\Services\InterestTracker::isRedisUnavailableException($e)) {
+            \App\Services\InterestTracker::tripRedisBackoff($e);
+        }
     }
 }
 
