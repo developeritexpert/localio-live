@@ -1,5 +1,6 @@
 <div>
 <div>
+@include('User.partials.business_listing_card_styles')
 @push('styles')
 @include('User.partials.business_detail_styles')
 <style>
@@ -28,174 +29,6 @@
         .top-rated-heading-sec.is-subpage h1 {
             margin-bottom: 0 !important;
         }
-
-/* new temp css according to doc : for innitial card display (category & subcategory pages only) */
-.cat_pg .automotive-card .cat-card-header-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 20px;
-    width: 100%;
-}
-.cat_pg .automotive-card .cat-card-logo-col {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: flex-start;
-}
-.cat_pg .automotive-card .top-product-logo {
-    width: 84px;
-    height: 84px;
-    border-radius: 10px;
-}
-.cat_pg .automotive-card .top-product-logo .business-initial-logo {
-    background-color: #d7e8ff;
-    color: #1668f3;
-    font-size: 44px;
-    font-weight: 700;
-    border-radius: 10px;
-}
-.cat_pg .automotive-card .cat-card-body-col {
-    flex: 1 1 0%;
-    min-width: 0;
-    border-left: 1px solid #e2e8f0;
-    padding-left: 20px;
-    text-align: left;
-}
-.cat_pg .automotive-card .cat-card-body-col .head {
-    font-size: 22px;
-    font-weight: 700;
-    color: #002347;
-    line-height: 1.25;
-    margin: 0 0 4px 0;
-    text-align: left;
-}
-.cat_pg .automotive-card .cat-card-body-col .rating-group {
-    gap: 8px !important;
-    margin-bottom: 10px;
-    flex-wrap: wrap;
-}
-.cat_pg .automotive-card .cat-card-body-col .rate_box_num {
-    font-size: 16px;
-    font-weight: 700;
-    color: #002347;
-    line-height: 1;
-}
-.cat_pg .automotive-card .cat-card-body-col .rating-stars {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    line-height: 1;
-}
-.cat_pg .automotive-card .cat-card-body-col .rating-stars i {
-    font-size: 18px !important;
-    line-height: 1;
-}
-.cat_pg .automotive-card .cat-card-body-col .rate_box_count {
-    font-size: 14px;
-    font-weight: 500;
-    color: #334155;
-    line-height: 1;
-}
-.cat_pg .automotive-card .cat-card-short-desc {
-    font-size: 14px;
-    color: #334155;
-    line-height: 1.55;
-    text-align: left;
-    margin: 0;
-    width: 100%;
-}
-.cat_pg .automotive-card .rgt_rgt_bx .auto-choice-btn {
-    margin-top: 0 !important;
-}
-.cat_pg .automotive-card .rgt_rgt_bx:not(:has(.text-center)) {
-    justify-content: center !important;
-    margin-top: 0 !important;
-}
-.cat_pg .automotive-card .blue-chkbox {
-    padding: 12px 20px;
-}
-.cat_pg .automotive-card .blue-chkbox label {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 16px;
-    font-weight: 600;
-    color: #002347;
-    line-height: 1;
-    margin: 0;
-    cursor: pointer;
-}
-.cat_pg .automotive-card .blue-chkbox label::before {
-    width: 20px !important;
-    height: 20px !important;
-    padding: 0 !important;
-    margin-right: 0 !important;
-    border: 1.5px solid #cbd5e1;
-    border-radius: 4px;
-    flex-shrink: 0;
-}
-.cat_pg .automotive-card .blue-chkbox input:checked + label::after {
-    top: 50%;
-    left: 7px;
-    width: 6px;
-    height: 11px;
-    margin-top: -7px;
-    border-width: 0 2px 2px 0;
-    transform: rotate(45deg);
-}
-.cat_pg .automotive-card .blue-heart .wishlist button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-}
-.cat_pg .automotive-card .blue-heart .wishlist button i {
-    font-size: 20px !important;
-}
-@media (max-width: 767.98px) {
-    .cat_pg .automotive-card .cat-card-header-row {
-        gap: 14px;
-    }
-    .cat_pg .automotive-card .top-product-logo {
-        width: 64px;
-        height: 64px;
-        border-radius: 8px;
-    }
-    .cat_pg .automotive-card .top-product-logo .business-initial-logo {
-        font-size: 32px;
-        border-radius: 8px;
-    }
-    .cat_pg .automotive-card .cat-card-body-col {
-        padding-left: 14px;
-    }
-    .cat_pg .automotive-card .cat-card-body-col .head {
-        font-size: 18px;
-    }
-    .cat_pg .automotive-card .cat-card-body-col .rate_box_num {
-        font-size: 15px;
-    }
-    .cat_pg .automotive-card .cat-card-body-col .rating-stars i {
-        font-size: 15px !important;
-    }
-    .cat_pg .automotive-card .cat-card-body-col .rate_box_count {
-        font-size: 13px;
-    }
-    .cat_pg .automotive-card .blue-chkbox label {
-        font-size: 15px;
-    }
-    .cat_pg .automotive-card .blue-chkbox label::before {
-        width: 18px !important;
-        height: 18px !important;
-    }
-    .cat_pg .automotive-card .blue-chkbox input:checked + label::after {
-        left: 6px;
-        width: 5px;
-        height: 10px;
-        margin-top: -6px;
-    }
-    .cat_pg .automotive-card .blue-heart .wishlist button i {
-        font-size: 18px !important;
-    }
-}
 
     </style>
 @endpush
@@ -883,7 +716,7 @@
                                 @endif
                                 @if (!empty($products))
                                 @foreach ($products as $index => $item)
-                                <div class="automotive-card"
+                                <div class="automotive-card business-listing-card"
                                     wire:key="product-{{ $item->id }}">
                                     <div class="auto-choice-card" style="position: relative; ">
                                         @php
@@ -934,8 +767,8 @@
                                                     <!-- Logo, Title, Rating & Short Description -->
                                                     <div class="auto-choice-hd"
                                                         style="border: none; padding: 0; margin-bottom: 0;">
-                                                        <div class="cat-card-header-row">
-                                                            <div class="cat-card-logo-col">
+                                                        <div class="biz-card-header-row">
+                                                            <div class="biz-card-logo-col">
                                                                 <a
                                                                     href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations->first()->slug]) }}">
                                                                     <div class="top-product-logo">
@@ -943,7 +776,7 @@
                                                                     </div>
                                                                 </a>
                                                             </div>
-                                                            <div class="cat-card-body-col">
+                                                            <div class="biz-card-body-col">
                                                                 <div class="inn_h">
                                                                     <div class="sl_main">
                                                                         <p class="head">
@@ -976,7 +809,7 @@
                                                                 </div>
                                                                 @endif
                                                                 @if(!empty($item->translations->first()->short_description))
-                                                                <div class="cat-card-short-desc">
+                                                                <div class="biz-card-short-desc">
                                                                     {{ $item->translations->first()?->short_description ?? "" }}
                                                                 </div>
                                                                 @endif

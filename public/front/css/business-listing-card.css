@@ -1,0 +1,208 @@
+/* Reusable Business Listing Card Styles
+ * Applied across category, subcategory, feature, top-rated, and alternatives pages.
+ */
+.business-listing-card .biz-card-header-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 20px;
+    width: 100%;
+}
+
+.business-listing-card .biz-card-logo-col {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: flex-start;
+}
+
+.business-listing-card .top-product-logo {
+    width: 84px;
+    height: 84px;
+    border-radius: 10px;
+}
+
+.business-listing-card .top-product-logo .business-initial-logo {
+    background-color: #D9E7FE;
+    color: #007BFF;
+    font-size: 44px;
+    font-weight: 700;
+    border-radius: 10px;
+}
+
+.business-listing-card .biz-card-body-col {
+    flex: 1 1 0%;
+    min-width: 0;
+    border-left: 1px solid #e2e8f0;
+    padding-left: 20px;
+    text-align: left;
+}
+
+.business-listing-card .biz-card-body-col .inn_h {
+    margin-bottom: 4px;
+}
+
+.business-listing-card .biz-card-body-col .head {
+    font-size: 22px;
+    font-weight: 700;
+    color: #002347;
+    line-height: 1.25;
+    margin: 0;
+    text-align: left;
+}
+
+.business-listing-card .biz-card-body-col .rating-group {
+    display: flex;
+    align-items: center;
+    gap: 8px !important;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+}
+
+.business-listing-card .biz-card-body-col .rate_box_num {
+    font-size: 16px;
+    font-weight: 600;
+    color: #002347;
+    line-height: 1;
+}
+
+.business-listing-card .biz-card-body-col .rating-stars {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    line-height: 1;
+}
+
+.business-listing-card .biz-card-body-col .rating-stars i {
+    font-size: 18px !important;
+    line-height: 1;
+}
+
+.business-listing-card .biz-card-body-col .rate_box_count {
+    font-size: 14px;
+    font-weight: 500;
+    color: #334155;
+    line-height: 1;
+}
+
+.business-listing-card .biz-card-short-desc {
+    font-size: 14px;
+    color: #334155;
+    line-height: 1.55;
+    text-align: left;
+    margin: 0;
+    width: 100%;
+}
+
+.business-listing-card .rgt_rgt_bx .auto-choice-btn {
+    margin-top: 0 !important;
+}
+
+.business-listing-card .rgt_rgt_bx:not(:has(.text-center)) {
+    justify-content: center !important;
+    margin-top: 0 !important;
+}
+
+.business-listing-card .blue-chkbox {
+    padding: 12px 20px;
+    left: auto !important;
+    right: auto !important;
+}
+
+.business-listing-card .blue-chkbox label {
+    position: relative;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px;
+    font-size: 16px;
+    font-weight: 600;
+    color: #002347;
+    line-height: 1;
+    margin: 0 !important;
+    cursor: pointer;
+}
+
+.business-listing-card .blue-chkbox label::before {
+    width: 20px !important;
+    height: 20px !important;
+    padding: 0 !important;
+    margin-right: 0 !important;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 4px;
+    flex-shrink: 0;
+}
+
+.business-listing-card .blue-chkbox input:checked + label::after {
+    top: 50%;
+    left: 7px;
+    width: 6px;
+    height: 11px;
+    margin-top: -7px;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+
+.business-listing-card .blue-heart .wishlist button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.business-listing-card .blue-heart .wishlist button i {
+    font-size: 20px !important;
+}
+
+@media (max-width: 767.98px) {
+    .business-listing-card .biz-card-header-row {
+        gap: 14px;
+    }
+
+    .business-listing-card .top-product-logo {
+        width: 64px;
+        height: 64px;
+        border-radius: 8px;
+    }
+
+    .business-listing-card .top-product-logo .business-initial-logo {
+        font-size: 32px;
+        border-radius: 8px;
+    }
+
+    .business-listing-card .biz-card-body-col {
+        padding-left: 14px;
+    }
+
+    .business-listing-card .biz-card-body-col .head {
+        font-size: 18px;
+    }
+
+    .business-listing-card .biz-card-body-col .rate_box_num {
+        font-size: 15px;
+    }
+
+    .business-listing-card .biz-card-body-col .rating-stars i {
+        font-size: 15px !important;
+    }
+
+    .business-listing-card .biz-card-body-col .rate_box_count {
+        font-size: 13px;
+    }
+
+    .business-listing-card .blue-chkbox label {
+        font-size: 15px;
+    }
+
+    .business-listing-card .blue-chkbox label::before {
+        width: 18px !important;
+        height: 18px !important;
+    }
+
+    .business-listing-card .blue-chkbox input:checked + label::after {
+        left: 6px;
+        width: 5px;
+        height: 10px;
+        margin-top: -6px;
+    }
+
+    .business-listing-card .blue-heart .wishlist button i {
+        font-size: 18px !important;
+    }
+}

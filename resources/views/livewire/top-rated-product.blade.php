@@ -1,5 +1,6 @@
 <div>
     <div>
+@include('User.partials.business_listing_card_styles')
 @push('styles')
 <style>
     [x-cloak] {
@@ -676,7 +677,7 @@
                             @if (!empty($products))
                             @php $topAffId = $this->topAffiliatedBusinessId; @endphp
                             @foreach ($products as $index => $item)
-                            <div class="automotive-card auto-bg" wire:key="product-{{ $item->id }}">
+                            <div class="automotive-card auto-bg business-listing-card" wire:key="product-{{ $item->id }}">
                                 <div class="auto-choice-card" style="position: relative; ">
                                     @php
                                     $detailSlug = $item->translations()->first()->slug;
@@ -727,17 +728,19 @@
                                             <!-- Left Column -->
                                             <div
                                                 style="flex: 1 1 0%; display: flex; flex-direction: column; justify-content: flex-start;">
-                                                <!-- Logo & Title -->
+                                                <!-- Logo, Title, Rating & Short Description -->
                                                 <div class="auto-choice-hd"
                                                     style="border: none; padding: 0; margin-bottom: 0;">
-                                                    <div class="inn_sl_hed" style="width: 100%;">
-                                                        <a
-                                                            href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $detailSlug]) }}">
-                                                            <div class="top-product-logo">
-                                                                <x-business-logo :business="$item" />
-                                                            </div>
-                                                        </a>
-                                                        <div class="sl_h">
+                                                    <div class="biz-card-header-row">
+                                                        <div class="biz-card-logo-col">
+                                                            <a
+                                                                href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $detailSlug]) }}">
+                                                                <div class="top-product-logo">
+                                                                    <x-business-logo :business="$item" />
+                                                                </div>
+                                                            </a>
+                                                        </div>
+                                                        <div class="biz-card-body-col">
                                                             <div class="inn_h">
                                                                 <div class="sl_main">
                                                                     <p class="head">
@@ -750,41 +753,32 @@
                                                                 </div>
                                                             </div>
                                                             @if($item->should_show_rating)
-                                                            <div class="rating-group  d-flex flex-col-mob">
-                                                                <span class="rate_box_num"
-                                                                    style="">{{ formatRating($item->display_rating) }}</span>
-                                                                <div class="">
-                                                                    <div class="rating-stars " style="gap:1px;">
-                                                                        @for ($i = 1; $i <= 5; $i++) @if ($i
-                                                                            <=floor($item->display_rating))
-                                                                            <i class="fas fa-star text-warning"></i>
-                                                                            @elseif ($i - 0.5 <= $item->display_rating)
-                                                                                <i
-                                                                                    class="fas fa-star-half-alt text-warning"></i>
-                                                                                @else
-                                                                                <i class="far fa-star text-warning"></i>
-                                                                                @endif
-                                                                                @endfor
-                                                                    </div>
+                                                            <div class="rating-group d-flex align-items-center">
+                                                                <span class="rate_box_num">{{ formatRating($item->display_rating) }}</span>
+                                                                <div class="rating-stars">
+                                                                    @for ($i = 1; $i <= 5; $i++) @if ($i
+                                                                        <=floor($item->display_rating))
+                                                                        <i class="fas fa-star text-warning"></i>
+                                                                        @elseif ($i - 0.5 <= $item->display_rating)
+                                                                            <i class="fas fa-star-half-alt text-warning"></i>
+                                                                        @else
+                                                                            <i class="far fa-star text-warning"></i>
+                                                                        @endif
+                                                                    @endfor
                                                                 </div>
                                                                 @if($item->should_show_review_count)
-                                                                <span class="" style="">
-                                                                    ({{ $item->approved_reviews_count }})
-                                                                </span>
+                                                                <span class="rate_box_count">({{ $item->approved_reviews_count }})</span>
                                                                 @endif
+                                                            </div>
+                                                            @endif
+                                                            @if(!empty($item->translations->first()->short_description))
+                                                            <div class="biz-card-short-desc">
+                                                                {{ $item->translations->first()->short_description }}
                                                             </div>
                                                             @endif
                                                         </div>
                                                     </div>
                                                 </div>
-
-                                                <!-- Short Description -->
-                                                @if(!empty($item->translations->first()->short_description))
-                                                <div class="mb-3 mt-1 text-start"
-                                                    style="font-size: 14px; color: #002347; width: 100%;">
-                                                    {{ $item->translations->first()->short_description }}
-                                                </div>
-                                                @endif
 
                                                 <!-- Features -->
                                                 @if (!empty($item->is_affiliate))
