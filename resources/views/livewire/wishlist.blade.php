@@ -1,7 +1,6 @@
 <div class="wishlist">
     @once
     <style>
-        .social_wishlist_btn .wishlist button i { position: relative; top: 1px; font-size: 14px; left: 1px; }
         .blue-heart .wishlist button i { position: relative; top: 0px; left: 0px; color: var(--color-primary-blue); font-size: 14px; }
     </style>
     @endonce

@@ -2,10 +2,10 @@
 
 namespace App\Livewire;
 
+use App\Services\BusinessPaginator;
 use App\Models\Business;
 use App\Models\Category;
 use App\Models\Filter;
-use App\Models\FilterType;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -41,29 +41,23 @@ class CategoryPage extends Component
     public $selectedCriteriaRatings = [];
     public $availableCriteria = [];
     public $filters = [];
-    public $filterTypes = [];
+    public $optionRanges = [];
     public $activeFilters = [];
     public $isPriceFilterActive = false;
     public $sortBy = 'highest_rated';
     public $showSortDropdown = false;
 
     // Results properties
-    public $productsCount = 0;
+    public $hasMoreProducts = false;
     public $noMatchingProducts = false;
     public $page = 1;
 
-    // Configure URL parameters - page is now path-based
-    protected $queryString = [
-        'selectedOptions' => ['except' => []],
-        'selectedFeatures' => ['except' => []],
-        'selectedSubCategories' => ['except' => []],
-        'searchTerm' => ['except' => ''],
-        'selectedRatings' => ['except' => []],
-        'selectedCriteriaRatings' => ['except' => []],
-        'minPrice' => ['except' => 0],
-        'maxPrice' => ['except' => 5000],
-        'sortBy' => ['except' => 'highest_rated'],
+    // Path pagination and filters share a single browser history entry.
+    private const SORTS = [
+        'highest_rated', 'most_reviewed', 'most_recommended',
+        'price_low_high', 'price_high_low', 'name_a_z', 'name_z_a',
     ];
+    public $defaultOptions = [];
 
     public $feature_slug = null;
     public $parent_slug = null;
@@ -129,33 +123,77 @@ class CategoryPage extends Component
             }
         }
 
-        // Load filter types
-        $this->filterTypes = FilterType::pluck('slug', 'id')->toArray();
-
         // Initialize price range from database
         $this->initializePriceRange();
 
         // Load filters
         $this->loadFilters();
-        // Load default filter options
-        $this->loadDefaultFilterOptions();
-        $this->loadAvailableFeatures();
-        // Update active filters if there are URL parameters
-        if (!empty($this->selectedOptions)) {
-            $this->updateActiveFilters();
-        }
-
-        // Set the page in the paginator
-        if ($this->page > 1) {
-            $this->setPage($this->page);
-        }
-
         // Check if this is a parent category
         if (is_null($this->category->parent_id)) {
             $this->loadParentCategoryData();
             if (count($this->subCategories) > 0) {
                 $this->isParentCategory = true;
             }
+        }
+        $this->loadDefaultFilterOptions();
+        $this->defaultOptions = $this->selectedOptions;
+        $this->loadAvailableFeatures();
+        $this->applyListingState(request()->query(), $this->page);
+    }
+
+    private function applyListingState(array $params, int $page): void
+    {
+        $this->page = max(1, $page);
+        $this->setPage($this->page);
+        $this->sortBy = in_array($params['sortBy'] ?? null, self::SORTS, true)
+            ? $params['sortBy'] : 'highest_rated';
+        $this->searchTerm = is_string($params['searchTerm'] ?? null) ? $params['searchTerm'] : '';
+        $ids = static fn ($values) => array_values(array_unique(array_map('strval',
+            array_filter((array) $values, fn ($v) => is_scalar($v) && ctype_digit((string) $v) && (int) $v > 0))));
+        $this->selectedRatings = array_values(array_intersect($ids($params['selectedRatings'] ?? []), range(1, 5)));
+        $this->selectedCriteriaRatings = [];
+        foreach ((array) ($params['selectedCriteriaRatings'] ?? []) as $criterion => $rating) {
+            if (ctype_digit((string) $criterion) && is_numeric($rating) && $rating >= 1 && $rating <= 5) {
+                $this->selectedCriteriaRatings[$criterion] = (int) $rating;
+            }
+        }
+        $this->selectedSubCategories = $this->isParentCategory
+            ? array_values(array_intersect($ids($params['selectedSubCategories'] ?? []), $this->childIds())) : [];
+        $this->selectedFeatures = $this->allowedFeatureIds($ids($params['selectedFeatures'] ?? []));
+        $this->optionRanges = [];
+        foreach ((array) ($params['optionRanges'] ?? []) as $id => $range) {
+            if (is_array($range) && is_numeric($range[0] ?? null) && is_numeric($range[1] ?? null)) {
+                $this->applyOptionRange((int) $id, (float) $range[0], (float) $range[1]);
+            }
+        }
+        $this->selectedOptions = $ids($params['selectedOptions'] ?? $this->defaultOptions);
+        $this->updateActiveFilters();
+        $this->minPrice = is_numeric($params['minPrice'] ?? null) ? (int) $params['minPrice'] : 0;
+        $this->maxPrice = is_numeric($params['maxPrice'] ?? null) ? (int) $params['maxPrice'] : $this->maxPriceValue;
+        $this->updatePriceFilterState();
+        $this->memoizedProducts = null;
+        unset($this->products);
+    }
+
+    public function restoreListing(int $page, string $query): void
+    {
+        parse_str($query, $params);
+        $this->applyListingState($params, $page);
+        $this->dispatch('features-updated', selected: $this->selectedFeatures);
+    }
+
+    public function hydrate(): void
+    {
+        // Livewire restores the filter models without their localized relationships.
+        if ($this->isParentCategory) {
+            $this->subCategories->loadMissing(['translations' => fn ($q) => $q->where('lang_id', $this->lang_id)]);
+            return;
+        }
+        if ($this->filters instanceof \Illuminate\Database\Eloquent\Collection) {
+            $localized = fn ($q) => $q->where('language_id', $this->lang_id);
+            $this->filters->loadMissing([
+                'filterType', 'translations' => $localized, 'options.translations' => $localized,
+            ]);
         }
     }
 
@@ -177,18 +215,13 @@ class CategoryPage extends Component
         $maxVal = ($priceStats && $priceStats->max_price) ? max((int)ceil($priceStats->max_price), 100) : 5000;
         $this->maxPriceValue = $maxVal;
 
-        $hasMinParam = request()->has('minPrice') && (int)request('minPrice') > 0;
-        $hasMaxParam = request()->has('maxPrice') && (int)request('maxPrice') < $maxVal;
-
-        $this->minPrice = $hasMinParam ? (int)request('minPrice') : 0;
-        $this->maxPrice = request()->has('maxPrice') ? (int)request('maxPrice') : $maxVal;
-
-        $this->isPriceFilterActive = ($hasMinParam || $hasMaxParam);
     }
 
     public function updatePriceFilterState()
     {
         $maxLimit = $this->maxPriceValue ?: 5000;
+        $this->minPrice = max(0, min((int) $this->minPrice, $maxLimit));
+        $this->maxPrice = max($this->minPrice, min(is_numeric($this->maxPrice) ? (int) $this->maxPrice : $maxLimit, $maxLimit));
         $isMinActive = (int)$this->minPrice > 0;
         $isMaxActive = (int)$this->maxPrice < $maxLimit;
 
@@ -233,11 +266,9 @@ class CategoryPage extends Component
                 'translations' => function ($query) {
                     $query->where('language_id', $this->lang_id);
                 },
-                'options',
                 'options.translations' => function ($query) {
                     $query->where('language_id', $this->lang_id);
                 },
-                'options.filterType'
             ])
             ->orderBy('display_order')
             ->get();
@@ -360,10 +391,7 @@ class CategoryPage extends Component
                 $selectedIds = array_values(array_unique($selectedIds));
 
                 // Keep parent category businesses even when a subcategory is selected
-                $targetCategoryIds = array_merge(
-                    [(int) $this->category->id],
-                    $selectedIds
-                );
+                $targetCategoryIds = $selectedIds;
             } else {
                 // Parent + all child categories
                 $targetCategoryIds = array_merge(
@@ -413,9 +441,15 @@ class CategoryPage extends Component
         }
 
         // Filter by secondary / user-selected features
-        $secondaryFeatIds = array_values(array_filter($this->selectedFeatures, function($id) {
-            return !empty($id) && (int)$id !== (int)$this->locked_feature_id;
-        }));
+        $secondaryFeatIds = [];
+        if ($this->selectedFeatures) {
+            $selected = array_flip($this->selectedFeatures);
+            foreach ($this->getAvailableFeaturesProperty() as $feature) {
+                if (isset($selected[$feature['id']])) {
+                    array_push($secondaryFeatIds, ...$feature['ids']);
+                }
+            }
+        }
         if (!empty($secondaryFeatIds)) {
             $query->whereHas('features', function ($q) use ($secondaryFeatIds) {
                 $q->whereIn('features.id', $secondaryFeatIds);
@@ -442,7 +476,7 @@ class CategoryPage extends Component
                     });
             });
         // Apply search filter if exists
-        if (!empty($this->searchTerm)) {
+        if ($this->searchTerm !== '') {
             $query->whereHas('translations', function ($q) {
                 $q->where('lang_id', $this->lang_id)
                     ->where(function ($sq) {
@@ -474,33 +508,9 @@ class CategoryPage extends Component
             }
         }
         // Group selected options by filter ID for more accurate filtering
-        $groupedOptions = [];
-        foreach ($this->selectedOptions as $optionId) {
-            foreach ($this->filters as $filter) {
-                foreach ($filter->options as $option) {
-                    if ($option->id == $optionId) {
-                        $filterId = $filter->id;
-                        if (!isset($groupedOptions[$filterId])) {
-                            $groupedOptions[$filterId] = [
-                                'type' => $filter->filterType ? $filter->filterType->slug : 'checkbox',
-                                'options' => []
-                            ];
-                        }
-                        $groupedOptions[$filterId]['options'][] = $optionId;
-                        break 2;
-                    }
-                }
-            }
-        }
-
-        // Apply filter options - using subqueries for proper filtering of business products
-        foreach ($groupedOptions as $filterId => $filterData) {
-            $query->whereHas('products', function ($productQuery) use ($filterId, $filterData) {
-                $productQuery->whereHas('filterOptions', function ($optionQuery) use ($filterId, $filterData) {
-                    $optionQuery->where('filter_id', $filterId)
-                        ->whereIn('filter_option_id', $filterData['options']);
-                });
-            });
+        // A single eligible product must satisfy all selected groups.
+        if ($this->selectedOptions || $this->optionRanges) {
+            $query->whereHas('products', $this->eligibleProducts());
         }
 
         $perPage = 10;
@@ -511,8 +521,6 @@ class CategoryPage extends Component
 
         if (!$this->isPriceFilterActive && in_array($sortBy, ['highest_rated', 'most_reviewed'], true)) {
             // Keep the ten-review threshold and ID tie-breaker used by resolveSortRating().
-            $totalCount = (clone $query)->count();
-            $currentPage = $this->clampPage($totalCount, $perPage);
             $rating = 'CASE WHEN approved_reviews_count >= 10 THEN ROUND(avg_rating, 1)
                 WHEN admin_rating > 0 THEN ROUND(admin_rating, 1) ELSE -1 END';
             $ordered = DB::query()->fromSub($ranking, 'ranked')
@@ -523,17 +531,17 @@ class CategoryPage extends Component
             } else {
                 $ordered->orderByRaw("$rating DESC")->orderByDesc('approved_reviews_count');
             }
-            $ids = $ordered->orderBy('id')->forPage($currentPage, $perPage)->pluck('id');
+            $paginator = BusinessPaginator::window($ordered->orderBy('id'), (int) $this->page, $perPage);
+            $ids = $paginator->getCollection();
         } else {
             // Preserve PHP's string comparisons and discount/renewal rules for the other sorts.
             $ranked = $this->rankCandidates($ranking, $sortBy);
-            $totalCount = $ranked->count();
-            $currentPage = $this->clampPage($totalCount, $perPage);
-            $ids = $ranked->forPage($currentPage, $perPage)->pluck('id');
+            $paginator = BusinessPaginator::window($ranked, (int) $this->page, $perPage);
+            $ids = $paginator->pluck('id');
         }
 
-        $this->productsCount = $totalCount;
-        $this->noMatchingProducts = $totalCount === 0;
+        $this->hasMoreProducts = $paginator->hasMorePages();
+        $this->noMatchingProducts = $paginator->isEmpty();
         $cards = Business::whereKey($ids->all())->frontendVisible($this->lang_id)
             ->with([
                 'translations' => fn($q) => $q->whereIn('lang_id', [$this->lang_id, 1])
@@ -543,23 +551,11 @@ class CategoryPage extends Component
                 'usps',
             ]);
         $this->addReviewStats($cards);
-        $this->addRecommendationCounts($cards, ['active']);
+        $this->addRecommendationCounts($cards, ['published', 'active']);
         $byId = $cards->get()->keyBy('id');
         $paginated = $ids->map(fn($id) => $byId->get($id))->filter()->values();
 
-        return $this->memoizedProducts = new \Illuminate\Pagination\LengthAwarePaginator(
-            $paginated,
-            $totalCount,
-            $perPage,
-            $currentPage,
-            ['path' => request()->url(), 'query' => request()->query()]
-        );
-    }
-
-    private function clampPage(int $count, int $perPage): int
-    {
-        $this->page = min(max(1, (int) $this->page), max(1, (int) ceil($count / $perPage)));
-        return $this->page;
+        return $this->memoizedProducts = $paginator->setCollection($paginated);
     }
 
     private function addReviewStats($query): void
@@ -582,6 +578,13 @@ class CategoryPage extends Component
     private function eligibleProducts(): \Closure
     {
         return function ($pq) {
+            foreach ($this->activeFilters as $filterId => $filter) {
+                if ($filter['options'] || isset($this->optionRanges[$filterId])) {
+                    $pq->whereHas('filterOptions', fn ($options) => $options
+                        ->where('filter_id', $filterId)
+                        ->whereIn('filter_option_id', array_keys($filter['options'])));
+                }
+            }
             $pq->with(['prices' => fn($p) => $p->orderBy('price')])
                 ->where(function ($query) {
                     $query->where('active_all_countries', 1)
@@ -741,28 +744,67 @@ class CategoryPage extends Component
 
     public function updateActiveFilters()
     {
-        // Reset active filter options
-        foreach ($this->activeFilters as $filterId => $data) {
-            $this->activeFilters[$filterId]['options'] = [];
+        if (!$this->selectedOptions && !$this->optionRanges) {
+            foreach ($this->activeFilters as &$filter) {
+                $filter['options'] = [];
+            }
+            return;
         }
-
-        // Update selected options in active filters
-        foreach ($this->selectedOptions as $optionId) {
-            foreach ($this->filters as $filter) {
-                foreach ($filter->options as $option) {
-                    if ($option->id == $optionId) {
-                        $optionName = $option->translations->first() ?
-                            $option->translations->first()->name : $option->name;
-
-                        $this->activeFilters[$filter->id]['options'][$optionId] = $optionName;
-                        break 2;
+        $selected = [];
+        foreach ($this->filters as $filter) {
+            $options = [];
+            foreach ($filter->options as $option) {
+                if (isset($this->optionRanges[$filter->id])) {
+                    [$low, $high] = $this->optionRanges[$filter->id];
+                    if ($option->max_value < $low || $option->min_value > $high) {
+                        continue;
                     }
+                } elseif (in_array($option->id, $this->selectedOptions)) {
+                    $selected[] = (string) $option->id;
+                } else {
+                    continue;
+                }
+                $options[$option->id] = $option->translations->first()?->name ?? $option->name;
+                if (in_array($this->activeFilters[$filter->id]['type'], ['radio', 'dropdown'], true)) {
+                    break;
                 }
             }
+            $this->activeFilters[$filter->id]['options'] = $options;
         }
-
+        $this->selectedOptions = $selected;
     }
 
+    private function applyOptionRange(int $id, float $low, float $high): void
+    {
+        if (($this->activeFilters[$id]['type'] ?? null) !== 'slider') {
+            return;
+        }
+        $options = $this->filters->find($id)->options;
+        unset($this->optionRanges[$id]);
+        if ($low > $options->min('min_value') || $high < $options->max('max_value')) {
+            $this->optionRanges[$id] = [$low, $high];
+        }
+    }
+
+    public function setOptionRange(int $id, float $low, float $high): void
+    {
+        $this->applyOptionRange($id, $low, $high);
+        $this->updatedSelectedOptions();
+    }
+
+    public function selectOption($filterId, $optionId)
+    {
+        $filter = $this->filters->find($filterId);
+        if (!$filter || !in_array($filter->filterType?->slug, ['dropdown', 'radio'], true)) {
+            return;
+        }
+        $ids = $filter->options->modelKeys();
+        $this->selectedOptions = array_values(array_diff($this->selectedOptions, $ids));
+        if (in_array($optionId, $ids)) {
+            $this->selectedOptions[] = (string) $optionId;
+        }
+        $this->updatedSelectedOptions();
+    }
 
     protected function getListeners()
     {
@@ -803,6 +845,11 @@ class CategoryPage extends Component
         $this->dispatch('scroll-to-middle');
     }
 
+    public function updatedSelectedCriteriaRatings()
+    {
+        $this->resetPage();
+    }
+
     public function updatedSelectedRatings()
     {
         $this->resetPage();
@@ -822,7 +869,7 @@ class CategoryPage extends Component
 
     public function updatedMaxPrice()
     {
-        if ($this->maxPrice < $this->minPrice) {
+        if (is_numeric($this->maxPrice) && $this->maxPrice < $this->minPrice) {
             $this->maxPrice = $this->minPrice;
         }
         $this->updatePriceFilterState();
@@ -832,59 +879,14 @@ class CategoryPage extends Component
 
     // Filter operations
     public function toggleFilterOption($optionId)
-{
-    // Find option and get filter type
-    $filterType = null;
-    $filterId = null;
-
-    foreach ($this->filters as $filter) {
-        foreach ($filter->options as $option) {
-            if ($option->id == $optionId) {
-                $filterType = $filter->filterType ? $filter->filterType->slug : 'checkbox';
-                $filterId = $filter->id;
-                break 2;
-            }
+    {
+        if (in_array($optionId, $this->selectedOptions)) {
+            $this->removeFilter($optionId);
+            return;
         }
+        $this->selectedOptions[] = (string) $optionId;
+        $this->updatedSelectedOptions();
     }
-    // Handle based on filter type
-    switch ($filterType) {
-        case 'radio':
-            // For radio buttons, first remove ALL options from this specific filter
-            $currentFilter = $this->filters->find($filterId);
-            if ($currentFilter) {
-                $filterOptionIds = $currentFilter->options->pluck('id')->toArray();
-                $this->selectedOptions = array_diff($this->selectedOptions, $filterOptionIds);
-            }
-            // Then add the newly selected option
-            $this->selectedOptions[] = $optionId;
-            break;
-        case 'dropdown':
-            // For dropdown, replace existing selection for this filter with the new one
-            $currentFilter = $this->filters->find($filterId);
-            if ($currentFilter) {
-                $filterOptionIds = $currentFilter->options->pluck('id')->toArray();
-                $this->selectedOptions = array_diff($this->selectedOptions, $filterOptionIds);
-            }
-            $this->selectedOptions[] = $optionId;
-            break;
-
-        case 'toggle':
-        case 'checkbox':
-        default:
-            // For checkbox, toggle the selection
-            if (in_array($optionId, $this->selectedOptions)) {
-                $this->selectedOptions = array_diff($this->selectedOptions, [$optionId]);
-            } else {
-                $this->selectedOptions[] = $optionId;
-            }
-            break;
-    }
-
-    // Update active filters display
-    $this->updateActiveFilters();
-    $this->resetPage();
-    $this->dispatch('scroll-to-middle');
-}
 
     public function removeFilter($optionId)
     {
@@ -896,7 +898,7 @@ class CategoryPage extends Component
     }
     public function setSortBy($sort)
     {
-        $this->sortBy = $sort;
+        $this->sortBy = in_array($sort, self::SORTS, true) ? $sort : 'highest_rated';
         $this->showSortDropdown = false;
         $this->resetPage();
         $this->dispatch('scroll-to-middle');
@@ -909,12 +911,7 @@ class CategoryPage extends Component
 
     public function updatedSelectedFeatures()
     {
-        $lockedId = $this->locked_feature_id ? (int)$this->locked_feature_id : null;
-        $this->selectedFeatures = array_values(array_unique(array_filter(
-            array_map('strval', (array)$this->selectedFeatures),
-            fn($v) => !empty($v) && ($lockedId === null || (int)$v !== $lockedId)
-        )));
-
+        $this->selectedFeatures = $this->allowedFeatureIds((array) $this->selectedFeatures);
         if (!$this->locked_feature_id) {
             $this->feature_slug = null;
         }
@@ -930,38 +927,10 @@ class CategoryPage extends Component
 
     public function resetFilters()
     {
-        $this->selectedOptions = [];
-        $this->selectedSubCategories = [];
-        $this->selectedFeatures = [];
-        $this->feature_slug = null;
-        $this->searchTerm = '';
-        $this->selectedRatings = [];
-        $this->isPriceFilterActive = false;
-        $this->sortBy = 'highest_rated';
-        $this->initializePriceRange();
-        $this->loadDefaultFilterOptions();
-        $this->loadAvailableFeatures();
-       
-        // Reset active filters
-        // dd($this->activeFilters);
-        foreach ($this->activeFilters as $filterId => $data) {
-            $this->activeFilters[$filterId]['options'] = [];
-        }
-
-        $this->resetPage();
+        $this->applyListingState(['selectedOptions' => []], 1);
+        $this->dispatch('features-updated', selected: []);
+        $this->dispatchPaginationUrl();
         $this->dispatch('scroll-to-middle');
-
-        if ($this->locked_feature_id) {
-            $fSlug = $this->locked_feature_obj?->translations?->first()?->slug ?? $this->feature_slug;
-            $loc = !empty($this->locale) ? $this->locale : (getCurrentLocale() ?? app()->getLocale());
-            return redirect()->to(url('/' . $loc . '/' . $this->slug . '/' . $fSlug));
-        }
-
-        $loc = !empty($this->locale) ? $this->locale : (getCurrentLocale() ?? app()->getLocale());
-        return redirect()->route('category.detail', [
-            'locale' => $loc,
-            'slug' => $this->slug,
-        ]);
     }
 
     public function clearFilters()
@@ -983,9 +952,7 @@ class CategoryPage extends Component
 
     public function nextPage()
     {
-        $perPage = 10;
-        $totalPages = ceil($this->productsCount / $perPage);
-        if ($this->page < $totalPages) {
+        if ($this->hasMoreProducts) {
             $this->page++;
             $this->memoizedProducts = null;
             unset($this->products);
@@ -1016,7 +983,7 @@ class CategoryPage extends Component
 
     public function dispatchPaginationUrl()
     {
-        $this->dispatch('update-pagination-url', url: $this->getCleanUrl($this->page));
+        $this->dispatch('update-pagination-url', url: $this->getCleanUrl($this->page), page: $this->page);
     }
 
     public function getCleanUrl($page)
@@ -1035,6 +1002,10 @@ class CategoryPage extends Component
 
         // Append filter query params
         $queryParams = [];
+        if ($this->sortBy !== 'highest_rated') $queryParams['sortBy'] = $this->sortBy;
+        if ($this->optionRanges) $queryParams['optionRanges'] = $this->optionRanges;
+        if ($this->selectedCriteriaRatings) $queryParams['selectedCriteriaRatings'] = $this->selectedCriteriaRatings;
+        if (!$this->selectedOptions && $this->defaultOptions) $queryParams['selectedOptions'] = '';
         if (!empty($this->selectedRatings)) $queryParams['selectedRatings'] = $this->selectedRatings;
         if (!empty($this->selectedSubCategories)) $queryParams['selectedSubCategories'] = $this->selectedSubCategories;
         if (!empty($this->selectedOptions)) $queryParams['selectedOptions'] = $this->selectedOptions;
@@ -1362,47 +1333,35 @@ class CategoryPage extends Component
     public function loadAvailableFeatures()
     {
         if (!$this->category) return;
-        $subCatIds = [];
-        if (!empty($this->subCategories)) {
-            $subCatIds = is_array($this->subCategories)
-                ? array_column($this->subCategories, 'id')
-                : (method_exists($this->subCategories, 'pluck') ? $this->subCategories->pluck('id')->toArray() : []);
-        }
-        $parentCatIds = $this->category->parent_id ? [(int)$this->category->parent_id] : [];
-        $catIds = array_values(array_filter(array_unique(array_merge(
-            [(int)$this->category->id],
-            $parentCatIds,
-            array_map('intval', $subCatIds)
-        ))));
-        sort($catIds);
-
-        $cacheKey = 'cat_avail_feats_v2_' . md5(implode(',', $catIds)) . '_' . $this->lang_id;
+        $catIds = array_filter([$this->category->id, $this->category->parent_id]);
+        $cacheKey = 'cat_avail_feats_v3_' . implode('_', $catIds) . '_' . $this->lang_id;
         $this->memoizedAvailableFeatures = \App\Services\PublicDataCache::remember($cacheKey, 120, function () use ($catIds) {
-            // Start at the matching categories instead of checking every feature for membership.
-            $linked = DB::table('businesses as b')
-                ->join('business_feature as bf', 'bf.business_id', '=', 'b.id')
-                ->whereIn('b.category_id', $catIds)
-                ->select('bf.feature_id');
-            $ids = DB::table('features')->whereIn('category_id', $catIds)->select('id')->union($linked);
-
-            $rows = DB::query()->fromSub($ids, 'available')
-                ->join('features as f', 'f.id', '=', 'available.id')
-                ->leftJoin('feature_translations as t', function ($join) {
-                    $join->on('t.feature_id', '=', 'f.id')->whereIn('t.lang_id', [$this->lang_id, 1]);
-                })
+            // A business may belong to several categories. Only feature ownership defines this filter.
+            $rows = DB::table('features as f')
+                ->join('feature_translations as t', 't.feature_id', '=', 'f.id')
+                ->whereIn('f.category_id', $catIds)
+                ->where('f.status', 'active')
+                ->whereIn('t.lang_id', [$this->lang_id, 1])
                 ->orderBy('f.id')->orderBy('t.id')
                 ->get(['f.id', 't.lang_id', 't.name']);
 
-            // Preserve ID order for duplicate names, independent of physical table order.
-            $features = [];
+            $names = [];
             foreach ($rows as $row) {
-                if (!isset($features[$row->id]) || $row->lang_id == $this->lang_id) {
-                    $name = trim((string) $row->name);
-                    $features[$row->id] = ['id' => (int) $row->id, 'name' => $name !== '' ? $name : 'Feature'];
+                $name = trim(preg_replace('/\s+/u', ' ', (string) $row->name));
+                if ($name !== '' && (!isset($names[$row->id]) || $row->lang_id == $this->lang_id)) {
+                    $names[$row->id] = $name;
                 }
             }
 
-            return collect($features)->sortBy(fn($f) => mb_strtolower($f['name']))->values()->all();
+            // Keep every eligible ID behind one localized label so duplicate records still match.
+            $groups = [];
+            foreach ($names as $id => $name) {
+                $key = mb_strtolower($name);
+                $groups[$key] ??= ['id' => $id, 'name' => $name, 'ids' => []];
+                $groups[$key]['ids'][] = $id;
+            }
+            ksort($groups, SORT_STRING);
+            return array_values($groups);
         });
 
         if (!empty($this->feature_slug)) {
@@ -1419,41 +1378,44 @@ class CategoryPage extends Component
                 $fTrans = $matched->translations->firstWhere('lang_id', $this->lang_id) ?? $matched->translations->first();
                 $this->locked_feature_name = $fTrans?->name ?? $matched->name ?? 'Feature';
 
-                // Strip locked feature from selectedFeatures so URL query string stays clean
-                $this->selectedFeatures = array_values(array_filter(
-                    $this->selectedFeatures,
-                    fn($v) => (int)$v !== (int)$matched->id
+                // The feature page already shows the locked label separately.
+                $this->memoizedAvailableFeatures = array_values(array_filter(
+                    $this->memoizedAvailableFeatures,
+                    fn ($feature) => !in_array($matched->id, $feature['ids'])
                 ));
             }
         }
     }
 
+    private function allowedFeatureIds(array $ids): array
+    {
+        if (!$ids) {
+            return [];
+        }
+
+        $requested = array_fill_keys(array_filter($ids, 'is_scalar'), true);
+        $selected = [];
+        foreach ($this->getAvailableFeaturesProperty() as $feature) {
+            foreach ($feature['ids'] as $id) {
+                if (isset($requested[$id])) {
+                    $selected[] = (string) $feature['id'];
+                    break;
+                }
+            }
+        }
+        return $selected;
+    }
+
     public function toggleFeature($featureId)
     {
-        $idStr = (string)$featureId;
-        $idInt = (int)$featureId;
-
-        // If this is the locked feature on a feature page, it cannot be removed
-        if ($this->locked_feature_id && $idInt === (int)$this->locked_feature_id) {
+        $id = $this->allowedFeatureIds([$featureId])[0] ?? null;
+        if ($id === null) {
             return;
         }
-
-        $current = array_values(array_unique(array_filter(array_map('strval', (array)$this->selectedFeatures))));
-        if (in_array($idStr, $current, true)) {
-            $this->selectedFeatures = array_values(array_filter($current, fn($v) => (string)$v !== $idStr));
+        if (in_array($id, $this->selectedFeatures, true)) {
+            $this->selectedFeatures = array_values(array_diff($this->selectedFeatures, [$id]));
         } else {
-            $current[] = $idStr;
-            $this->selectedFeatures = array_values(array_unique($current));
-        }
-
-        if ($this->locked_feature_id) {
-            $lockedId = (string)$this->locked_feature_id;
-            $this->selectedFeatures = array_values(array_filter(
-                $this->selectedFeatures,
-                fn($v) => (string)$v !== $lockedId
-            ));
-        } else {
-            $this->feature_slug = null;
+            $this->selectedFeatures[] = $id;
         }
         $this->resetPage();
         $this->dispatch('features-updated', selected: $this->selectedFeatures);
@@ -1519,13 +1481,14 @@ class CategoryPage extends Component
         });
     }
 
-        public function hasActiveFilters()
+    public function hasActiveFilters()
     {
         $hasSecondaryFeatures = !empty(array_filter($this->selectedFeatures, function($id) {
             return !empty($id) && (int)$id !== (int)$this->locked_feature_id;
         }));
 
         return !empty($this->selectedOptions)
+            || !empty($this->optionRanges)
             || !empty(trim($this->searchTerm ?? ''))
             || !empty($this->selectedRatings)
             || !empty($this->selectedCriteriaRatings)

@@ -1336,19 +1336,19 @@ class ContentGenerationController extends Controller
     /**
      * Single-pass queue summary for business content fields.
      *
-     * @return array{completed: array<int, int>, busy: array<int, int>}
+     * @return array<int, string> Business ID to processing, completed or inactive.
      */
-    private function getBusinessQueueStateIds(): array
+    private function businessQueueStates(): array
     {
         $fields = self::CONTENT_FIELDS;
         $placeholders = implode(',', array_fill(0, count($fields), '?'));
         $params = array_merge(['business'], $fields);
 
+        $states = array_fill_keys(app(BatchWorkQueue::class)->pendingCreationIds(), 'processing');
         $rows = DB::select("
             SELECT resource_id,
                    SUM(CASE WHEN completed_cnt > 0 THEN 1 ELSE 0 END) AS completed_fields,
-                   MAX(CASE WHEN latest_status IN ('pending', 'processing') THEN 1 ELSE 0 END) AS has_active,
-                   MAX(CASE WHEN latest_status = 'failed' THEN 1 ELSE 0 END) AS has_failed
+                   MAX(CASE WHEN latest_status IN ('pending', 'processing') THEN 1 ELSE 0 END) AS has_active
             FROM (
                 SELECT resource_id,
                        content_field,
@@ -1363,19 +1363,16 @@ class ContentGenerationController extends Controller
         ", $params);
 
         $fieldCount = count($fields);
-        $completed = [];
-        $busy = [];
-
         foreach ($rows as $row) {
-            $bizId = (int) $row->resource_id;
-            if ((int) $row->completed_fields >= $fieldCount) {
-                $completed[] = $bizId;
-            } elseif ((int) $row->has_active === 1 && (int) $row->has_failed === 0) {
-                $busy[] = $bizId;
-            }
+            $id = (int) $row->resource_id;
+            $states[$id] = match (true) {
+                isset($states[$id]), (int) $row->has_active === 1 => 'processing',
+                (int) $row->completed_fields >= $fieldCount => 'completed',
+                default => 'inactive', // Failed or partial results remain available in All Businesses.
+            };
         }
 
-        return ['completed' => $completed, 'busy' => $busy];
+        return $states;
     }
 
     /**
@@ -1463,14 +1460,13 @@ class ContentGenerationController extends Controller
         $query = Business::query()->select('businesses.id');
         $this->applyBusinessListFilters($request, $query);
 
-        $state = $this->getBusinessQueueStateIds();
-        $excludeIds = array_values(array_unique(array_merge($state['completed'], $state['busy'])));
+        $queued = app(BatchWorkQueue::class)->pendingCreationIds();
 
-        if (!empty($excludeIds)) {
-            $query->whereNotIn('businesses.id', $excludeIds);
-        }
-
-        return $query;
+        return $query->whereIntegerNotInRaw('businesses.id', $queued)
+            ->whereNotIn('businesses.id', AiContentQueue::select('resource_id')
+                ->where('resource_type', 'business')
+                ->whereNotNull('resource_id')
+                ->whereIn('content_field', self::CONTENT_FIELDS));
     }
 
     public function businesses(Request $request)
@@ -1478,11 +1474,7 @@ class ContentGenerationController extends Controller
         $fields = self::CONTENT_FIELDS;
 
         // Single-pass queue state eliminates 5 repeated full scans of ai_content_queue.
-        $queueState = $this->getBusinessQueueStateIds();
-        $completedIds = $queueState['completed'];
-        $busyIds = $queueState['busy'];
-        $completedMap = array_flip($completedIds);
-        $busyMap = array_flip($busyIds);
+        $states = $this->businessQueueStates();
 
         $baseQuery = Business::query();
         $joinProCon = $this->hasProConFilterOrSort($request);
@@ -1491,26 +1483,24 @@ class ContentGenerationController extends Controller
         }
         $this->applyBusinessListFilters($request, $baseQuery, $joinProCon);
 
-        // Compute Pending / Completed / All / Submittable counts from one lightweight ID scan.
-        $filteredIds = (clone $baseQuery)->pluck('businesses.id');
-        $allCount = $filteredIds->count();
-        $completedCount = 0;
-        $busyCount = 0;
-        foreach ($filteredIds as $id) {
-            $bizId = (int) $id;
-            if (isset($completedMap[$bizId])) {
-                $completedCount++;
-            } elseif (isset($busyMap[$bizId])) {
-                $busyCount++;
-            }
-        }
-        $pendingCount = $allCount - $completedCount;
-        $submittablePendingCount = $pendingCount - $busyCount;
-
         $activeTab = $request->get('tab', 'pending');
-        if (!in_array($activeTab, ['pending', 'completed', 'all'])) {
+        if (!in_array($activeTab, ['pending', 'processing', 'completed', 'all'], true)) {
             $activeTab = 'pending';
         }
+
+        $counts = ['pending' => 0, 'processing' => 0, 'completed' => 0, 'inactive' => 0];
+        $tabIds = [];
+        foreach ((clone $baseQuery)->pluck('businesses.id') as $id) {
+            $state = $states[$id] ?? 'pending';
+            $counts[$state]++;
+            if ($activeTab === $state) {
+                $tabIds[] = $id;
+            }
+        }
+        $allCount = array_sum($counts);
+        $pendingCount = $submittablePendingCount = $counts['pending'];
+        $processingCount = $counts['processing'];
+        $completedCount = $counts['completed'];
 
         $selectColumns = [
             'businesses.id',
@@ -1538,16 +1528,8 @@ class ContentGenerationController extends Controller
                 },
             ]);
 
-        if ($activeTab === 'pending') {
-            if (!empty($completedIds)) {
-                $query->whereNotIn('businesses.id', $completedIds);
-            }
-        } elseif ($activeTab === 'completed') {
-            if (empty($completedIds)) {
-                $query->whereRaw('1 = 0');
-            } else {
-                $query->whereIn('businesses.id', $completedIds);
-            }
+        if ($activeTab !== 'all') {
+            $query->whereIntegerInRaw('businesses.id', $tabIds);
         }
 
         $sort = $request->get('sort', 'id');
@@ -1644,7 +1626,7 @@ class ContentGenerationController extends Controller
         return view('Admin.content-generation.businesses', compact(
             'recentImports',
             'businesses', 'fieldStatusMap', 'categories', 'fields', 'configuredPrompts', 'lastPollAt', 'batchSize',
-            'activeTab', 'pendingCount', 'completedCount', 'allCount', 'perPage', 'submittablePendingCount',
+            'activeTab', 'pendingCount', 'processingCount', 'completedCount', 'allCount', 'perPage', 'submittablePendingCount', 'states',
             'sort', 'direction'
         ));
     }
@@ -2627,137 +2609,6 @@ class ContentGenerationController extends Controller
         return back()->with('success', "{$count} batch job(s) and all associated queue items have been deleted successfully.");
     }
 
-    /**
-     * Delete a single business entry and all its associated child data and queues.
-     */
-    public function deleteBusiness($id)
-    {
-        try {
-            DB::beginTransaction();
-
-            $business = Business::findOrFail($id);
-            $name = optional($business->translations->first())->name ?: "Business #{$business->id}";
-
-            $this->performDeleteBusiness($business);
-
-            DB::commit();
-
-            return back()->with('success', "Business '{$name}' was deleted successfully.");
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return back()->with('error', 'Failed to delete business: ' . $e->getMessage());
-        }
-    }
-
-    /**
-     * Delete multiple selected business entries.
-     */
-    public function deleteBulkBusinesses(Request $request)
-    {
-        $ids = $request->input('business_ids', []);
-        if (empty($ids) || !is_array($ids)) {
-            return back()->with('warning', 'Please select at least one business to delete.');
-        }
-
-        $count = 0;
-        DB::beginTransaction();
-        try {
-            foreach ($ids as $id) {
-                $business = Business::find($id);
-                if ($business) {
-                    $this->performDeleteBusiness($business);
-                    $count++;
-                }
-            }
-
-            DB::commit();
-
-            return back()->with('success', "{$count} business(es) deleted successfully.");
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return back()->with('error', 'Failed to delete selected businesses: ' . $e->getMessage());
-        }
-    }
-
-    /**
-     * Helper to perform comprehensive business deletion and cleanup.
-     */
-    private function performDeleteBusiness(Business $business): void
-    {
-        // 1. Delete associated AI content queues and cascade-delete single-business batch jobs
-        $affectedBatchJobIds = AiContentQueue::where('resource_type', 'business')
-            ->where('resource_id', $business->id)
-            ->whereNotNull('batch_job_id')
-            ->pluck('batch_job_id')
-            ->unique()
-            ->toArray();
-
-        AiContentQueue::where('resource_type', 'business')
-            ->where('resource_id', $business->id)
-            ->delete();
-
-        foreach ($affectedBatchJobIds as $bJobId) {
-            $bJob = AiBatchJob::find($bJobId);
-            if ($bJob && $bJob->queueItems()->count() === 0) {
-                // If the batch job has no remaining queue items (it only had this single business), delete it!
-                $bJob->delete();
-            }
-        }
-
-        // 2. Detach many-to-many relationships
-        $business->countries()->detach();
-        $business->languages()->detach();
-        $business->features()->detach();
-        $business->pricingOptions()->detach();
-        $business->products()->detach();
-        $business->subCategories()->detach();
-
-        // 3. Delete direct child records
-        $business->translations()->delete();
-        $business->websites()->delete();
-        $business->wishlists()->delete();
-        $business->reviews()->delete();
-        $business->proCons()->delete();
-        $business->offerings()->delete();
-        $business->usps()->delete();
-        $business->topicDescriptions()->delete();
-
-        // 4. Delete FAQs and feedback
-        foreach ($business->faqs as $faq) {
-            $faq->translations()->delete();
-            $faq->feedbacks()->delete();
-            $faq->delete();
-        }
-        $business->faqCategories()->delete();
-
-        // 5. Delete custom icon / logo if exists and not default
-        $rawIcon = $business->getRawOriginal('icon_id');
-        if ($rawIcon && \File::exists(public_path($rawIcon)) && !in_array($rawIcon, [
-            'front/img/default_business_logo.svg', 'front/img/logo.svg', 'front/img/default.png', 'images/default.png'
-        ])) {
-            @unlink(public_path($rawIcon));
-        }
-        if ($business->icon_id && \Illuminate\Support\Facades\Storage::disk('public')->exists($business->icon_id)) {
-            \Illuminate\Support\Facades\Storage::disk('public')->delete($business->icon_id);
-        }
-        if ($business->image_id && \Illuminate\Support\Facades\Storage::disk('public')->exists($business->image_id)) {
-            \Illuminate\Support\Facades\Storage::disk('public')->delete($business->image_id);
-        }
-
-        // 6. Delete other relations / foreign keys
-        DB::table('affiliate_clicks')->where('business_id', $business->id)->delete();
-        DB::table('user_activities')->where('business_id', $business->id)->delete();
-        DB::table('feature_business_reviews')->where('business_id', $business->id)->delete();
-        DB::table('business_rating_texts')->where('business_id', $business->id)->delete();
-        DB::table('business_change_requests')->where('business_id', $business->id)->delete();
-        DB::table('business_discussions')->where('business_id', $business->id)->delete();
-        DB::table('moderation_cases')->where('business_id', $business->id)->delete();
-        DB::table('vendor_register_lists')->where('business_id', $business->id)->delete();
-        DB::table('users')->where('business_id', $business->id)->update(['business_id' => null]);
-
-        // 7. Delete the business record
-        $business->delete();
-    }
 
     // -------------------------------------------------------------------------
     // VIEW SINGLE RESULT

@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Services\BusinessPaginator;
 use App\Models\Business;
 use App\Models\Category;
 use App\Models\Log;
@@ -17,7 +18,6 @@ class TopRatedProduct extends Component
     use WithPagination;
 
     public $lang_id;
-    public $ratingCounts = [];
     public $filters = [];
     public $selectedRatings = [];
     public $selectedOptions = [];
@@ -27,7 +27,7 @@ class TopRatedProduct extends Component
     public $dynamicMaxPrice = 10000;
     public $isPriceFilterActive = false;
     public $activeFilters = [];
-    public $productsCount = 0;
+    public $hasMoreProducts = false;
     public $noMatchingProducts = false;
     public $maxPriceValue = 10000;
     public $perPage = 4;
@@ -72,9 +72,6 @@ class TopRatedProduct extends Component
 
         // Set initial price range based on database values
         $this->initializePriceRange();
-
-        // Calculate rating counts
-        $this->calculateRatingCounts();
 
         // Initialize active filters structure
         $this->initializeActiveFilters();
@@ -137,8 +134,7 @@ class TopRatedProduct extends Component
 
     public function nextPage()
     {
-        $totalPages = ceil($this->productsCount / $this->perPage);
-        if ($this->page < $totalPages) {
+        if ($this->hasMoreProducts) {
             $this->page++;
             $this->setPage($this->page);
             $this->memoizedProducts = null;
@@ -220,62 +216,6 @@ class TopRatedProduct extends Component
             return ($a['display_order'] ?? 1) <=> ($b['display_order'] ?? 1);
         });
     }
-
-    // public function calculateRatingCounts()
-    // {
-    //     // Initialize counts for all ratings
-    //     $this->ratingCounts = [
-    //         5 => 0,
-    //         4 => 0,
-    //         3 => 0,
-    //         2 => 0,
-    //         1 => 0
-    //     ];
-
-    //     // Get all businesses with their reviews
-    //     $businesses = Business::with([
-    //         'reviews' => function ($q) {
-    //             $q->whereIn('status', ['published', 'active']);
-    //         }
-    //     ])
-    //         ->whereHas('languages', function ($query) {
-    //             $query->where('language_id', $this->lang_id);
-    //         })
-    //         ->where(function ($query) {
-    //             $query->where('active_all_countries', 1)
-    //                 ->orWhere(function ($q) {
-    //                     $q->where('active_all_countries', 0)
-    //                         ->whereHas('countries', function ($countryQuery) {
-    //                             $countryQuery->where('country_id', getCurrentCountry());
-    //                         });
-    //                 });
-    //         })
-    //         ->withAvg(['reviews as avg_rating' => function ($q) {
-    //             $q->whereIn('status', ['published', 'active']);
-    //         }], 'rating')
-    //         ->orderByDesc('avg_rating')
-    //         ->get();
-
-
-    //     // Count businesses for each rating level
-    //     foreach ($businesses as $business) {
-    //         $avgRating = $business->reviews->avg('rating');
-    //         if ($avgRating) {
-    //             foreach ([5, 4, 3, 2, 1] as $rating) {
-    //                 if ($avgRating >= $rating) {
-    //                     $this->ratingCounts[$rating]++;
-    //                 }
-    //             }
-    //         }
-    //     }
-    // }
-
-    public function calculateRatingCounts()
-    {
-        // Triggers getProductsProperty() which calculates $this->ratingCounts across all matching businesses
-        $this->getProductsProperty();
-    }
-
 
     protected function initializePriceRange()
     {
@@ -475,13 +415,6 @@ class TopRatedProduct extends Component
             // Match Business::resolveSortRating, including the ten-review threshold.
             $rating = 'CASE WHEN approved_reviews_count >= 10 THEN ROUND(avg_rating, 1)
                 WHEN admin_rating > 0 THEN ROUND(admin_rating, 1) ELSE NULL END';
-            $scores = DB::query()->fromSub($ranking, 'scores')
-                ->selectRaw("$rating AS score, COUNT(*) AS amount")->groupBy('score')->get();
-            $totalCount = (int) $scores->sum('amount');
-            foreach ([5, 4, 3, 2, 1] as $star) {
-                $this->ratingCounts[$star] = (int) $scores->where('score', '>=', $star)->sum('amount');
-            }
-            $currentPage = $this->clampPage($totalCount);
             $ranking->withExists(['websites as affiliate_site' => fn ($q) => $q->where('is_affiliate', 1)]);
             $ordered = DB::query()->fromSub($ranking, 'ranked')
                 ->orderByRaw("CASE WHEN is_affiliate = 1 OR affiliate_site = 1
@@ -492,35 +425,22 @@ class TopRatedProduct extends Component
             } else {
                 $ordered->orderByRaw($score)->orderByDesc('approved_reviews_count');
             }
-            $ids = $ordered->orderBy('id')->forPage($currentPage, $this->perPage)->pluck('id');
+            $paginator = BusinessPaginator::window($ordered->orderBy('id'), (int) $this->page, $this->perPage);
+            $ids = $paginator->getCollection();
         } else {
             // Retain PHP comparisons for localized names, recommendations and discounted prices.
             $filtered = $this->rankCandidates($ranking, $sortBy, $relations);
-            $totalCount = $filtered->count();
-            $currentPage = $this->clampPage($totalCount);
-            $ids = $filtered->forPage($currentPage, $this->perPage)->pluck('id');
+            $paginator = BusinessPaginator::window($filtered, (int) $this->page, $this->perPage);
+            $ids = $paginator->pluck('id');
         }
 
-        $this->productsCount = $totalCount;
-        $this->noMatchingProducts = $totalCount === 0;
+        $this->hasMoreProducts = $paginator->hasMorePages();
+        $this->noMatchingProducts = $paginator->isEmpty();
         $this->addReviewStats($query);
         $cards = $query->whereKey($ids->all())->with($relations)->get()->keyBy('id');
         $paginated = $ids->map(fn ($id) => $cards->get($id))->filter()->values();
 
-        $paginator = new \Illuminate\Pagination\LengthAwarePaginator(
-            $paginated,
-            $totalCount,
-            $this->perPage,
-            $currentPage,
-            [
-                'path' => request()->url(),
-                'pageName' => 'page',
-                'query' => request()->query()
-            ]
-        );
-
-        $this->memoizedProducts = $paginator;
-        return $paginator;
+        return $this->memoizedProducts = $paginator->setCollection($paginated);
     }
 
     private function addReviewStats($query): void
@@ -532,19 +452,6 @@ class TopRatedProduct extends Component
             ->withAvg(['reviews as avg_rating' => function ($q) {
                 $q->whereIn('status', ['published', 'active']);
             }], 'rating');
-    }
-
-    private function clampPage(int $totalCount): int
-    {
-        $currentPage = max(1, $this->page);
-        $maxPage = max(1, (int) ceil($totalCount / $this->perPage));
-
-        if ($currentPage > $maxPage) {
-            $currentPage = $maxPage;
-            $this->setPage($currentPage);
-        }
-
-        return $currentPage;
     }
 
     private function rankCandidates($query, $sortBy, array $relations)
@@ -718,19 +625,6 @@ class TopRatedProduct extends Component
                     return $mA['id'] <=> $mB['id'];
             }
         })->values();
-
-        // Update rating breakdown counts based on filtered results
-        $this->ratingCounts = [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 => 0];
-        foreach ($filtered as $bItem) {
-            $r = (float)($bItem->display_rating ?? 0);
-            if ($r > 0) {
-                foreach ([5, 4, 3, 2, 1] as $star) {
-                    if ($r >= $star) {
-                        $this->ratingCounts[$star]++;
-                    }
-                }
-            }
-        }
 
         return $filtered;
     }

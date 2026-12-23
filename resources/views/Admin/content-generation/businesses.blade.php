@@ -78,13 +78,20 @@
             </div>
         @endif
 
-        {{-- Status Tabs: Pending (Default) / Completed / All --}}
+        {{-- Status Tabs: Pending (Default) / Processing / Completed / All Businesses --}}
         <ul class="nav nav-tabs nav-tabs-mb-icon mb-3">
             <li class="nav-item {{ $activeTab === 'pending' ? 'active' : '' }}">
                 <a class="nav-link {{ $activeTab === 'pending' ? 'active' : '' }}" href="{{ route('content-gen.businesses', array_merge(request()->except(['tab', 'page']), ['tab' => 'pending'])) }}">
                     <em class="icon ni ni-clock me-1 text-warning"></em>
                     <span class="fw-semibold">Pending</span>
                     <span class="badge rounded-pill bg-warning text-dark ms-1" style="font-size: 11px;">{{ $pendingCount }}</span>
+                </a>
+            </li>
+            <li class="nav-item {{ $activeTab === 'processing' ? 'active' : '' }}">
+                <a class="nav-link {{ $activeTab === 'processing' ? 'active' : '' }}" href="{{ route('content-gen.businesses', array_merge(request()->except(['tab', 'page']), ['tab' => 'processing'])) }}">
+                    <em class="icon ni ni-loader me-1 text-info"></em>
+                    <span class="fw-semibold">Processing</span>
+                    <span class="badge rounded-pill bg-info ms-1" style="font-size: 11px;">{{ $processingCount }}</span>
                 </a>
             </li>
             <li class="nav-item {{ $activeTab === 'completed' ? 'active' : '' }}">
@@ -97,7 +104,7 @@
             <li class="nav-item {{ $activeTab === 'all' ? 'active' : '' }}">
                 <a class="nav-link {{ $activeTab === 'all' ? 'active' : '' }}" href="{{ route('content-gen.businesses', array_merge(request()->except(['tab', 'page']), ['tab' => 'all'])) }}">
                     <em class="icon ni ni-list me-1 text-primary"></em>
-                    <span>All</span>
+                    <span>All Businesses</span>
                     <span class="badge rounded-pill bg-light text-dark border ms-1" style="font-size: 11px;">{{ $allCount }}</span>
                 </a>
             </li>
@@ -239,9 +246,6 @@
                                     title="Submit all pending businesses that are not currently Processing">
                                 <em class="icon ni ni-send me-1"></em> Submit All Pending (<span id="submittablePendingCount">{{ $submittablePendingCount ?? 0 }}</span>)
                             </button>
-                            <button type="button" class="btn btn-sm btn-outline-danger" id="deleteSelectedBtn" onclick="deleteSelectedBusinesses()" disabled title="Delete selected businesses">
-                                <em class="icon ni ni-trash me-1"></em> Delete Selected (<span id="selectedCountDelete">0</span>)
-                            </button>
                         </div>
                     </div>
                     <div class="d-flex flex-wrap align-items-center  pt-2" style="gap: 20px;">
@@ -315,10 +319,10 @@
                                     $bizFields   = $fieldStatusMap[$business->id] ?? [];
 
                                     $hasAny        = count($bizFields) > 0;
-                                    $allComplete   = $hasAny && count(array_filter($fields, fn($f) => ($bizFields[$f]?->status ?? '') === 'completed')) === count($fields);
+                                    $allComplete   = ($states[$business->id] ?? null) === 'completed';
                                     $hasCompleted  = count(array_filter($fields, fn($f) => ($bizFields[$f]?->status ?? '') === 'completed')) > 0;
                                     $hasFailed     = count(array_filter($fields, fn($f) => ($bizFields[$f]?->status ?? '') === 'failed')) > 0;
-                                    $hasProcessing = count(array_filter($fields, fn($f) => in_array($bizFields[$f]?->status ?? '', ['processing', 'pending']))) > 0;
+                                    $hasProcessing = ($states[$business->id] ?? null) === 'processing';
                                 @endphp
                                 <tr>
                                     <td class="text-center">
@@ -369,9 +373,9 @@
                                         </div>
                                     </td>
                                     <td class="text-center">
-                                        @if(!$hasAny)
+                                        @if(!$hasAny && !$hasProcessing)
                                             <span class="badge badge-dim bg-light text-dark">Not started</span>
-                                        @elseif($hasProcessing && !$hasFailed)
+                                        @elseif($hasProcessing)
                                             <span class="badge bg-info"><em class="icon ni ni-loader me-1"></em>Processing</span>
                                         @elseif($allComplete)
                                             <span class="badge bg-success"><em class="icon ni ni-check me-1"></em>Completed</span>
@@ -456,9 +460,6 @@
                                                     <em class="icon ni ni-save me-1"></em> Apply
                                                 </button>
                                             @endif
-                                            <button type="button" class="btn btn-xs btn-outline-danger" title="Delete this business entry" onclick="deleteBusiness({{ $business->id }}, '{{ addslashes($name) }}')" style="white-space: nowrap;">
-                                                <em class="icon ni ni-trash"></em> Delete
-                                            </button>
                                         </div>
                                     </td>
                                 </tr>
@@ -468,7 +469,10 @@
                                         @if($activeTab === 'pending')
                                             <em class="icon ni ni-check-circle text-success fs-3 d-block mb-1"></em>
                                             <span class="fw-medium text-dark">No pending businesses found.</span>
-                                            <p class="text-soft small mb-0 mt-1">All businesses currently have completed content generation!</p>
+                                            <p class="text-soft small mb-0 mt-1">No unsubmitted businesses match these filters.</p>
+                                        @elseif($activeTab === 'processing')
+                                            <em class="icon ni ni-loader text-info fs-3 d-block mb-1"></em>
+                                            <span class="fw-medium text-dark">No businesses are awaiting batch results.</span>
                                         @elseif($activeTab === 'completed')
                                             <em class="icon ni ni-info text-info fs-3 d-block mb-1"></em>
                                             <span class="fw-medium text-dark">No completed businesses found.</span>
@@ -516,18 +520,6 @@
             <input type="hidden" name="business_id" id="apply_business_id">
         </form>
 
-        {{-- Single Delete hidden form --}}
-        <form id="deleteBusinessForm" action="" method="POST" class="d-none">
-            @csrf
-            @method('DELETE')
-        </form>
-
-        {{-- Bulk Delete hidden form --}}
-        <form id="deleteBulkForm" action="{{ route('content-gen.delete-bulk-businesses') }}" method="POST" class="d-none">
-            @csrf
-            @method('DELETE')
-            <div id="bulkDeleteInputs"></div>
-        </form>
 
     </div>
 </div>
@@ -561,12 +553,6 @@ function updateCount() {
     const count = document.querySelectorAll('.business-check:checked').length;
     document.getElementById('selectedCount').textContent = count;
     document.getElementById('submitBatchBtn').disabled = count === 0;
-    const delBtn = document.getElementById('deleteSelectedBtn');
-    if (delBtn) {
-        delBtn.disabled = count === 0;
-        const countDeleteSpan = document.getElementById('selectedCountDelete');
-        if (countDeleteSpan) countDeleteSpan.textContent = count;
-    }
 }
 
 function selectAll() {
@@ -675,34 +661,6 @@ function applyAllCompleted(businessId) {
     }
 }
 
-function deleteBusiness(businessId, businessName) {
-    const label = businessName ? `"${businessName}"` : `Business #${businessId}`;
-    if (confirm(`Are you sure you want to delete ${label}?\n\nThis will permanently delete the business and all its content generation queues.`)) {
-        const form = document.getElementById('deleteBusinessForm');
-        form.action = '{{ url("/admin-dashboard/content-generation/businesses") }}/' + businessId;
-        form.submit();
-    }
-}
-
-function deleteSelectedBusinesses() {
-    const checked = document.querySelectorAll('.business-check:checked');
-    if (checked.length === 0) {
-        alert('Please select at least one business to delete.');
-        return;
-    }
-    if (confirm(`Are you sure you want to delete ${checked.length} selected business(es)?\n\nThis will permanently delete the businesses and all their content generation queues.`)) {
-        const container = document.getElementById('bulkDeleteInputs');
-        container.innerHTML = '';
-        checked.forEach(cb => {
-            const input = document.createElement('input');
-            input.type = 'hidden';
-            input.name = 'business_ids[]';
-            input.value = cb.value;
-            container.appendChild(input);
-        });
-        document.getElementById('deleteBulkForm').submit();
-    }
-}
 
 function insertSampleJson() {
     const sample = JSON.stringify([

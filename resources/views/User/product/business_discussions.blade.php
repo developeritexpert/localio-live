@@ -657,6 +657,28 @@
                 </div>
             @endif
             </div>
+
+            @if($relatedDiscussions->isNotEmpty())
+                <section id="related-discussions" aria-labelledby="related-discussions-title" class="mt-4 pt-4 border-top">
+                    <h2 id="related-discussions-title" class="fw-bold mb-3" style="font-size: 18px; color: #002347;">
+                        {{ __('Related :category discussions', ['category' => $catName]) }}
+                    </h2>
+                    @foreach($relatedDiscussions as $thread)
+                        <article class="bg-white border rounded-3 p-3 mb-3" style="overflow-wrap: anywhere;">
+                            <h3 class="fw-semibold mb-2" style="font-size: 16px; color: #002347;">
+                                {{ $thread->title }}
+                            </h3>
+                            <p class="small text-muted mb-1">
+                                {{ trans_choice('{1} :count reply|[0,*] :count replies', $thread->replies) }}
+                                &middot; {{ __('Last active :time', ['time' => \Illuminate\Support\Carbon::parse($thread->last_activity)->diffForHumans()]) }}
+                            </p>
+                            <a class="small fw-semibold text-primary" href="{{ $thread->url }}">
+                                {{ __('View discussion') }} <span aria-hidden="true">&rarr;</span>
+                            </a>
+                        </article>
+                    @endforeach
+                </section>
+            @endif
         </div>
 
         <!-- Right Column: Sidebar -->

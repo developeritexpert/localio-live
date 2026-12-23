@@ -1,5 +1,6 @@
 <div>
 <div>
+@include('User.partials.business_listing_card_styles')
 @push('styles')
 @include('User.partials.business_detail_styles')
 <style>
@@ -29,174 +30,6 @@
             margin-bottom: 0 !important;
         }
 
-/* new temp css according to doc : for innitial card display (category & subcategory pages only) */
-.cat_pg .automotive-card .cat-card-header-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 20px;
-    width: 100%;
-}
-.cat_pg .automotive-card .cat-card-logo-col {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: flex-start;
-}
-.cat_pg .automotive-card .top-product-logo {
-    width: 84px;
-    height: 84px;
-    border-radius: 10px;
-}
-.cat_pg .automotive-card .top-product-logo .business-initial-logo {
-    background-color: #d7e8ff;
-    color: #1668f3;
-    font-size: 44px;
-    font-weight: 700;
-    border-radius: 10px;
-}
-.cat_pg .automotive-card .cat-card-body-col {
-    flex: 1 1 0%;
-    min-width: 0;
-    border-left: 1px solid #e2e8f0;
-    padding-left: 20px;
-    text-align: left;
-}
-.cat_pg .automotive-card .cat-card-body-col .head {
-    font-size: 22px;
-    font-weight: 700;
-    color: #002347;
-    line-height: 1.25;
-    margin: 0 0 4px 0;
-    text-align: left;
-}
-.cat_pg .automotive-card .cat-card-body-col .rating-group {
-    gap: 8px !important;
-    margin-bottom: 10px;
-    flex-wrap: wrap;
-}
-.cat_pg .automotive-card .cat-card-body-col .rate_box_num {
-    font-size: 16px;
-    font-weight: 700;
-    color: #002347;
-    line-height: 1;
-}
-.cat_pg .automotive-card .cat-card-body-col .rating-stars {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    line-height: 1;
-}
-.cat_pg .automotive-card .cat-card-body-col .rating-stars i {
-    font-size: 18px !important;
-    line-height: 1;
-}
-.cat_pg .automotive-card .cat-card-body-col .rate_box_count {
-    font-size: 14px;
-    font-weight: 500;
-    color: #334155;
-    line-height: 1;
-}
-.cat_pg .automotive-card .cat-card-short-desc {
-    font-size: 14px;
-    color: #334155;
-    line-height: 1.55;
-    text-align: left;
-    margin: 0;
-    width: 100%;
-}
-.cat_pg .automotive-card .rgt_rgt_bx .auto-choice-btn {
-    margin-top: 0 !important;
-}
-.cat_pg .automotive-card .rgt_rgt_bx:not(:has(.text-center)) {
-    justify-content: center !important;
-    margin-top: 0 !important;
-}
-.cat_pg .automotive-card .blue-chkbox {
-    padding: 12px 20px;
-}
-.cat_pg .automotive-card .blue-chkbox label {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 16px;
-    font-weight: 600;
-    color: #002347;
-    line-height: 1;
-    margin: 0;
-    cursor: pointer;
-}
-.cat_pg .automotive-card .blue-chkbox label::before {
-    width: 20px !important;
-    height: 20px !important;
-    padding: 0 !important;
-    margin-right: 0 !important;
-    border: 1.5px solid #cbd5e1;
-    border-radius: 4px;
-    flex-shrink: 0;
-}
-.cat_pg .automotive-card .blue-chkbox input:checked + label::after {
-    top: 50%;
-    left: 7px;
-    width: 6px;
-    height: 11px;
-    margin-top: -7px;
-    border-width: 0 2px 2px 0;
-    transform: rotate(45deg);
-}
-.cat_pg .automotive-card .blue-heart .wishlist button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-}
-.cat_pg .automotive-card .blue-heart .wishlist button i {
-    font-size: 20px !important;
-}
-@media (max-width: 767.98px) {
-    .cat_pg .automotive-card .cat-card-header-row {
-        gap: 14px;
-    }
-    .cat_pg .automotive-card .top-product-logo {
-        width: 64px;
-        height: 64px;
-        border-radius: 8px;
-    }
-    .cat_pg .automotive-card .top-product-logo .business-initial-logo {
-        font-size: 32px;
-        border-radius: 8px;
-    }
-    .cat_pg .automotive-card .cat-card-body-col {
-        padding-left: 14px;
-    }
-    .cat_pg .automotive-card .cat-card-body-col .head {
-        font-size: 18px;
-    }
-    .cat_pg .automotive-card .cat-card-body-col .rate_box_num {
-        font-size: 15px;
-    }
-    .cat_pg .automotive-card .cat-card-body-col .rating-stars i {
-        font-size: 15px !important;
-    }
-    .cat_pg .automotive-card .cat-card-body-col .rate_box_count {
-        font-size: 13px;
-    }
-    .cat_pg .automotive-card .blue-chkbox label {
-        font-size: 15px;
-    }
-    .cat_pg .automotive-card .blue-chkbox label::before {
-        width: 18px !important;
-        height: 18px !important;
-    }
-    .cat_pg .automotive-card .blue-chkbox input:checked + label::after {
-        left: 6px;
-        width: 5px;
-        height: 10px;
-        margin-top: -6px;
-    }
-    .cat_pg .automotive-card .blue-heart .wishlist button i {
-        font-size: 18px !important;
-    }
-}
-
     </style>
 @endpush
 
@@ -222,13 +55,13 @@
                             <ol class="breadcrumb m-0"
                                 style="background: transparent;padding: 0;display: flex;align-items: center;">
                                 <li class="breadcrumb-item">
-                                    <a href="{{ url('/' . (request()->segment(1) ?? 'en-us') . '/categories') }}"
+                                    <a href="{{ url('/' . ($locale ?? 'en-us') . '/categories') }}"
                                         style="color: inherit; text-decoration: none; font-size: 13px;"
                                         onmouseout="this.style.color=''">All</a>
                                 </li>
                                 @if($category->parent)
                                 <li class="breadcrumb-item">
-                                    <a href="{{ route('category.detail', ['locale' => request()->segment(1) ?? 'en-us', 'slug' => $category->parent?->translations?->slug ?? '']) }}"
+                                    <a href="{{ route('category.detail', ['locale' => $locale ?? 'en-us', 'slug' => $category->parent?->translations?->slug ?? '']) }}"
                                         style="color: inherit; text-decoration: none; font-size: 13px;"
                                         onmouseout="this.style.color=''">
                                         {{ $category->parent?->translations?->name ?? 'Main Category' }}
@@ -389,6 +222,11 @@
                                     </div>
                                     <div class="col-md-12 sticky-top" style="top: 100px; z-index: 10; padding-bottom: 20px;">
                                         <!-- Rating Filter Section - Styled like the image -->
+                                        @if($this->hasActiveFilters() || $sortBy !== 'highest_rated')
+                                            <button type="button" class="btn btn-link p-0 mb-2" wire:click="clearFilters">
+                                                {{ static_text('reset_filter') ?: 'Reset filters' }}
+                                            </button>
+                                        @endif
                                         <div class="filter-section">
                                             <p class="fw-semibold text-dark mb-2">
                                                 {{ static_text('user_rating') ?: 'User rating' }}
@@ -495,7 +333,7 @@
                                                             <input type="radio" class="form-check-input"
                                                                 name="filter_{{ $filter->id }}"
                                                                 wire:key="radio-{{ $filter->id }}-{{ $option->id }}"
-                                                                wire:click="toggleFilterOption({{ $option->id }})"
+                                                                wire:change="selectOption({{ $filter->id }}, $event.target.value)"
                                                                 {{ in_array($option->id, $selectedOptions) ? 'checked' : '' }}
                                                                 value="{{ $option->id }}" id="option-{{ $option->id }}"
                                                                 style="margin-right: 8px; cursor: pointer;">
@@ -506,22 +344,11 @@
                                                         </div>
                                                         @endforeach
                                                         @elseif($filterType === 'dropdown')
-                                                        @php
-                                                        $selected = $filter->options->firstWhere(
-                                                        'id',
-                                                        $selectedOptions[0] ?? null,
-                                                        );
-                                                        $selectedOptionName = $selected
-                                                        ? $selected->translations
-                                                        ->where('language_id', $lang_id)
-                                                        ->first()->name ?? $selected->name
-                                                        : __('Select');
-                                                        @endphp
-                                                        <div class="">
+                                                    <div class="">
                                                             <select
                                                                 class="form-select w-full p-2 border border-gray-300 rounded-md text-sm"
-                                                                wire:model.live="selectedOptions.{{ $filter->id }}">
-                                                                <option value="">{{ __('Select') }}</option>
+                                                                wire:change="selectOption({{ $filter->id }}, $event.target.value)">
+                                                                <option value="" @selected(empty($activeFilters[$filter->id]['options']))>{{ __('Select') }}</option>
                                                                 @foreach ($filter->options as $option)
                                                                 @php
                                                                 $optionName =
@@ -529,7 +356,7 @@
                                                                 ->where('language_id', $lang_id)
                                                                 ->first()->name ?? $option->name;
                                                                 @endphp
-                                                                <option value="{{ $option->id }}">
+                                                                <option value="{{ $option->id }}" @selected(in_array($option->id, $selectedOptions))>
                                                                     {{ $optionName }}</option>
                                                                 @endforeach
                                                             </select>
@@ -574,11 +401,11 @@
                                                         </div>
                                                         @endforeach
                                                         @elseif($filterType === 'slider')
-                                                        <div x-data="{
+                                                        <div wire:key="range-{{ $filter->id }}-{{ implode('-', $optionRanges[$filter->id] ?? []) }}" x-data="{
                                                                     min: {{ $filter->options->min('min_value') ?? 0 }},
                                                                     max: {{ $filter->options->max('max_value') ?? 100 }},
-                                                                    currentMin: {{ $minPrice }},
-                                                                    currentMax: {{ $maxPrice }},
+                                                                    currentMin: {{ $optionRanges[$filter->id][0] ?? $filter->options->min('min_value') ?? 0 }},
+                                                                    currentMax: {{ $optionRanges[$filter->id][1] ?? $filter->options->max('max_value') ?? 100 }},
                                                                     unit: '{{ $filter->options->first() ? $filter->options->first()->translations->where('language_id', $lang_id)->first()->unit ?? ($filter->options->first()->unit ?? '') : '' }}',
 
                                                                     init() {
@@ -589,7 +416,7 @@
 
                                                                     setupSlider() {
                                                                         const slider = this.$refs.slider;
-                                                                        if (typeof noUiSlider !== 'undefined' && slider) {
+                                                                        if (typeof noUiSlider !== 'undefined' && slider && this.max > this.min) {
                                                                             if (slider.noUiSlider) {
                                                                                 slider.noUiSlider.destroy();
                                                                             }
@@ -609,7 +436,7 @@
                                                                             });
 
                                                                             slider.noUiSlider.on('end', () => {
-                                                                                $wire.setPriceRange(this.currentMin, this.currentMax);
+                                                                                $wire.setOptionRange({{ $filter->id }}, this.currentMin, this.currentMax);
                                                                             });
                                                                         }
                                                                     }
@@ -679,14 +506,14 @@
                                                     <div class="price-input">
                                                         <span class="currency">$</span>
                                                         <input type="number" id="minPriceInput2"
-                                                            wire:model.live="minPrice" min="0" max="5000"
+                                                            wire:model.change.number="minPrice" min="0" max="{{ $maxPriceValue }}"
                                                             class="form-control form-control-sm">
                                                     </div>
                                                     <span class="price-separator">to</span>
                                                     <div class="price-input">
                                                         <span class="currency">$</span>
                                                         <input type="number" id="maxPriceInput2"
-                                                            wire:model.live="maxPrice" min="0" max="5000"
+                                                            wire:model.change.number="maxPrice" min="0" max="{{ $maxPriceValue }}"
                                                             class="form-control form-control-sm">
                                                     </div>
                                                 </div>
@@ -760,11 +587,7 @@
                                 <!-- Mobile Filter Drawer Sticky Footer -->
                                 <div class="mobile-filter-footer d-lg-none">
                                     <button type="button" class="btn-show-results" onclick="closeMobileFilterDrawer()">
-                                        @if(isset($products) && $products->total() > 0)
-                                            Show {{ $products->total() }}+ results
-                                        @else
-                                            Show results
-                                        @endif
+                                        Show results
                                     </button>
                                 </div>
 
@@ -798,9 +621,8 @@
                                 @php
                                 $currentPage = $products->currentPage();
                                 $perPage = $products->perPage();
-                                $total = $products->total();
                                 $from = ($currentPage - 1) * $perPage + 1;
-                                $to = min($currentPage * $perPage, $total);
+                                $to = $products->lastItem();
                                 @endphp
                                 @endif
                                 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
@@ -811,7 +633,8 @@
                                                 <path d="M2 5h10m4 0h6M12 2.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM2 13h4m4 0h12M6 10.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
                                             </svg>
                                             @php
-                                                $activeFilterCount = count($selectedRatings ?? []) + count($selectedCategories ?? []) + count($selectedFeatures ?? []) + (!empty($priceRange) ? 1 : 0);
+                                                $activeFilterCount = count($selectedRatings) + count($selectedSubCategories) + count($selectedFeatures)
+                                                    + count($selectedOptions) + count($optionRanges) + count($selectedCriteriaRatings) + (int) $isPriceFilterActive;
                                             @endphp
                                             @if($activeFilterCount > 0)
                                                 <span class="filter-badge">{{ $activeFilterCount }}</span>
@@ -820,7 +643,7 @@
 
                                         @if ($products->count() > 0)
                                         <p class="m-0 showing-p d-none d-sm-block">
-                                            Showing {{$from}}-{{$to}} of {{$total}}
+                                            Showing {{$from}}-{{$to}}
                                         </p>
                                         @elseif($products->count() > 0)
                                         <p class="m-0 showing-p d-none d-sm-block">Showing {{ $products->count() }} results</p>
@@ -878,12 +701,12 @@
                                 </div>
                                 @if ($products->count() > 0)
                                 <p class="m-0 showing-p d-block d-sm-none mb-3" style="font-size: 13.5px; color: #64748b;">
-                                    Showing {{$from}}-{{$to}} of {{$total}}
+                                    Showing {{$from}}-{{$to}}
                                 </p>
                                 @endif
                                 @if (!empty($products))
                                 @foreach ($products as $index => $item)
-                                <div class="automotive-card"
+                                <div class="automotive-card business-listing-card"
                                     wire:key="product-{{ $item->id }}">
                                     <div class="auto-choice-card" style="position: relative; ">
                                         @php
@@ -934,8 +757,8 @@
                                                     <!-- Logo, Title, Rating & Short Description -->
                                                     <div class="auto-choice-hd"
                                                         style="border: none; padding: 0; margin-bottom: 0;">
-                                                        <div class="cat-card-header-row">
-                                                            <div class="cat-card-logo-col">
+                                                        <div class="biz-card-header-row">
+                                                            <div class="biz-card-logo-col">
                                                                 <a
                                                                     href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $item->translations->first()->slug]) }}">
                                                                     <div class="top-product-logo">
@@ -943,7 +766,7 @@
                                                                     </div>
                                                                 </a>
                                                             </div>
-                                                            <div class="cat-card-body-col">
+                                                            <div class="biz-card-body-col">
                                                                 <div class="inn_h">
                                                                     <div class="sl_main">
                                                                         <p class="head">
@@ -976,7 +799,7 @@
                                                                 </div>
                                                                 @endif
                                                                 @if(!empty($item->translations->first()->short_description))
-                                                                <div class="cat-card-short-desc">
+                                                                <div class="biz-card-short-desc">
                                                                     {{ $item->translations->first()?->short_description ?? "" }}
                                                                 </div>
                                                                 @endif
@@ -1162,7 +985,7 @@
                                 <!-- Pagination Links -->
                                 @include('partials.listing-pagination', [
                                     'currentPage' => $products->currentPage(),
-                                    'lastPage' => $products->lastPage() ?? 1,
+                                    'businessPagination' => $products,
                                     'livePagination' => true,
                                     'pageUrl' => fn($number) => $this->getCleanUrl($number),
                                 ])
@@ -2323,74 +2146,7 @@
         </div>
         @endif
         <script src="https://cdn.jsdelivr.net/npm/nouislider@15.7.0/dist/nouislider.min.js"></script>
-        <script>
-        function initPriceSlider() {
-            setTimeout(() => {
-                const slider = document.getElementById('priceRangeSlider2');
-                const minInput = document.getElementById('minPriceInput2');
-                const maxInput = document.getElementById('maxPriceInput2');
-                // Get the dynamic maximum price from the data attribute
-                const maxPriceValue = slider && slider.dataset.maxPrice ? parseInt(slider.dataset.maxPrice) : 10000;
-
-                if (!slider || !minInput || !maxInput || typeof noUiSlider === 'undefined') {
-                    console.warn("Slider init failed.");
-            return;
-        }
-
-        if (slider.noUiSlider) {
-            slider.noUiSlider.destroy();
-        }
-
-        noUiSlider.create(slider, {
-            start: [parseInt(minInput.value) || 0, parseInt(maxInput.value) || maxPriceValue],
-            connect: true,
-            range: {
-                min: 0,
-                max: maxPriceValue
-            },
-            step: Math.max(1, Math.floor(maxPriceValue / 100)) // Dynamic step based on max price
-        });
-
-        slider.noUiSlider.on('update', function(values) {
-            const min = Math.round(values[0]);
-            const max = Math.round(values[1]);
-            minInput.value = min;
-            maxInput.value = max;
-        });
-
-        slider.noUiSlider.on('change', function() {
-            minInput.dispatchEvent(new Event('input', {
-                bubbles: true
-            }));
-            maxInput.dispatchEvent(new Event('input', {
-                bubbles: true
-            }));
-        });
-
-        minInput.addEventListener('change', function() {
-            slider.noUiSlider.set([this.value, null]);
-        });
-
-        maxInput.addEventListener('change', function() {
-            slider.noUiSlider.set([null, this.value]);
-        });
-    }, 100); // slight delay to ensure DOM is updated
-    }
-
-document.addEventListener('DOMContentLoaded', initPriceSlider);
-document.addEventListener('livewire:load', initPriceSlider);
-
-// Set up a listener for Livewire events that might update max price
-document.addEventListener('livewire:initialized', () => {
-    Livewire.on('set-price-range', (data) => {
-        const slider = document.getElementById('priceRangeSlider2');
-        if (slider && data.maxPrice) {
-            slider.dataset.maxPrice = data.maxPrice;
-            initPriceSlider();
-        }
-    });
-});
-</script>
+        @include('partials.category-filter-history')
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const compareBar = document.getElementById('compareBar');
@@ -2444,12 +2200,6 @@ window.addEventListener('scroll-to-top', function() {
         top: 0,
         behavior: 'smooth'
     });
-});
-window.addEventListener('update-pagination-url', function(event) {
-    var nextUrl = (event && event.detail && (event.detail.url || (Array.isArray(event.detail) && event.detail[0] && event.detail[0].url))) || null;
-    if (nextUrl) {
-        window.history.pushState(null, '', nextUrl);
-    }
 });
 </script>
 

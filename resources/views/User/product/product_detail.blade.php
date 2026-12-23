@@ -1182,34 +1182,50 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 margin-bottom: 0;
                             }
                             .detailed-services-table-wrap {
-                                padding: 4px 0;
+                                padding: 0;
                             }
                             .detailed-services-table {
                                 width: 100%;
                                 border-collapse: collapse;
                                 margin: 0;
+                                display: block;
                             }
-                            .detailed-services-table tr:not(:last-child) > th,
-                            .detailed-services-table tr:not(:last-child) > td {
+                            .detailed-services-table tbody {
+                                display: block;
+                            }
+                            .detailed-services-table tr {
+                                display: grid;
+                                grid-template-columns: minmax(190px, 28%) minmax(0, 1fr);
+                                align-items: stretch;
+                            }
+                            .detailed-services-table tr:not(:last-child) {
                                 border-bottom: 1px solid #e6edf5;
                             }
                             .detailed-services-table th {
-                                width: 28%;
-                                min-width: 190px;
-                                vertical-align: middle;
-                                padding: 14px 10px 14px 16px;
+                                display: flex;
+                                align-items: stretch;
+                                width: auto;
+                                min-width: 0;
+                                padding: 16px 10px 16px 16px;
                                 text-align: left;
+                                border: none;
                             }
                             .detailed-services-table td {
-                                vertical-align: middle;
-                                padding: 14px 22px 14px 12px;
+                                display: flex;
+                                flex-direction: column;
+                                justify-content: center;
+                                padding: 16px 22px 16px 12px;
                                 color: var(--color-dark-blue-text);
                                 line-height: 1.6;
+                                border: none;
                             }
                             .detailed-service-name {
+                                width: 100%;
+                                display: flex;
+                                align-items: center;
                                 background-color: #eff6ff;
                                 border-radius: 8px;
-                                padding: 14px 16px;
+                                padding: 16px 18px;
                                 color: var(--color-dark-blue-text);
                                 line-height: 1.35;
                                 text-align: left;
@@ -1235,20 +1251,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 .detailed-services-header {
                                     padding: 14px 16px;
                                 }
-                                .detailed-services-table,
-                                .detailed-services-table tbody,
-                                .detailed-services-table tr,
-                                .detailed-services-table th,
-                                .detailed-services-table td {
-                                    display: block;
-                                    width: 100%;
-                                    min-width: 0;
-                                }
-                                .detailed-services-table tr:not(:last-child) > th {
-                                    border-bottom: none;
-                                }
-                                .detailed-services-table tr:not(:last-child) > td {
-                                    border-bottom: 1px solid #e6edf5;
+                                .detailed-services-table tr {
+                                    grid-template-columns: 1fr;
                                 }
                                 .detailed-services-table th {
                                     padding: 14px 16px 6px;
@@ -1257,7 +1261,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     padding: 4px 16px 14px;
                                 }
                                 .detailed-service-name {
-                                    padding: 10px 14px;
+                                    padding: 12px 14px;
                                 }
                                 .detailed-services-intro,
                                 .detailed-services-fallback-body {
@@ -3460,6 +3464,31 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
 
                                     <!-- here we start sticky part -->
+                                    @push('styles')
+                                    <style>
+                                        #stickySidebarNav .sticky-nav-header {
+                                            max-height: 0;
+                                            opacity: 0;
+                                            overflow: hidden;
+                                            margin-bottom: 0 !important;
+                                            padding-bottom: 0 !important;
+                                            border-bottom: 1px solid transparent !important;
+                                            pointer-events: none;
+                                            transition: max-height 0.22s ease, opacity 0.2s ease, padding-bottom 0.22s ease, margin-bottom 0.22s ease, border-color 0.22s ease;
+                                        }
+                                        #stickySidebarNav:not(.is-stuck) .sticky-nav-links {
+                                            margin-top: 0;
+                                        }
+                                        #stickySidebarNav.is-stuck .sticky-nav-header {
+                                            max-height: 220px;
+                                            opacity: 1;
+                                            margin-bottom: 12px !important;
+                                            padding-bottom: 12px !important;
+                                            border-bottom-color: #e4e4e4 !important;
+                                            pointer-events: auto;
+                                        }
+                                    </style>
+                                    @endpush
                                     <div class="main_feature_lg sticky-sidebar-nav-wrapper d-none d-lg-block">
                                         <div class="feture_box review-breakdown-box sticky-sidebar-nav-card" id="stickySidebarNav">
                                             <div class="sticky-nav-header text-center">
@@ -4461,6 +4490,28 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
     // Unified Sticky Sidebar Navigation: Active on Scroll & Smooth Click
     document.addEventListener('DOMContentLoaded', function() {
+        const stickyWrapper = document.querySelector('.sticky-sidebar-nav-wrapper');
+        const stickyCard = document.getElementById('stickySidebarNav');
+        if (stickyWrapper && stickyCard) {
+            let stickyTicking = false;
+            const updateStickyHeaderState = () => {
+                stickyTicking = false;
+                const computedTop = parseFloat(window.getComputedStyle(stickyWrapper).top) || 0;
+                const rect = stickyWrapper.getBoundingClientRect();
+                stickyCard.classList.toggle('is-stuck', rect.top <= computedTop + 1);
+            };
+            const scheduleStickyCheck = () => {
+                if (!stickyTicking) {
+                    stickyTicking = true;
+                    window.requestAnimationFrame(updateStickyHeaderState);
+                }
+            };
+            updateStickyHeaderState();
+            window.addEventListener('scroll', scheduleStickyCheck, { passive: true });
+            window.addEventListener('resize', scheduleStickyCheck, { passive: true });
+            window.addEventListener('load', updateStickyHeaderState);
+        }
+
         const desktopLinks = document.querySelectorAll('.sticky-nav-links .sticky-nav-item');
         const mobileLinks = document.querySelectorAll('.msbn-item');
         const mobileActiveText = document.getElementById('msbn-active-text');

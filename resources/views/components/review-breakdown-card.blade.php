@@ -1,4 +1,4 @@
-@props(['business', 'showDetailedRatings' => true])
+@props(['business', 'showDetailedRatings' => true, 'showRecommend' => true])
 
 @php
     $curLangId = getCurrentLanguageID();
@@ -69,7 +69,7 @@
 @endphp
 <!-- Review Breakdown Card -->
 <div class="boxshadow_border p-4 bg-white rounded-3 border" style="border-radius: 14px !important; border: 1px solid #e2e8f0 !important; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
-    <div class="review-header-box top_review_bx" style="display: flex; flex-wrap: inherit; justify-content: space-between; gap: 15px; padding-bottom: 15px; border-bottom: 1px solid #f0f0f0;">
+    <div class="review-header-box top_review_bx" style="display: flex; flex-wrap: inherit; justify-content: space-between; gap: 15px; {{ ($hasUserRatings || $showRecommend) ? 'padding-bottom: 15px; border-bottom: 1px solid #f0f0f0;' : '' }}">
         <div class="d-flex align-items-center gap-2">
             <div class="top-product-medium-logo">
                 <x-business-logo :business="$business" :name="$bName" />
@@ -126,6 +126,7 @@
     </div>
     @endif
 
+    @if($showRecommend)
     <div class="do-you-recommend mt-2" style="display: flex; justify-content: space-between; align-items: center;">
         <span style="font-weight: 600; color: #002347; font-size: 14px;">{{ get_recommend_question($bName) }}</span>
         <div style="display: flex; gap: 8px;">
@@ -137,4 +138,5 @@
             </a>
         </div>
     </div>
+    @endif
 </div>

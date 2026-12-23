@@ -123,7 +123,7 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
 
     Route::get('admin-dashboard/businesses/edit/{id?}', [AdminBusinessController::class, 'EditBusiness'])->name('edit.business');
 
-    Route::get('admin-dashboard/businesses/delete/{id}', [AdminBusinessController::class, 'DeleteBusiness'])->name('delete.business');
+    Route::delete('admin-dashboard/businesses/delete/{id}', [AdminBusinessController::class, 'DeleteBusiness'])->whereNumber('id')->name('delete.business');
 
     // Business Intergration Route
     Route::get('admin-dashboard/businesses/integration/{business}', [AdminBusinessController::class, 'editIntegration'])
@@ -290,8 +290,6 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
     Route::get('/admin-dashboard/content-generation/batch-jobs/zip-import/{importId}/status', [ContentGenerationController::class, 'getBatchZipImportStatus'])->name('content-gen.batch-jobs.zip-import-status');
     Route::post('/admin-dashboard/content-generation/batch-jobs/{job}/upload-result', [ContentGenerationController::class, 'uploadBatchResult'])->name('content-gen.batch-jobs.upload-result');
     Route::delete('/admin-dashboard/content-generation/batch-jobs/{job}', [ContentGenerationController::class, 'deleteBatchJob'])->name('content-gen.batch-jobs.delete');
-    Route::match(['DELETE', 'POST'], '/admin-dashboard/content-generation/businesses/bulk-delete', [ContentGenerationController::class, 'deleteBulkBusinesses'])->name('content-gen.delete-bulk-businesses');
-    Route::match(['DELETE', 'POST'], '/admin-dashboard/content-generation/businesses/{id}', [ContentGenerationController::class, 'deleteBusiness'])->name('content-gen.delete-business');
 
     // ===== Translations =====
     Route::get('/admin-dashboard/translations/businesses', [TranslationsController::class, 'businesses'])->name('translations.businesses');
@@ -788,18 +786,18 @@ Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically'
 
     // 301 Redirects for Legacy Category URLs
     Route::get('/categories/{slug}/{page}', function ($locale, $slug, $page) {
-        return redirect()->to('/' . $locale . '/' . $slug . '/' . $page, 301);
+        return CategoryController::redirectListing('/' . $locale . '/' . $slug, $page);
     })->where('page', '[0-9]+');
 
     Route::get('/categories/{category_slug}/{subcategory_slug}/{feature_slug}', function ($locale, $category_slug, $subcategory_slug, $feature_slug) {
         if ($category_slug === $subcategory_slug) {
-            return redirect()->to('/' . $locale . '/' . $category_slug . '/' . $feature_slug, 301);
+            return CategoryController::redirectListing('/' . $locale . '/' . $category_slug . '/' . $feature_slug);
         }
-        return redirect()->to('/' . $locale . '/' . $category_slug . '/' . $subcategory_slug . '/' . $feature_slug, 301);
+        return CategoryController::redirectListing('/' . $locale . '/' . $category_slug . '/' . $subcategory_slug . '/' . $feature_slug);
     });
 
     Route::get('/categories/{slug}', function ($locale, $slug) {
-        return redirect()->to('/' . $locale . '/' . $slug, 301);
+        return CategoryController::redirectListing('/' . $locale . '/' . $slug);
     });
 
     // All Categories page

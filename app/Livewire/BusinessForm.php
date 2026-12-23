@@ -1668,47 +1668,6 @@ class BusinessForm extends Component
 
 
 
-    public function deleteBusiness($id)
-    {
-        try {
-            DB::beginTransaction();
-
-            $business = Business::findOrFail($id);
-            $business->countries()->detach();
-            $business->languages()->detach();
-            $business->features()->detach();
-            $business->pricingOptions()->detach();
-            $business->products()->detach();
-
-
-            // Delete one-to-many related models
-            $business->translations()->delete();
-            $business->websites()->delete();
-            $business->wishlists()->delete();
-            $business->reviews()->delete();
-
-            // Delete media files
-            if ($business->icon_id && Storage::disk('public')->exists($business->icon_id)) {
-                Storage::disk('public')->delete($business->icon_id);
-            }
-
-            if ($business->image_id && Storage::disk('public')->exists($business->image_id)) {
-                Storage::disk('public')->delete($business->image_id);
-            }
-
-            // Delete the business
-            $business->delete();
-
-            DB::commit();
-
-            session()->flash('success', 'Business deleted successfully.');
-            return redirect()->route('business');
-        } catch (\Exception $e) {
-            DB::rollBack();
-            session()->flash('error', 'An error occurred: ' . $e->getMessage());
-        }
-    }
-
     public function resetForm()
     {
         $this->reset([
