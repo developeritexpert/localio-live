@@ -35,6 +35,7 @@
             <p class="new-accnt text-center mt-4">
                New to Localio? <a href="{{ route('register') }}rev" class="sk_blu big-bld">Sign up</a>
             </p>
+             @include('partials.recaptcha-disclosure')
          </form>
       </div>
    </div>

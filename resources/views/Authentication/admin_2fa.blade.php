@@ -64,6 +64,7 @@
                 <div class="accor-btn">
                     <button type="submit" class="cta cta_white">Verify &amp; Sign In</button>
                 </div>
+                @include('partials.recaptcha-disclosure')
             </form>
 
             <div class="d-flex justify-content-between align-items-center mt-4 pt-3 border-top" style="font-size: 13.5px;">

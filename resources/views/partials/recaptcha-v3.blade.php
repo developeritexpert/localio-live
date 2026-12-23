@@ -9,161 +9,60 @@
 @endphp
 
 @if(!empty($recaptchaSiteKey))
-@push('styles')
+@once
 <style id="recaptcha-v3-visibility-styles">
-    /* 1. By default, completely hide Google reCAPTCHA floating badge on ALL pages */
-    .grecaptcha-badge {
-        visibility: hidden !important;
-        opacity: 0 !important;
-        pointer-events: none !important;
-        transition: opacity 0.25s ease, visibility 0.25s ease !important;
-    }
-
-    /* 2. Show the badge ONLY when active: on contact page, or when signin/register modal is open */
-    body.page-route-contact .grecaptcha-badge,
-    body.page-contact .grecaptcha-badge,
-    body.page-route-login .grecaptcha-badge,
-    body.page-route-register .grecaptcha-badge,
-    body.page-route-vendor-register .grecaptcha-badge,
+    /* Google inserts the badge outside the dialog, sometimes after it closes. */
+    .grecaptcha-badge { visibility: hidden !important; }
     body.recaptcha-badge-visible .grecaptcha-badge {
         visibility: visible !important;
-        opacity: 1 !important;
-        pointer-events: auto !important;
         z-index: 2147483647 !important;
     }
-
-    @media (max-width: 576px) {
-        body.recaptcha-badge-visible .grecaptcha-badge {
-            bottom: 8px !important;
-            right: 8px !important;
-            transform: scale(0.85);
-            transform-origin: bottom right;
-        }
-    }
 </style>
-@endpush
-
-@if($shouldLoadImmediately)
-<script src="https://www.google.com/recaptcha/api.js?render={{ $recaptchaSiteKey }}"></script>
-@endif
-
 <script>
 (function() {
-    const siteKey = "{{ $recaptchaSiteKey }}";
-    if (!siteKey) return;
+    const siteKey = @js($recaptchaSiteKey);
+    let loading;
 
-    let recaptchaScriptLoading = false;
-
-    /**
-     * Lazily load reCAPTCHA script only when needed (e.g. modal opens or submission attempted).
-     */
     window.loadRecaptchaScript = function(callback) {
-        if (window.grecaptcha && typeof window.grecaptcha.ready === 'function') {
-            if (typeof callback === 'function') callback();
+        if (typeof window.grecaptcha?.ready === 'function') {
+            if (callback) callback();
             return;
         }
 
-        const existingScript = document.getElementById('google-recaptcha-script');
-        if (existingScript) {
-            if (typeof callback === 'function') {
-                existingScript.addEventListener('load', () => callback(), { once: true });
-            }
-            return;
+        if (!loading) {
+            loading = new Promise(resolve => {
+                const script = document.createElement('script');
+                script.id = 'google-recaptcha-script';
+                script.src = 'https://www.google.com/recaptcha/api.js?render=' + encodeURIComponent(siteKey);
+                script.async = true;
+                script.onload = () => resolve();
+                script.onerror = () => {
+                    script.remove();
+                    loading = null;
+                    resolve();
+                };
+                document.head.appendChild(script);
+            });
         }
-
-        if (recaptchaScriptLoading) {
-            if (typeof callback === 'function') {
-                const checkInterval = setInterval(function() {
-                    if (window.grecaptcha && typeof window.grecaptcha.ready === 'function') {
-                        clearInterval(checkInterval);
-                        callback();
-                    }
-                }, 100);
-            }
-            return;
-        }
-
-        recaptchaScriptLoading = true;
-        const script = document.createElement('script');
-        script.id = 'google-recaptcha-script';
-        script.src = 'https://www.google.com/recaptcha/api.js?render=' + encodeURIComponent(siteKey);
-        script.async = true;
-        script.onload = function() {
-            recaptchaScriptLoading = false;
-            if (typeof callback === 'function') callback();
-        };
-        script.onerror = function() {
-            recaptchaScriptLoading = false;
-            console.warn('[reCAPTCHA] Failed to load Google reCAPTCHA script.');
-            if (typeof callback === 'function') callback();
-        };
-        document.head.appendChild(script);
+        if (callback) loading.then(callback);
     };
 
-    /**
-     * Updates badge visibility based on body classes or modal state.
-     */
-    window.updateRecaptchaVisibility = function() {
-        if (!document.body) return;
-        const loginModal = document.getElementById('login-modal');
-        const regModal = document.getElementById('register-profile-modal');
+    const modal = document.getElementById('login-modal');
+    function syncBadge() {
+        const visible = modal && !modal.hidden && !modal.classList.contains('hidden')
+            && getComputedStyle(modal).display !== 'none' && getComputedStyle(modal).visibility === 'visible';
+        document.body.classList.toggle('recaptcha-badge-visible', Boolean(visible));
+        if (visible) window.loadRecaptchaScript();
+    }
 
-        const isLoginVisible = loginModal && loginModal.style.display !== 'none' && !loginModal.classList.contains('hidden');
-        const isRegVisible = regModal && regModal.style.display !== 'none' && !regModal.classList.contains('hidden');
-
-        if (isLoginVisible || isRegVisible) {
-            document.body.classList.add('recaptcha-badge-visible');
-            window.loadRecaptchaScript();
-        } else if (!document.body.classList.contains('page-route-contact') && !document.body.classList.contains('page-contact')) {
-            document.body.classList.remove('recaptcha-badge-visible');
-        }
-    };
-
-    // Preload reCAPTCHA when user interacts with login/register triggers
-    document.addEventListener('click', function(e) {
-        const target = e.target;
-        if (!target) return;
-        if (
-            target.closest('#open-login-btn') ||
-            target.closest('.open-login-modal') ||
-            target.closest('[data-bs-target="#login-modal"]') ||
-            target.closest('a[href*="login"]') ||
-            target.closest('a[href*="register"]') ||
-            target.closest('#login-modal') ||
-            target.closest('#register-profile-modal')
-        ) {
-            window.loadRecaptchaScript();
-        }
-    }, { passive: true });
-
-    // Preload if focus lands inside login/register modal
-    document.addEventListener('focusin', function(e) {
-        if (e.target && e.target.closest && (e.target.closest('#login-modal') || e.target.closest('#register-profile-modal'))) {
-            window.loadRecaptchaScript();
-        }
-    }, { passive: true });
-
-    // Livewire integration
-    if (window.Livewire && typeof window.Livewire.on === 'function') {
-        window.Livewire.on('show-login-modal', function() {
-            document.body.classList.add('recaptcha-badge-visible');
-            window.loadRecaptchaScript();
+    if (modal) {
+        new MutationObserver(syncBadge).observe(modal, {
+            attributeFilter: ['style', 'class', 'hidden', 'aria-hidden']
         });
-        window.Livewire.on('close-login-modal', function() {
-            document.body.classList.remove('recaptcha-badge-visible');
-        });
-    } else {
-        document.addEventListener('livewire:load', function() {
-            if (window.Livewire && typeof window.Livewire.on === 'function') {
-                window.Livewire.on('show-login-modal', function() {
-                    document.body.classList.add('recaptcha-badge-visible');
-                    window.loadRecaptchaScript();
-                });
-                window.Livewire.on('close-login-modal', function() {
-                    document.body.classList.remove('recaptcha-badge-visible');
-                });
-            }
-        });
+    }
+    syncBadge();
+    if (@js($shouldLoadImmediately) || document.getElementById('register-profile-modal')) {
+        window.loadRecaptchaScript();
     }
 
     /**
@@ -310,4 +209,5 @@
     }, false);
 })();
 </script>
+@endonce
 @endif

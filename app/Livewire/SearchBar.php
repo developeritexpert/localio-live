@@ -2,61 +2,42 @@
 
 namespace App\Livewire;
 
-use App\Models\Business;
-use App\Models\BusinessTranslation;
-use App\Models\Product;
-use App\Models\ProductTranslation;
+use App\Services\PublicReferenceData;
+use App\Services\SiteSearch;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class SearchBar extends Component
 {
-    public $query = '';       // Holds the user's search input
-    public $results = [];     // Holds live search results
-    public $placeholder;      // Custom placeholder text
+    public string $query = '';
+    #[Locked]
+    public array $results = [];
+    public string $placeholder;
+    #[Locked]
+    public string $locale;
+    public bool $searched = false;
 
     public function mount($placeholder = 'Search digital products & services')
     {
-        $this->placeholder = $placeholder;
-    }
-
-    public function updated($name, $value)
-{
-    if ($name === 'query') {
-        $this->performSearch();  // Call search when $query is updated
-    }
-}
-
-    public function updatedQuery()
-    {
-        $this->performSearch();  // Live search on typing
-    }
-
-    public function performSearch()
-    {
-        $lang_id = getCurrentLanguageID();
-
-        if (!empty($this->query)) {
-            $this->results = BusinessTranslation::where('lang_id', $lang_id)
-                ->where('name', 'like', '%' . $this->query . '%')
-                ->whereHas('business', function ($q) use ($lang_id) {
-                    $q->frontendVisible($lang_id);
-                })
-                ->limit(10)
-                ->get()
-                ->toArray();
-        } else {
-            $this->results = [];  // Clear results if input is empty
+        $this->placeholder = $placeholder === 'Search digital products & services'
+            ? (static_text('write_review_search_placeholder') ?: $placeholder)
+            : $placeholder;
+        $this->locale = app()->getLocale();
+        if (request()->routeIs('site.search')) {
+            $this->query = SiteSearch::term(request()->query('query'));
         }
     }
-    public function redirectToProduct($productId)
+
+    public function updatedQuery(): void
     {
-            $lang_id=getCurrentLanguageID();
-        $Business=Business::frontendVisible($lang_id)->where('id',$productId)->with(['translations'=> function ($query) use ($lang_id){
-            $query->where('lang_id', $lang_id);
-        } ])->first();
-    $busienss_slug=$Business->translations->first()->slug;
-        // dd($product_slug);
-        return redirect()->route('user.product_detail', ['locale' => app()->getLocale(),'id' => $busienss_slug]);  // Redirect to product details page
+        $term = SiteSearch::term($this->query);
+        $this->searched = $term !== '';
+        $this->results = [];
+        if ($this->searched) {
+            $language = pageLanguageId($this->locale);
+            $country = app(PublicReferenceData::class)->countryId($language);
+            $this->results = (new SiteSearch($term, $language, $country))->preview();
+        }
     }
 
     public function render()

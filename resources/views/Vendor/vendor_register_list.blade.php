@@ -115,6 +115,7 @@
                         {{ static_text('already_to_localio') }} <a href="{{ route('login') }}" class="sk_blu big-bld"  onmouseover="this.style.color='#f9633b'"
                         onmouseout="this.style.color='#06498b'">{{ static_text('login') }}</a>
                     </p>
+                    @include('partials.recaptcha-disclosure')
                 </form>
             </div>
         </div>

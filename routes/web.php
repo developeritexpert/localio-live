@@ -43,7 +43,6 @@ Route::get('login/facebook/callback', [AuthenticationController::class, 'handleF
 // Switch Language Route
 Route::get('/switch-language/{lang_code}', [ViewController::class, 'changeLanguage'])->name('switch-language');
 
-// Route for search results page
 
 
 Route::post('/logout', [AuthenticationController::class, 'logout'])
@@ -799,6 +798,8 @@ Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically'
     Route::get('/categories/{slug}', function ($locale, $slug) {
         return CategoryController::redirectListing('/' . $locale . '/' . $slug);
     });
+
+    Route::get("/site-search", \App\Http\Controllers\SiteSearchController::class)->name("site.search");
 
     // All Categories page
     Route::get('/categories', [CategoryController::class, 'index'])->name('category');

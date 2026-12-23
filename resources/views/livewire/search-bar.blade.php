@@ -1,27 +1,21 @@
-<div class="search-box" style="position: relative;">
-    <input type="text" wire:model="query" wire:keydown="performSearch" placeholder="{{ $placeholder }}">
-    <i class="fa fa-search"></i>
-
-    @if (!empty($results) || $query)
-    <div class="search-results"
-    style="position: absolute; width: 100%; background-color: white;   border-radius: 0px 0px 8px 8px; border: 1px solid #ccc; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1); z-index: 10; max-height: 250px; overflow-y: auto;">
-            <ul style="list-style: none; padding: 0; margin: 0;">
-                @forelse ($results as $result)
-                    <li wire:click="redirectToProduct({{ $result['business_id'] }})"
-                    style="padding: 10px 15px; display: flex; align-items: center; border-bottom: 1px solid #f0f0f0; cursor: pointer; transition: background-color 0.2s ease-in-out; color: black;"
-                    onmouseover="this.style.backgroundColor='#f4f4f4'"
-                        onmouseout="this.style.backgroundColor='white'">
-                        <div>
-                        <i class="fa-solid fa-magnifying-glass" ></i>
-                        </div>
-                        {{ $result['name'] }}
-                    </li>
-                @empty
-                    <li style="padding: 10px 15px; color: #888; font-size: 14px;">
-                        No results found for "{{ $query }}"
-                    </li>
-                @endforelse
-            </ul>
+<form class="search-box" style="position:relative" role="search" method="get"
+      action="{{ route('site.search', ['locale' => $locale]) }}"
+      x-data="{ open: false }" @click.outside="open = false" @keydown.escape="open = false">
+    <input type="text" name="query" value="{{ $query }}" maxlength="100" style="padding-right:80px" autocomplete="off"
+           wire:model.live.debounce.300ms="query" @input="open = true" @focus="open = true"
+           aria-label="{{ __('Search') }}" placeholder="{{ $placeholder }}">
+    <button type="submit" aria-label="{{ __('Search') }}" style="border:0;padding:0;background:none;position:absolute;right:0;top:0;height:100%;width:54px">
+        <i class="{{ ($header ?? false) ? 'fa-solid fa-magnifying-glass' : 'fa fa-search' }}" aria-hidden="true"></i>
+    </button>
+    @if ($searched)
+        <div x-show="open" class="search-results bg-white shadow rounded-bottom"
+             style="position:absolute;left:0;top:100%;width:100%;z-index:10;max-height:250px;overflow-y:auto">
+            @forelse ($results as $result)
+                <a class="d-block text-start p-2 border-bottom text-dark"
+                   href="{{ route('user.product_detail', ['locale' => $locale, 'id' => $result['slug']]) }}">{{ $result['name'] }}</a>
+            @empty
+                <div class="p-2 text-muted">{{ __('No results found') }}</div>
+            @endforelse
         </div>
     @endif
-</div>
+</form>
