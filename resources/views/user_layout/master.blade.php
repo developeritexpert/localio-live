@@ -1758,15 +1758,116 @@ window.addEventListener('load', function() {
 
 
 
-<!-- Global Booking.com-style Share Popover -->
+<!-- Global Share Popover -->
+<style id="global-share-popover-styles">
+    .booking-share-popover {
+        position: fixed !important;
+        z-index: 10050 !important;
+        width: 240px !important;
+        max-width: calc(100vw - 24px) !important;
+        background: #ffffff !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 16px !important;
+        box-shadow: 0 12px 32px rgba(0, 35, 71, 0.14), 0 2px 6px rgba(0, 35, 71, 0.06) !important;
+        padding: 0 !important;
+    }
+    .booking-share-popover .booking-share-arrow {
+        position: absolute;
+        top: -7px;
+        width: 12px;
+        height: 12px;
+        background: #ffffff;
+        border-top: 1px solid #e2e8f0;
+        border-left: 1px solid #e2e8f0;
+        transform: rotate(45deg);
+        pointer-events: none;
+    }
+    .booking-share-popover .booking-share-arrow.arrow-bottom {
+        top: auto;
+        bottom: -7px;
+        border-top: none;
+        border-left: none;
+        border-right: 1px solid #e2e8f0;
+        border-bottom: 1px solid #e2e8f0;
+    }
+    .booking-share-popover .booking-share-inner {
+        padding: 16px 12px 12px !important;
+    }
+    .booking-share-popover .booking-share-inner .booking-share-title {
+        font-size: 16px !important;
+        font-weight: 700 !important;
+        color: #002347 !important;
+        line-height: 1.3 !important;
+        margin: 0 0 10px 0 !important;
+        padding: 0 10px !important;
+        border: none !important;
+    }
+    .booking-share-popover .booking-share-inner .booking-share-list {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 2px !important;
+    }
+    .booking-share-popover .booking-share-item {
+        width: 100% !important;
+        display: flex !important;
+        align-items: center !important;
+        gap: 14px !important;
+        padding: 10px 12px !important;
+        border: none !important;
+        border-radius: 10px !important;
+        background: transparent !important;
+        color: #002347 !important;
+        cursor: pointer !important;
+        text-align: left !important;
+        line-height: 1.25 !important;
+        transition: background-color 0.15s ease !important;
+        box-shadow: none !important;
+        outline: none !important;
+    }
+    .booking-share-popover .booking-share-item:hover,
+    .booking-share-popover .booking-share-item:focus-visible {
+        background-color: #eff6ff !important;
+    }
+    .booking-share-popover .booking-share-inner .booking-share-icon {
+        width: 22px !important;
+        height: 22px !important;
+        border-radius: 0 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        flex-shrink: 0 !important;
+        color: #002347 !important;
+    }
+    .booking-share-popover .booking-share-icon svg {
+        position: static !important;
+        width: 19px !important;
+        height: 19px !important;
+        display: block !important;
+    }
+    .booking-share-popover .booking-share-label {
+        margin: 0 !important;
+        font-size: 15px !important;
+        font-weight: 500 !important;
+        color: #002347 !important;
+    }
+    .booking-share-popover .booking-share-inner .booking-share-copied-badge {
+        margin-left: auto !important;
+        font-size: 11px !important;
+        font-weight: 600 !important;
+        color: #047857 !important;
+        background-color: #d1fae5 !important;
+        padding: 3px 8px !important;
+        border-radius: 999px !important;
+    }
+</style>
 <div id="bookingSharePopover" class="booking-share-popover" style="display: none;" onclick="event.stopPropagation();">
     <div class="booking-share-arrow"></div>
     <div class="booking-share-inner">
-        <h4 class="booking-share-title">{{ static_text('share_this_heading') ?: 'Share this' }}</h4>
+        <h4 class="booking-share-title">{{ static_text('share_this_heading') ?: 'Share this page' }}</h4>
         <div class="booking-share-list">
             <button type="button" class="booking-share-item" id="btnShareCopyLink" onclick="triggerShareCopy(event)">
                 <span class="booking-share-icon">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                         <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
                     </svg>
@@ -1776,20 +1877,20 @@ window.addEventListener('load', function() {
             </button>
             <button type="button" class="booking-share-item" id="btnShareFacebook" onclick="triggerShareFacebook(event)">
                 <span class="booking-share-icon">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="#1877F2">
-                        <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
+                    <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
+                        <path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z"/>
                     </svg>
                 </span>
                 <span class="booking-share-label">Facebook</span>
-            </a>
+            </button>
             <button type="button" class="booking-share-item" id="btnShareTwitter" onclick="triggerShareTwitter(event)">
                 <span class="booking-share-icon">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="#111827">
+                    <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
                         <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
                     </svg>
                 </span>
                 <span class="booking-share-label">Post on X</span>
-            </a>
+            </button>
         </div>
     </div>
 </div>
@@ -1822,33 +1923,40 @@ window.addEventListener('load', function() {
             return;
         }
         
+        if (popover._activeElement) {
+            popover._activeElement.classList.remove('is-open');
+        }
         popover._activeElement = activeTriggerEl;
+        if (activeTriggerEl && activeTriggerEl.classList.contains('share-trigger-btn')) {
+            activeTriggerEl.classList.add('is-open');
+        }
         popover.style.display = 'block';
         
         if (activeTriggerEl) {
             const rect = activeTriggerEl.getBoundingClientRect();
-            const popoverWidth = 280;
+            const popoverWidth = popover.offsetWidth || 240;
             const popoverHeight = popover.offsetHeight || 190;
             const arrow = popover.querySelector('.booking-share-arrow');
             
-            let left = rect.left + (rect.width / 2) - (popoverWidth / 2);
+            let left = rect.right - popoverWidth + 12;
             // Ensure within window bounds
             if (left < 10) left = 10;
             if (left + popoverWidth > window.innerWidth - 10) {
                 left = window.innerWidth - popoverWidth - 10;
             }
             
-            let top = rect.bottom + 8;
+            let top = rect.bottom + 10;
             let isBottom = false;
             
             // If overflowing viewport bottom, position above button
-            if (top + popoverHeight > window.innerHeight - 10 && rect.top - popoverHeight - 8 > 10) {
-                top = rect.top - popoverHeight - 8;
+            if (top + popoverHeight > window.innerHeight - 10 && rect.top - popoverHeight - 10 > 10) {
+                top = rect.top - popoverHeight - 10;
                 isBottom = true;
             }
             
             popover.style.left = `${left}px`;
             popover.style.top = `${top}px`;
+            popover.style.transform = 'none';
             
             if (arrow) {
                 if (isBottom) {
@@ -1870,6 +1978,9 @@ window.addEventListener('load', function() {
     window.closeShareModal = function() {
         const popover = document.getElementById('bookingSharePopover');
         if (popover) {
+            if (popover._activeElement) {
+                popover._activeElement.classList.remove('is-open');
+            }
             popover.style.display = 'none';
             popover._activeElement = null;
         }
