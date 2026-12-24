@@ -192,20 +192,20 @@
                             </a>
                             @if($business->should_show_rating)
                             <div class="sticky-comp-rating rating-group">
-                                <span>{{ number_format($rating, 1) }}</span>
-                                <div class="d-inline-flex align-items-center">
+                                <span class="sticky-rate-num">{{ number_format($rating, 1) }}</span>
+                                <div class="sticky-rate-stars d-inline-flex align-items-center">
                                     @for ($i = 1; $i <= 5; $i++)
                                         @if ($rating >= $i)
-                                            <i class="fas fa-star text-warning" style="font-size: 10px;"></i>
+                                            <i class="fas fa-star text-warning"></i>
                                         @elseif ($rating >= $i - 0.5)
-                                            <i class="fas fa-star-half-alt text-warning" style="font-size: 10px;"></i>
+                                            <i class="fas fa-star-half-alt text-warning"></i>
                                         @else
-                                            <i class="far fa-star text-warning" style="font-size: 10px;"></i>
+                                            <i class="far fa-star text-warning"></i>
                                         @endif
                                     @endfor
                                 </div>
                                 @if($business->should_show_review_count)
-                                    <span>({{ $ratingCount }})</span>
+                                    <span class="sticky-rate-count">({{ $ratingCount }})</span>
                                 @endif
                             </div>
                             @endif
@@ -234,6 +234,138 @@
 
 @push('styles')
 <style>
+/* Match listing card icon ratios, typography, and rating sizes */
+.your-comparison-wrapper .your-comp-pill-logo {
+    width: 24px;
+    height: 24px;
+    border-radius: 3px;
+}
+.your-comparison-wrapper .your-comp-pill-logo .business-initial-logo {
+    background-color: #D9E7FE;
+    color: #007BFF;
+    font-size: 13px;
+    font-weight: 700;
+    border-radius: 3px;
+    line-height: 1;
+}
+.add-comp-item-row .item-logo.item-logo-initial {
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    background-color: #D9E7FE;
+    color: #007BFF;
+    font-size: 17px;
+    font-weight: 700;
+    border: none;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-transform: uppercase;
+}
+.pdc_choice .inn_sl_hed .top-product-medium-logo {
+    width: 50px;
+    height: 50px;
+    border-radius: 6px;
+    flex-shrink: 0;
+}
+.pdc_choice .inn_sl_hed .top-product-medium-logo .business-initial-logo {
+    background-color: #D9E7FE;
+    color: #007BFF;
+    font-size: 26px;
+    font-weight: 700;
+    border-radius: 6px;
+    line-height: 1;
+}
+.pdc_choice .inn_sl_hed h6.head {
+    font-size: 22px !important;
+    font-weight: 700 !important;
+    color: #002347 !important;
+    line-height: 1.25 !important;
+    margin: 0 0 4px 0 !important;
+}
+.pdc_choice .inn_sl_hed .rating-group {
+    display: flex;
+    align-items: center;
+    gap: 8px !important;
+    flex-wrap: wrap;
+}
+.pdc_choice .inn_sl_hed .rating-group > span:first-child {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    color: #002347 !important;
+    line-height: 1;
+}
+.pdc_choice .inn_sl_hed .rating-group > div {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    line-height: 1;
+}
+.pdc_choice .inn_sl_hed .rating-group .r-star {
+    font-size: 18px !important;
+    line-height: 1;
+    color: var(--color-primary-orange, #fb5c28) !important;
+}
+.pdc_choice .inn_sl_hed .rating-group > span:last-child:not(:first-child) {
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    color: #334155 !important;
+    line-height: 1;
+}
+#sticky-comparison-bar .sticky-comp-logo {
+    width: 50px;
+    height: 50px;
+    min-width: 50px;
+    border-radius: 6px;
+}
+#sticky-comparison-bar .sticky-comp-logo img {
+    border-radius: 6px;
+}
+#sticky-comparison-bar .sticky-comp-logo .business-initial-logo {
+    background-color: #D9E7FE;
+    color: #007BFF;
+    font-size: 26px;
+    font-weight: 700;
+    border-radius: 6px;
+    line-height: 1;
+}
+#sticky-comparison-bar .sticky-comp-name {
+    font-size: 22px !important;
+    font-weight: 700 !important;
+    color: #002347 !important;
+    line-height: 1.25 !important;
+    margin: 0 0 4px 0;
+}
+#sticky-comparison-bar .sticky-comp-rating {
+    display: flex;
+    align-items: center;
+    gap: 8px !important;
+    flex-wrap: wrap;
+    line-height: 1;
+}
+#sticky-comparison-bar .sticky-comp-rating .sticky-rate-num {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    color: #002347 !important;
+    line-height: 1;
+}
+#sticky-comparison-bar .sticky-comp-rating .sticky-rate-stars {
+    gap: 2px;
+    line-height: 1;
+}
+#sticky-comparison-bar .sticky-comp-rating .sticky-rate-stars i {
+    font-size: 18px !important;
+    line-height: 1;
+    color: var(--color-primary-orange, #fb5c28) !important;
+}
+#sticky-comparison-bar .sticky-comp-rating .sticky-rate-count {
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    color: #334155 !important;
+    line-height: 1;
+}
+
 /* Info icon & tooltip styles */
 .pro-con-info-btn {
     position: relative;
@@ -582,8 +714,8 @@
                                             @if(!empty($avail['icon']))
                                                 <img src="{{ asset($avail['icon']) }}" class="item-logo" alt="{{ $avail['name'] }}">
                                             @else
-                                                <div class="item-logo" style="background:#002347;color:#fff;font-size:13px;font-weight:bold;">
-                                                    {{ strtoupper(substr($avail['name'], 0, 1)) }}
+                                                <div class="item-logo item-logo-initial">
+                                                    {{ mb_strtoupper(mb_substr(trim($avail['name']), 0, 1)) }}
                                                 </div>
                                             @endif
                                             <span class="item-name" title="{{ $avail['name'] }}">{{ $avail['name'] }}</span>
