@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin\MetaTags;
 
+use App\Http\Controllers\Admin\Concerns\WindowedPagination;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\BusinessTranslation;
@@ -17,53 +18,220 @@ use Illuminate\Http\Request;
 
 class MetaTagController extends Controller
 {
+    use WindowedPagination;
+
+    private function resolveLangContext(Request $request, bool $updateSession = true): array
+    {
+        $lang_id = (int) $request->get('lang_id', session('lang_id', 1));
+
+        $selectedLanguage = Language::select('id', 'name', 'lang_code')->find($lang_id);
+        if (!$selectedLanguage) {
+            $selectedLanguage = Language::select('id', 'name', 'lang_code')->where('lang_code', 'en-us')->first()
+                ?? Language::select('id', 'name', 'lang_code')->first();
+            $lang_id = $selectedLanguage ? (int) $selectedLanguage->id : 1;
+        }
+
+        if ($updateSession) {
+            $lang = $selectedLanguage ? $selectedLanguage->lang_code : 'en-us';
+            session()->put('lang_id', $lang_id);
+            session()->put('lang_code', $lang);
+        }
+
+        $languages = Language::select('id', 'name', 'lang_code')
+            ->where('status', 1)
+            ->orderBy('name', 'asc')
+            ->get();
+        if ($languages->isEmpty()) {
+            $languages = Language::select('id', 'name', 'lang_code')->get();
+        }
+
+        return [$lang_id, $selectedLanguage, $languages, array_values(array_unique([$lang_id, 1]))];
+    }
+
+    private function categoryContextColumns(array $extra = []): array
+    {
+        return array_values(array_unique(array_merge([
+            'id', 'category_id', 'lang_id', 'name',
+            'category_cap', 'category_tc', 'category_lc',
+            'entity1_cap', 'entity1_lc', 'entities1_cap', 'entities1_lc',
+            'entity1_short_cap', 'entity1_short_lc', 'entities1_short_cap', 'entities1_short_lc',
+            'entity2_cap', 'entity2_lc', 'entities2_cap', 'entities2_lc',
+            'entity2_short_cap', 'entity2_short_lc', 'entities2_short_cap', 'entities2_short_lc',
+        ], $extra)));
+    }
+
+    private function renderCategoryMetaPage(
+        Request $request,
+        string $entityType,
+        string $viewName,
+        string $resolverMethod,
+        array $metaColumns
+    ) {
+        [$lang_id, $selectedLanguage, $languages, $langIds] = $this->resolveLangContext($request);
+        $perPage = $this->resolvePerPage($request);
+        $search = trim((string) $request->get('search', ''));
+        $rule = MetaTagRule::getRuleFor($entityType, $lang_id);
+        $catTransCols = $this->categoryContextColumns($metaColumns);
+
+        $query = Category::select('id', 'parent_id')
+            ->withCount('subCategories as sub_categories_count')
+            ->with([
+                'categoryTranslations' => fn ($q) => $q->select($catTransCols)->whereIn('lang_id', $langIds),
+            ]);
+
+        if ($search !== '') {
+            // Search across both parents and subcategories directly so matches appear without expanding.
+            $like = '%' . $search . '%';
+            $query->where(function ($outer) use ($langIds, $like, $search) {
+                if (ctype_digit($search)) {
+                    $outer->where('categories.id', (int) $search);
+                }
+                $outer->orWhereHas('categoryTranslations', fn ($tq) => $tq->whereIn('lang_id', $langIds)->where('name', 'like', $like));
+            });
+        } else {
+            // Strictly paginate parent categories only; subcategories lazy-load on click.
+            $query->whereNull('parent_id');
+        }
+
+        $paged = $this->paginateWindowed($query, $perPage, $request);
+        $parentCategories = $paged['paginator'];
+
+        foreach ($parentCategories as $parent) {
+            $parent->metaData = MetaTagService::$resolverMethod($parent, $lang_id, $rule);
+        }
+
+        return view($viewName, [
+            'parentCategories' => $parentCategories,
+            'paginationWindow' => $paged['window'],
+            'rule' => $rule,
+            'languages' => $languages,
+            'lang_id' => $lang_id,
+            'selectedLanguage' => $selectedLanguage,
+            'perPage' => $perPage,
+            'allowedPerPage' => self::ALLOWED_PER_PAGE,
+            'search' => $search,
+            'metaEntityType' => $entityType,
+        ]);
+    }
+
+    /**
+     * Lazy-load subcategories for a single parent category (20 per chunk, zero COUNT(*)).
+     */
+    public function categorySubcategories(Request $request, int $parentId)
+    {
+        $entityType = (string) $request->get('entity_type', 'categories');
+        $configMap = [
+            'categories' => ['resolveCategoryMeta', ['meta_title', 'meta_description']],
+            'category_faqs' => ['resolveCategoryFaqMeta', ['faq_meta_title', 'faq_meta_description']],
+            'category_discussions' => ['resolveCategoryDiscussionsMeta', ['discussions_meta_title', 'discussions_meta_description']],
+        ];
+        abort_unless(isset($configMap[$entityType]), 400);
+
+        [$resolverMethod, $metaColumns] = $configMap[$entityType];
+        [$lang_id, , , $langIds] = $this->resolveLangContext($request, false);
+        $catTransCols = $this->categoryContextColumns($metaColumns);
+
+        $parent = Category::select('id', 'parent_id')
+            ->with(['categoryTranslations' => fn ($q) => $q->select(['id', 'category_id', 'lang_id', 'name'])->whereIn('lang_id', $langIds)])
+            ->findOrFail($parentId);
+
+        $pTrans = MetaTagService::getCategoryTranslation($parent, $lang_id);
+        $parentName = $pTrans?->name ?? ('Category #' . $parent->id);
+        $rule = MetaTagRule::getRuleFor($entityType, $lang_id);
+
+        $page = max(1, (int) $request->get('page', 1));
+        $subs = Category::select('id', 'parent_id')
+            ->where('parent_id', $parentId)
+            ->with(['categoryTranslations' => fn ($q) => $q->select($catTransCols)->whereIn('lang_id', $langIds)])
+            ->orderBy('id', 'asc')
+            ->simplePaginate(20, ['*'], 'page', $page);
+
+        foreach ($subs as $sub) {
+            $sub->metaData = MetaTagService::$resolverMethod($sub, $lang_id, $rule);
+        }
+
+        $html = view('Admin.meta-tags.partials.category-sub-rows', [
+            'subCategories' => $subs,
+            'parentId' => $parentId,
+            'parentName' => $parentName,
+            'rule' => $rule,
+        ])->render();
+
+        return response()->json([
+            'html' => $html,
+            'has_more' => $subs->hasMorePages(),
+            'next_page' => $subs->hasMorePages() ? $page + 1 : null,
+        ]);
+    }
+
+    private function renderBusinessMetaPage(
+        Request $request,
+        string $entityType,
+        string $viewName,
+        string $resolverMethod,
+        array $businessCols,
+        array $businessTransMetaCols
+    ) {
+        [$lang_id, $selectedLanguage, $languages, $langIds] = $this->resolveLangContext($request);
+        $perPage = $this->resolvePerPage($request);
+        $search = trim((string) $request->get('search', ''));
+        $rule = MetaTagRule::getRuleFor($entityType, $lang_id);
+
+        $bizTransCols = array_values(array_unique(array_merge(
+            ['id', 'business_id', 'lang_id', 'name'],
+            $businessTransMetaCols
+        )));
+        $catTransCols = $this->categoryContextColumns();
+
+        $query = Business::select($businessCols)
+            ->with([
+                'translations' => fn ($q) => $q->select($bizTransCols)->whereIn('lang_id', $langIds),
+                'category:id,parent_id',
+                'category.categoryTranslations' => fn ($q) => $q->select($catTransCols)->whereIn('lang_id', $langIds),
+            ]);
+
+        if ($search !== '') {
+            $like = '%' . $search . '%';
+            $query->where(function ($outer) use ($langIds, $like, $search) {
+                if (ctype_digit($search)) {
+                    $outer->where('businesses.id', (int) $search);
+                }
+                $outer->orWhereHas('translations', fn ($tq) => $tq->whereIn('lang_id', $langIds)->where('name', 'like', $like));
+            });
+        }
+
+        $paged = $this->paginateWindowed($query, $perPage, $request);
+        $businesses = $paged['paginator'];
+
+        foreach ($businesses as $business) {
+            $business->metaData = MetaTagService::$resolverMethod($business, $lang_id, $rule);
+        }
+
+        return view($viewName, [
+            'businesses' => $businesses,
+            'paginationWindow' => $paged['window'],
+            'rule' => $rule,
+            'languages' => $languages,
+            'lang_id' => $lang_id,
+            'selectedLanguage' => $selectedLanguage,
+            'perPage' => $perPage,
+            'allowedPerPage' => self::ALLOWED_PER_PAGE,
+            'search' => $search,
+        ]);
+    }
+
     /**
      * Categories Meta Tags management page.
      */
     public function categories(Request $request)
     {
-        $lang_id = (int) $request->get('lang_id', session('lang_id', 1));
-
-        $selectedLanguage = Language::find($lang_id);
-        if (!$selectedLanguage) {
-            $selectedLanguage = Language::where('lang_code', 'en-us')->first() ?? Language::first();
-            $lang_id = $selectedLanguage ? $selectedLanguage->id : 1;
-        }
-
-        $lang = $selectedLanguage ? $selectedLanguage->lang_code : 'en-us';
-        session()->put('lang_id', $lang_id);
-        session()->put('lang_code', $lang);
-
-        $languages = Language::where('status', 1)->orderBy('name', 'asc')->get();
-        if ($languages->isEmpty()) {
-            $languages = Language::all();
-        }
-
-        $rule = MetaTagRule::getRuleFor('categories', $lang_id);
-
-        $parentCategories = Category::whereNull('parent_id')
-            ->with([
-                'translations' => fn($q) => $q->where('lang_id', $lang_id),
-                'subCategories' => function($q) use ($lang_id) {
-                    $q->with(['translations' => fn($t) => $t->where('lang_id', $lang_id)]);
-                }
-            ])
-            ->get();
-
-        foreach ($parentCategories as $parent) {
-            $parent->metaData = MetaTagService::resolveCategoryMeta($parent, $lang_id, $rule);
-            foreach ($parent->subCategories as $sub) {
-                $sub->metaData = MetaTagService::resolveCategoryMeta($sub, $lang_id, $rule);
-            }
-        }
-
-        return view('Admin.meta-tags.categories', compact(
-            'parentCategories',
-            'rule',
-            'languages',
-            'lang_id',
-            'selectedLanguage'
-        ));
+        return $this->renderCategoryMetaPage(
+            $request,
+            'categories',
+            'Admin.meta-tags.categories',
+            'resolveCategoryMeta',
+            ['meta_title', 'meta_description']
+        );
     }
 
     /**
@@ -71,41 +239,14 @@ class MetaTagController extends Controller
      */
     public function businesses(Request $request)
     {
-        $lang_id = (int) $request->get('lang_id', session('lang_id', 1));
-
-        $selectedLanguage = Language::find($lang_id);
-        if (!$selectedLanguage) {
-            $selectedLanguage = Language::where('lang_code', 'en-us')->first() ?? Language::first();
-            $lang_id = $selectedLanguage ? $selectedLanguage->id : 1;
-        }
-
-        $lang = $selectedLanguage ? $selectedLanguage->lang_code : 'en-us';
-        session()->put('lang_id', $lang_id);
-        session()->put('lang_code', $lang);
-
-        $languages = Language::where('status', 1)->orderBy('name', 'asc')->get();
-        if ($languages->isEmpty()) {
-            $languages = Language::all();
-        }
-
-        $rule = MetaTagRule::getRuleFor('businesses', $lang_id);
-
-        $businesses = Business::with([
-            'translations' => fn($q) => $q->where('lang_id', $lang_id),
-            'category.translations' => fn($q) => $q->where('lang_id', $lang_id),
-        ])->orderBy('id', 'asc')->get();
-
-        foreach ($businesses as $business) {
-            $business->metaData = MetaTagService::resolveBusinessMeta($business, $lang_id, $rule);
-        }
-
-        return view('Admin.meta-tags.businesses', compact(
+        return $this->renderBusinessMetaPage(
+            $request,
             'businesses',
-            'rule',
-            'languages',
-            'lang_id',
-            'selectedLanguage'
-        ));
+            'Admin.meta-tags.businesses',
+            'resolveBusinessMeta',
+            ['businesses.id', 'businesses.category_id', 'businesses.meta_title', 'businesses.meta_description'],
+            ['meta_title', 'meta_description']
+        );
     }
 
     /**
@@ -113,48 +254,13 @@ class MetaTagController extends Controller
      */
     public function categoriesFaqs(Request $request)
     {
-        $lang_id = (int) $request->get('lang_id', session('lang_id', 1));
-
-        $selectedLanguage = Language::find($lang_id);
-        if (!$selectedLanguage) {
-            $selectedLanguage = Language::where('lang_code', 'en-us')->first() ?? Language::first();
-            $lang_id = $selectedLanguage ? $selectedLanguage->id : 1;
-        }
-
-        $lang = $selectedLanguage ? $selectedLanguage->lang_code : 'en-us';
-        session()->put('lang_id', $lang_id);
-        session()->put('lang_code', $lang);
-
-        $languages = Language::where('status', 1)->orderBy('name', 'asc')->get();
-        if ($languages->isEmpty()) {
-            $languages = Language::all();
-        }
-
-        $rule = MetaTagRule::getRuleFor('category_faqs', $lang_id);
-
-        $parentCategories = Category::whereNull('parent_id')
-            ->with([
-                'translations' => fn($q) => $q->where('lang_id', $lang_id),
-                'subCategories' => function($q) use ($lang_id) {
-                    $q->with(['translations' => fn($t) => $t->where('lang_id', $lang_id)]);
-                }
-            ])
-            ->get();
-
-        foreach ($parentCategories as $parent) {
-            $parent->metaData = MetaTagService::resolveCategoryFaqMeta($parent, $lang_id, $rule);
-            foreach ($parent->subCategories as $sub) {
-                $sub->metaData = MetaTagService::resolveCategoryFaqMeta($sub, $lang_id, $rule);
-            }
-        }
-
-        return view('Admin.meta-tags.categories-faqs', compact(
-            'parentCategories',
-            'rule',
-            'languages',
-            'lang_id',
-            'selectedLanguage'
-        ));
+        return $this->renderCategoryMetaPage(
+            $request,
+            'category_faqs',
+            'Admin.meta-tags.categories-faqs',
+            'resolveCategoryFaqMeta',
+            ['faq_meta_title', 'faq_meta_description']
+        );
     }
 
     /**
@@ -162,81 +268,128 @@ class MetaTagController extends Controller
      */
     public function features(Request $request)
     {
-        $lang_id = (int) $request->get('lang_id', session('lang_id', 1));
-
-        $selectedLanguage = Language::find($lang_id);
-        if (!$selectedLanguage) {
-            $selectedLanguage = Language::where('lang_code', 'en-us')->first() ?? Language::first();
-            $lang_id = $selectedLanguage ? $selectedLanguage->id : 1;
-        }
-
-        $lang = $selectedLanguage ? $selectedLanguage->lang_code : 'en-us';
-        session()->put('lang_id', $lang_id);
-        session()->put('lang_code', $lang);
-
-        $languages = Language::where('status', 1)->orderBy('name', 'asc')->get();
-        if ($languages->isEmpty()) {
-            $languages = Language::all();
-        }
-
+        [$lang_id, $selectedLanguage, $languages, $langIds] = $this->resolveLangContext($request);
+        $perPage = $this->resolvePerPage($request);
+        $search = trim((string) $request->get('search', ''));
         $rule = MetaTagRule::getRuleFor('features', $lang_id);
 
-        // Load all parent categories and their subcategories with translations
-        $allCategories = Category::whereNull('parent_id')
+        $catTransCols = ['id', 'category_id', 'lang_id', 'name'];
+        $catContextCols = $this->categoryContextColumns();
+
+        // Load lightweight parent/subcategory options for the category filter dropdown.
+        $allCategories = Category::select('id', 'parent_id')
+            ->whereNull('parent_id')
             ->with([
-                'translations' => fn($q) => $q->where('lang_id', $lang_id),
-                'subCategories' => function($q) use ($lang_id) {
-                    $q->with(['translations' => fn($t) => $t->where('lang_id', $lang_id)]);
-                }
+                'categoryTranslations' => fn ($q) => $q->select($catTransCols)->whereIn('lang_id', $langIds),
+                'subCategories' => fn ($q) => $q->select('id', 'parent_id')
+                    ->with(['categoryTranslations' => fn ($t) => $t->select($catTransCols)->whereIn('lang_id', $langIds)]),
             ])
             ->orderBy('id', 'asc')
             ->get();
 
         foreach ($allCategories as $parent) {
             $pTrans = MetaTagService::getCategoryTranslation($parent, $lang_id);
-            $parent->displayName = $pTrans?->name ?? $parent->name ?? ('Category #' . $parent->id);
+            $parent->displayName = $pTrans?->name ?? ('Category #' . $parent->id);
             foreach ($parent->subCategories as $sub) {
                 $sTrans = MetaTagService::getCategoryTranslation($sub, $lang_id);
-                $sub->displayName = $sTrans?->name ?? $sub->name ?? ('Category #' . $sub->id);
+                $sub->displayName = $sTrans?->name ?? ('Category #' . $sub->id);
             }
         }
 
-        $query = Feature::with([
-            'translations' => fn($q) => $q->where('lang_id', $lang_id),
-            'category.translations' => fn($q) => $q->where('lang_id', $lang_id),
-        ]);
+        $featTransCols = [
+            'id', 'feature_id', 'lang_id', 'name',
+            'feature_cap', 'features_tc', 'feature_tc', 'feature_lc', 'feature_with_lc',
+            'meta_title', 'meta_description',
+        ];
+
+        $query = Feature::select('features.id', 'features.category_id')
+            ->with([
+                'translations' => fn ($q) => $q->select($featTransCols)->whereIn('lang_id', $langIds),
+                'category:id,parent_id',
+                'category.categoryTranslations' => fn ($q) => $q->select($catContextCols)->whereIn('lang_id', $langIds),
+            ]);
 
         if ($categoryId = $request->get('category_id')) {
-            $selectedCat = Category::find($categoryId);
+            $selectedCat = Category::select('id', 'parent_id')->find($categoryId);
             if ($selectedCat && $selectedCat->parent_id === null) {
-                // If a parent category is selected, include all its subcategories too
-                $subIds = $selectedCat->subCategories()->pluck('id')->push((int)$categoryId)->toArray();
-                $query->whereIn('category_id', $subIds);
+                $subIds = $selectedCat->subCategories()->pluck('id')->push((int) $categoryId)->toArray();
+                $query->whereIn('features.category_id', $subIds);
             } else {
-                $query->where('category_id', $categoryId);
+                $query->where('features.category_id', (int) $categoryId);
             }
         }
 
-        if ($search = $request->get('search')) {
-            $query->whereHas('translations', function($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%");
+        if ($search !== '') {
+            $like = '%' . $search . '%';
+            $query->where(function ($outer) use ($langIds, $like, $search) {
+                if (ctype_digit($search)) {
+                    $outer->where('features.id', (int) $search);
+                }
+                $outer->orWhereHas('translations', function ($q) use ($langIds, $like) {
+                    $q->whereIn('lang_id', $langIds)->where('name', 'like', $like);
+                });
             });
         }
 
-        $features = $query->paginate(50)->withQueryString();
+        // Windowed lookahead pagination: zero COUNT(*) queries.
+        $paged = $this->paginateWindowed($query, $perPage, $request);
+        $features = $paged['paginator'];
 
+        // Batch-load CategoryFeatureContent overrides for ONLY this page in 1 single query (eliminates N+1).
+        $featureIds = $features->getCollection()->pluck('id')->filter()->unique()->values()->all();
+        $catIds = [];
         foreach ($features as $feature) {
-            $feature->metaData = MetaTagService::resolveFeatureMeta($feature, $feature->category, $lang_id, $rule);
+            if ($feature->category) {
+                $catIds[] = (int) $feature->category->id;
+                if ($feature->category->parent_id) {
+                    $catIds[] = (int) $feature->category->parent_id;
+                }
+            }
+        }
+        $catIds = array_values(array_unique(array_filter($catIds)));
+
+        $contentMap = [];
+        if ($featureIds !== [] && $catIds !== []) {
+            $contents = CategoryFeatureContent::select('id', 'category_id', 'feature_id', 'lang_id', 'meta_title', 'meta_description')
+                ->whereIn('feature_id', $featureIds)
+                ->whereIn('category_id', $catIds)
+                ->where('lang_id', $lang_id)
+                ->get();
+            foreach ($contents as $item) {
+                $contentMap[(int) $item->category_id . ':' . (int) $item->feature_id] = $item;
+            }
         }
 
-        return view('Admin.meta-tags.features', compact(
-            'features',
-            'allCategories',
-            'rule',
-            'languages',
-            'lang_id',
-            'selectedLanguage'
-        ));
+        foreach ($features as $feature) {
+            $preloaded = null;
+            if ($feature->category) {
+                $preloaded = $contentMap[(int) $feature->category->id . ':' . (int) $feature->id]
+                    ?? ($feature->category->parent_id
+                        ? ($contentMap[(int) $feature->category->parent_id . ':' . (int) $feature->id] ?? null)
+                        : null);
+            }
+            $feature->metaData = MetaTagService::resolveFeatureMeta(
+                $feature,
+                $feature->category,
+                $lang_id,
+                $rule,
+                $preloaded,
+                true
+            );
+        }
+
+        return view('Admin.meta-tags.features', [
+            'features' => $features,
+            'paginationWindow' => $paged['window'],
+            'allCategories' => $allCategories,
+            'rule' => $rule,
+            'languages' => $languages,
+            'lang_id' => $lang_id,
+            'selectedLanguage' => $selectedLanguage,
+            'perPage' => $perPage,
+            'allowedPerPage' => self::ALLOWED_PER_PAGE,
+            'search' => $search,
+        ]);
     }
 
     /**
@@ -835,41 +988,23 @@ class MetaTagController extends Controller
     // ==========================================
     protected function renderBusinessSubpageView(Request $request, string $entityType, string $viewName, string $resolverMethod)
     {
-        $lang_id = (int) $request->get('lang_id', session('lang_id', 1));
+        $metaCols = match ($entityType) {
+            'business_alternatives' => ['alternatives_meta_title', 'alternatives_meta_description'],
+            'business_faqs' => ['faqs_meta_title', 'faqs_meta_description'],
+            'business_compare' => ['comparison_meta_title', 'comparison_meta_description'],
+            'business_reviews' => ['reviews_meta_title', 'reviews_meta_description'],
+            'business_discussions' => ['discussions_meta_title', 'discussions_meta_description'],
+            default => ['meta_title', 'meta_description'],
+        };
 
-        $selectedLanguage = Language::find($lang_id);
-        if (!$selectedLanguage) {
-            $selectedLanguage = Language::where('lang_code', 'en-us')->first() ?? Language::first();
-            $lang_id = $selectedLanguage ? $selectedLanguage->id : 1;
-        }
-
-        $lang = $selectedLanguage ? $selectedLanguage->lang_code : 'en-us';
-        session()->put('lang_id', $lang_id);
-        session()->put('lang_code', $lang);
-
-        $languages = Language::where('status', 1)->orderBy('name', 'asc')->get();
-        if ($languages->isEmpty()) {
-            $languages = Language::all();
-        }
-
-        $rule = MetaTagRule::getRuleFor($entityType, $lang_id);
-
-        $businesses = Business::with([
-            'translations' => fn($q) => $q->where('lang_id', $lang_id),
-            'category.translations' => fn($q) => $q->where('lang_id', $lang_id),
-        ])->orderBy('id', 'asc')->get();
-
-        foreach ($businesses as $business) {
-            $business->metaData = MetaTagService::$resolverMethod($business, $lang_id, $rule);
-        }
-
-        return view($viewName, compact(
-            'businesses',
-            'rule',
-            'languages',
-            'lang_id',
-            'selectedLanguage'
-        ));
+        return $this->renderBusinessMetaPage(
+            $request,
+            $entityType,
+            $viewName,
+            $resolverMethod,
+            ['businesses.id', 'businesses.category_id'],
+            $metaCols
+        );
     }
 
     protected function updateSingleBusinessSubpageMeta(Request $request, string $titleCol, string $descCol, string $resolverMethod)
@@ -1101,48 +1236,13 @@ class MetaTagController extends Controller
     // ==========================================
     public function categoryDiscussions(Request $request)
     {
-        $lang_id = (int) $request->get('lang_id', session('lang_id', 1));
-
-        $selectedLanguage = Language::find($lang_id);
-        if (!$selectedLanguage) {
-            $selectedLanguage = Language::where('lang_code', 'en-us')->first() ?? Language::first();
-            $lang_id = $selectedLanguage ? $selectedLanguage->id : 1;
-        }
-
-        $lang = $selectedLanguage ? $selectedLanguage->lang_code : 'en-us';
-        session()->put('lang_id', $lang_id);
-        session()->put('lang_code', $lang);
-
-        $languages = Language::where('status', 1)->orderBy('name', 'asc')->get();
-        if ($languages->isEmpty()) {
-            $languages = Language::all();
-        }
-
-        $rule = MetaTagRule::getRuleFor('category_discussions', $lang_id);
-
-        $parentCategories = Category::whereNull('parent_id')
-            ->with([
-                'translations' => fn($q) => $q->where('lang_id', $lang_id),
-                'subCategories' => function($q) use ($lang_id) {
-                    $q->with(['translations' => fn($t) => $t->where('lang_id', $lang_id)]);
-                }
-            ])
-            ->get();
-
-        foreach ($parentCategories as $parent) {
-            $parent->metaData = MetaTagService::resolveCategoryDiscussionsMeta($parent, $lang_id, $rule);
-            foreach ($parent->subCategories as $sub) {
-                $sub->metaData = MetaTagService::resolveCategoryDiscussionsMeta($sub, $lang_id, $rule);
-            }
-        }
-
-        return view('Admin.meta-tags.category-discussions', compact(
-            'parentCategories',
-            'rule',
-            'languages',
-            'lang_id',
-            'selectedLanguage'
-        ));
+        return $this->renderCategoryMetaPage(
+            $request,
+            'category_discussions',
+            'Admin.meta-tags.category-discussions',
+            'resolveCategoryDiscussionsMeta',
+            ['discussions_meta_title', 'discussions_meta_description']
+        );
     }
 
     public function updateSingleCategoryDiscussionsMeta(Request $request)

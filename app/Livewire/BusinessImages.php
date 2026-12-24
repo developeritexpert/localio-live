@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use Livewire\Component;
 use Livewire\WithFileUploads;
+use Livewire\WithPagination;
 use App\Models\Business;
 use App\Models\Language;
 use Illuminate\Support\Facades\File;
@@ -13,10 +14,12 @@ use Illuminate\Support\Str;
 
 class BusinessImages extends Component
 {
-    use WithFileUploads;
+    use WithFileUploads, WithPagination;
 
+    protected $paginationTheme = 'bootstrap';
     public $lang_id = 1;
-    public $businesses = [];
+    public string $search = '';
+    public int $perPage = 10;
 
     // Modal state for Manage Images
     public $showImageModal = false;
@@ -71,20 +74,55 @@ class BusinessImages extends Component
 
     public function mount()
     {
-        $this->allLanguages = Language::where('status', 1)->get()->toArray();
-        $this->loadBusinesses();
+        $this->allLanguages = Language::where('status', 1)
+            ->select('id', 'name', 'lang_code')
+            ->get()
+            ->toArray();
     }
 
-    public function loadBusinesses()
+    public function updatedSearch(): void
     {
-        $this->businesses = Business::with(['translations' => function ($query) {
-            $query->where('lang_id', $this->lang_id);
-        }])->get();
+        $this->resetPage();
+    }
+
+    public function updatedPerPage(): void
+    {
+        if (!in_array($this->perPage, [10, 25, 50, 100], true)) {
+            $this->perPage = 10;
+        }
+        $this->resetPage();
     }
 
     public function render()
     {
-        return view('livewire.business-images');
+        $langId = (int) ($this->lang_id ?: 1);
+        $langIds = array_values(array_unique([$langId, 1]));
+        $perPage = in_array($this->perPage, [10, 25, 50, 100], true) ? $this->perPage : 10;
+
+        $query = Business::select([
+            'businesses.id',
+            'businesses.screenshot_display_category',
+            'businesses.screenshot_categories',
+            'businesses.business_images',
+            'businesses.screenshot_urls',
+            'businesses.updated_at',
+        ])->with([
+            'translations' => fn ($q) => $q
+                ->select('id', 'business_id', 'lang_id', 'name')
+                ->whereIn('lang_id', $langIds),
+        ]);
+
+        $term = trim($this->search);
+        if ($term !== '') {
+            $like = '%' . $term . '%';
+            $query->whereHas('translations', function ($q) use ($langIds, $like) {
+                $q->whereIn('lang_id', $langIds)->where('name', 'like', $like);
+            });
+        }
+
+        $businesses = $query->orderByDesc('businesses.id')->paginate($perPage);
+
+        return view('livewire.business-images', compact('businesses'));
     }
 
     // --- Manage Images Modal Actions ---
@@ -1190,13 +1228,6 @@ public function saveImages()
     $this->newUploads = [];
 
     $this->showImageModal = false;
-
-    /*
-    |--------------------------------------------------------------------------
-    | Reload business list so the updated images appear immediately
-    |--------------------------------------------------------------------------
-    */
-    $this->loadBusinesses();
 
     $this->dispatch('hide-manage-images-modal');
 

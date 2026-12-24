@@ -195,41 +195,58 @@
                     @php
                         $reviewsProConsIntro = $bTranslation->reviews_pro_cons_intro ?? '';
                         $reviewsProConsSummary = $bTranslation->reviews_pro_cons_summary ?? '';
-                        $publishedReviewCount = $ratingCount ?? ($business->reviews ? $business->reviews->whereIn('status', ['published', 'active'])->count() : 0);
-                        $hasUnder10 = ($publishedReviewCount < 10) || !$hasUserRatings;
-                        $reviewsFieldKey = $hasUnder10 ? 'reviews_pros_cons_under_10' : 'reviews_pros_cons';
-
-                        $resolvedReviewsProsCons = \App\Services\ContentTemplateService::resolveBusinessSection(
-                            $business,
-                            $reviewsFieldKey,
-                            $lang_id
-                        );
-                        if ($hasUnder10 && empty($resolvedReviewsProsCons['headline']) && empty($resolvedReviewsProsCons['subtext'])) {
-                            $resolvedReviewsProsCons = \App\Services\ContentTemplateService::resolveBusinessSection(
-                                $business,
-                                'profile_pros_cons_under_10',
-                                $lang_id
-                            );
-                            if (empty($resolvedReviewsProsCons['headline']) && empty($resolvedReviewsProsCons['subtext'])) {
-                                $resolvedReviewsProsCons = \App\Services\ContentTemplateService::resolveBusinessSection(
-                                    $business,
-                                    'reviews_pros_cons',
-                                    $lang_id
-                                );
-                            }
-                        }
                         $hasAnyPros = (isset($aggregatedPros) && count($aggregatedPros) > 0) || (isset($pros) && $pros->count() > 0);
                         $hasAnyCons = (isset($aggregatedCons) && count($aggregatedCons) > 0) || (isset($cons) && $cons->count() > 0);
+                        $isProsOnly = $hasAnyPros && !$hasAnyCons;
+                        $reviewsBizName = $bTranslation->name ?? $business->name ?? 'Business';
 
-                        $defaultHeadline = $hasUnder10 ? 'Pros & cons from public sources' : (static_text('community_sentiment_heading') ?: 'What the community says');
+                        if ($isProsOnly) {
+                            $resolvedReviewsProsCons = \App\Services\ContentTemplateService::resolveBusinessSection(
+                                $business,
+                                'reviews_pros_only',
+                                $lang_id
+                            );
+                            $finalReviewsProsConsHeadline = !empty($resolvedReviewsProsCons['headline'])
+                                ? $resolvedReviewsProsCons['headline']
+                                : ($reviewsBizName . ' pros');
+                            $finalReviewsProsConsSubtext = !empty($resolvedReviewsProsCons['subtext'])
+                                ? $resolvedReviewsProsCons['subtext']
+                                : '<p>See the strengths mentioned most often about ' . e($reviewsBizName) . '. We bring the recurring pros together to show what stands out most.</p>';
+                        } else {
+                            $publishedReviewCount = $ratingCount ?? ($business->reviews ? $business->reviews->whereIn('status', ['published', 'active'])->count() : 0);
+                            $hasUnder10 = ($publishedReviewCount < 10) || !$hasUserRatings;
+                            $reviewsFieldKey = $hasUnder10 ? 'reviews_pros_cons_under_10' : 'reviews_pros_cons';
 
-                        $finalReviewsProsConsHeadline = !empty($resolvedReviewsProsCons['headline'])
-                            ? $resolvedReviewsProsCons['headline']
-                            : $defaultHeadline;
+                            $resolvedReviewsProsCons = \App\Services\ContentTemplateService::resolveBusinessSection(
+                                $business,
+                                $reviewsFieldKey,
+                                $lang_id
+                            );
+                            if ($hasUnder10 && empty($resolvedReviewsProsCons['headline']) && empty($resolvedReviewsProsCons['subtext'])) {
+                                $resolvedReviewsProsCons = \App\Services\ContentTemplateService::resolveBusinessSection(
+                                    $business,
+                                    'profile_pros_cons_under_10',
+                                    $lang_id
+                                );
+                                if (empty($resolvedReviewsProsCons['headline']) && empty($resolvedReviewsProsCons['subtext'])) {
+                                    $resolvedReviewsProsCons = \App\Services\ContentTemplateService::resolveBusinessSection(
+                                        $business,
+                                        'reviews_pros_cons',
+                                        $lang_id
+                                    );
+                                }
+                            }
 
-                        $finalReviewsProsConsSubtext = !empty($reviewsProConsIntro)
-                            ? $reviewsProConsIntro
-                            : (!empty($resolvedReviewsProsCons['subtext']) ? $resolvedReviewsProsCons['subtext'] : null);
+                            $defaultHeadline = $hasUnder10 ? 'Pros & cons from public sources' : (static_text('community_sentiment_heading') ?: 'What the community says');
+
+                            $finalReviewsProsConsHeadline = !empty($resolvedReviewsProsCons['headline'])
+                                ? $resolvedReviewsProsCons['headline']
+                                : $defaultHeadline;
+
+                            $finalReviewsProsConsSubtext = !empty($reviewsProConsIntro)
+                                ? $reviewsProConsIntro
+                                : (!empty($resolvedReviewsProsCons['subtext']) ? $resolvedReviewsProsCons['subtext'] : null);
+                        }
                     @endphp
                     @if($hasAnyPros || $hasAnyCons)
                     <div class="col-lg-12 mt-4 mb-4" id="section-pros-cons">
@@ -244,6 +261,49 @@
                             @endif
                         </div>
 
+                        @if($isProsOnly)
+                        @php
+                            $useAggProsOnly = isset($aggregatedPros) && count($aggregatedPros) > 0;
+                            $prosOnlyCount = $useAggProsOnly ? count($aggregatedPros) : $pros->count();
+                            $prosGridClass = $prosOnlyCount === 1
+                                ? 'reviews-pros-only-grid reviews-pros-only-grid--1'
+                                : ($prosOnlyCount === 2 ? 'reviews-pros-only-grid reviews-pros-only-grid--2' : 'reviews-pros-only-grid reviews-pros-only-grid--3');
+                        @endphp
+                        <div class="card card-bordered" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
+                            <div class="card-body" style="padding: 20px 24px;">
+                                <p class="card-titles mb-3" style="font-weight: 500 !important; font-size: 16px !important; line-height: 1.4;">{{ static_text('pros_label') ?: 'Pros' }}</p>
+                                <ul class="list-unstyled mb-0 {{ $prosGridClass }}">
+                                    @if($useAggProsOnly)
+                                        @foreach($aggregatedPros as $pro)
+                                        @php $proDesc = !empty($pro->description) ? $pro->description : 'Explanation and details regarding ' . $pro->text . '.'; @endphp
+                                        <li class="reviews-pros-only-item">
+                                            <span style="flex-shrink: 0; font-size: 18px; line-height: 1.3; color: rgb(33, 172, 33) !important;"><i class="fas fa-plus-circle"></i></span>
+                                            <span style="color: #202124; line-height: 1.45; min-width: 0;">{{ $pro->text }}
+                                                <span class="pro-con-info-btn ms-1" tabindex="0" role="button" aria-label="Explanation: {{ e($proDesc) }}">
+                                                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" class="pro-con-info-svg">
+                                                        <circle cx="8" cy="8" r="7" stroke="currentColor" stroke-width="1.4"/>
+                                                        <path d="M8 7V11.5M8 4.5V5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                                                    </svg>
+                                                    <span class="pro-con-tooltip">{{ $proDesc }}</span>
+                                                </span>
+                                                @if($hasUserRatings && isset($pro->review_count))
+                                                    <small class="badge font-weight-normal ms-1" style="background: #f7f9fb; color: #002347; font-weight: 500; font-size: 11.5px;">from {{ $pro->review_count }} {{ $pro->review_count == 1 ? 'review' : 'reviews' }}</small>
+                                                @endif
+                                            </span>
+                                        </li>
+                                        @endforeach
+                                    @else
+                                        @foreach($pros as $p)
+                                        <li class="reviews-pros-only-item">
+                                            <span style="flex-shrink: 0; font-size: 18px; line-height: 1.3; color: rgb(33, 172, 33) !important;"><i class="fas fa-plus-circle"></i></span>
+                                            <span style="color: #202124; font-size: 14px; line-height: 1.45; min-width: 0;">{{ $p }}</span>
+                                        </li>
+                                        @endforeach
+                                    @endif
+                                </ul>
+                            </div>
+                        </div>
+                        @else
                         <!-- Desktop Pros & Cons -->
                         <div class="row g-4 d-none d-md-flex">
                             <div class="col-md-6">
@@ -426,8 +486,37 @@
                                 </div>
                             </div>
                         </div>
+                        @endif
                         @push('styles')
-<style>
+                        <style>
+                            .reviews-pros-only-grid {
+                                display: grid;
+                                grid-template-columns: minmax(0, 1fr);
+                                row-gap: 12px;
+                                column-gap: 24px;
+                                margin: 0 !important;
+                                padding: 0 !important;
+                            }
+                            .reviews-pros-only-item {
+                                display: flex;
+                                align-items: flex-start;
+                                gap: 8px;
+                                margin: 0;
+                                padding: 0;
+                                min-width: 0;
+                            }
+                            @media (min-width: 768px) {
+                                .reviews-pros-only-grid--2,
+                                .reviews-pros-only-grid--3 {
+                                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                                }
+                            }
+                            @media (min-width: 992px) {
+                                .reviews-pros-only-grid--3 {
+                                    grid-template-columns: repeat(3, minmax(0, 1fr));
+                                }
+                            }
+
                             #prosConsTab .nav-link.active {
                                 color: #1e3050 !important;
                             }
@@ -533,23 +622,23 @@
                                 }
                             }
                         </style>
-@endpush
-@push('scripts')
-<script>
-    document.addEventListener('DOMContentLoaded', function() {
-        document.addEventListener('click', function(e) {
-            const btn = e.target.closest('.pro-con-info-btn');
-            document.querySelectorAll('.pro-con-info-btn.is-active').forEach(function(el) {
-                if (el !== btn) el.classList.remove('is-active');
-            });
-            if (btn) {
-                e.stopPropagation();
-                btn.classList.toggle('is-active');
-            }
-        });
-    });
-</script>
-@endpush
+                        @endpush
+                        @push('scripts')
+                        <script>
+                            document.addEventListener('DOMContentLoaded', function() {
+                                document.addEventListener('click', function(e) {
+                                    const btn = e.target.closest('.pro-con-info-btn');
+                                    document.querySelectorAll('.pro-con-info-btn.is-active').forEach(function(el) {
+                                        if (el !== btn) el.classList.remove('is-active');
+                                    });
+                                    if (btn) {
+                                        e.stopPropagation();
+                                        btn.classList.toggle('is-active');
+                                    }
+                                });
+                            });
+                        </script>
+                        @endpush
 
                         @if(!empty($reviewsProConsSummary))
                         <div class="mt-4" style="font-size: 14.5px; color: #475569; line-height: 1.7;">
@@ -1218,15 +1307,32 @@
                                 transition: max-height 0.22s ease, opacity 0.2s ease, padding-bottom 0.22s ease, margin-bottom 0.22s ease, border-color 0.22s ease;
                             }
                             #stickySidebarNav:not(.is-stuck) .sticky-nav-links {
-                                margin-top: 0;
+                                margin-top: 0 !important;
                             }
                             #stickySidebarNav.is-stuck .sticky-nav-header {
                                 max-height: 220px;
                                 opacity: 1;
-                                margin-bottom: 12px !important;
-                                padding-bottom: 12px !important;
+                                margin-bottom: 0 !important;
+                                padding-bottom: 16px !important;
                                 border-bottom-color: #e4e4e4 !important;
                                 pointer-events: auto;
+                            }
+                            #stickySidebarNav .sticky-nav-logo {
+                                margin-bottom: 0 !important;
+                            }
+                            #stickySidebarNav .sticky-nav-header .btn-orng {
+                                margin-top: 12px !important;
+                                margin-bottom: 0 !important;
+                            }
+                            #stickySidebarNav .sticky-nav-links {
+                                margin: 16px 0 !important;
+                            }
+                            #stickySidebarNav .sticky-nav-footer {
+                                margin-top: 0 !important;
+                                padding-top: 16px !important;
+                            }
+                            #stickySidebarNav .sticky-nav-footer .btn-write-review-link {
+                                border-radius: var(--radius-sm, 8px) !important;
                             }
                         </style>
                         @endpush
@@ -1295,7 +1401,7 @@
                                     </a>
                                 </div>
 
-                                <div class="sticky-nav-footer pt-3 mt-2 border-top text-center">
+                                <div class="sticky-nav-footer border-top text-center">
                                     @auth
                                         <button type="button"
                                             onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }} })"

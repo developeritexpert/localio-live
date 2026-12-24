@@ -106,7 +106,7 @@
         <div class="card-inner py-5">
             <div class="row align-items-center">
                 <div class="col-lg-8">
-                    <div class="d-flex flex-wrap gap-3 align-items-center small">
+                    <div class="d-flex flex-wrap align-items-center small">
                         @foreach($fieldDefs as $fKey => $fDef)
                             <div class="{{ $loop->first ? '' : 'border-start ps-3' }}">
                                 <span class="text-muted d-block">{{ $fDef['label'] }}:</span>
@@ -116,12 +116,20 @@
                     </div>
                 </div>
                 <div class="col-lg-4 text-lg-end mt-2 mt-lg-0">
-                    <div class="form-control-wrap">
-                        <div class="form-icon form-icon-left">
-                            <em class="icon ni ni-search"></em>
+                    <form method="GET" action="{{ url()->current() }}" class="d-flex gap-1">
+                        <input type="hidden" name="lang_id" value="{{ $lang_id }}">
+                        <input type="hidden" name="per_page" value="{{ $perPage ?? 10 }}">
+                        <div class="form-control-wrap flex-grow-1">
+                            <div class="form-icon form-icon-left">
+                                <em class="icon ni ni-search"></em>
+                            </div>
+                            <input type="text" name="search" value="{{ $search ?? request('search') }}" class="form-control form-control-sm" placeholder="Search categories by name or ID...">
                         </div>
-                        <input type="text" id="categorySearchFilter" class="form-control form-control-sm" placeholder="Search categories...">
-                    </div>
+                        <button type="submit" class="btn btn-sm btn-primary" title="Search"><em class="icon ni ni-search"></em></button>
+                        @if(!empty($search ?? request('search')))
+                            <a href="{{ url()->current() }}?lang_id={{ $lang_id }}&per_page={{ $perPage ?? 10 }}" class="btn btn-sm btn-outline-secondary" title="Clear search"><em class="icon ni ni-cross"></em></a>
+                        @endif
+                    </form>
                 </div>
             </div>
         </div>
@@ -154,7 +162,22 @@
                                         <span class="badge bg-primary text-white me-2 font-weight-bold">Parent</span>
                                         <div>
                                             <strong class="fs-14px text-dark d-block">{{ $parentName }}</strong>
-                                            <span class="text-muted small">#{{ $parent->id }} &bull; {{ $parent->subCategories->count() }} subcategories</span>
+                                            <span class="text-muted small">#{{ $parent->id }}
+                                                @if ($parent->parent_id)
+                                                    &bull; Subcategory
+                                                @elseif (($parent->sub_categories_count ?? 0) > 0)
+                                                    &bull; <button type="button" class="btn btn-link btn-xs p-0 text-primary btn-toggle-subcats align-baseline"
+                                                                   data-parent-id="{{ $parent->id }}"
+                                                                   data-url="{{ route('admin.content-templates.categories.subcategories', ['parentId' => $parent->id, 'section_group' => $sectionGroup ?? 'category', 'lang_id' => $lang_id]) }}"
+                                                                   data-colspan="{{ count($fieldDefs) + 2 }}"
+                                                                   aria-expanded="false">
+                                                        <em class="icon ni ni-chevron-right subcat-toggle-icon"></em>
+                                                        {{ $parent->sub_categories_count }} subcategories
+                                                    </button>
+                                                @else
+                                                    &bull; 0 subcategories
+                                                @endif
+                                            </span>
                                         </div>
                                     </div>
                                 </td>
@@ -195,63 +218,19 @@
                                 </td>
                             </tr>
 
-                            @foreach ($parent->subCategories as $sub)
-                                @php
-                                    $sTrans = $sub->categoryTranslations->where('lang_id', $lang_id)->first() ?? $sub->categoryTranslations->first();
-                                    $subName = $sTrans?->name ?? $sub->name ?? ('Subcategory #' . $sub->id);
-                                    $subAssignments = $assignments->get($sub->id, collect())->keyBy('field_key');
-                                @endphp
-                                <tr class="category-row bg-light" data-cat-id="{{ $sub->id }}" data-cat-name="{{ strtolower($subName) }}" data-parent-name="{{ strtolower($parentName) }}">
-                                    <td class="py-2 ps-4">
-                                        <div class="d-flex align-items-center">
-                                            <span class="text-muted me-2">&bull;</span>
-                                            <div>
-                                                <span class="fs-13px text-dark fw-bold d-block">{{ $subName }}</span>
-                                                <span class="text-muted small">#{{ $sub->id }} (Sub of {{ $parentName }})</span>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    @foreach(array_keys($fieldDefs) as $fKey)
-                                        @php
-                                            $sAsgn = $subAssignments->get($fKey);
-                                            $sTpl = $sAsgn?->template;
-                                        @endphp
-                                        <td class="text-center py-2">
-                                            @if($sTpl)
-                                                <span class="fw-bold text-primary cursor-pointer fs-13px"
-                                                      data-toggle="tooltip" data-bs-toggle="tooltip" 
-                                                      title="{{ $sTpl->headline ? Str::limit($sTpl->headline, 70) : 'Option #' . $sTpl->option_number }}">
-                                                    {{ $sTpl->option_number }}
-                                                </span>
-                                            @else
-                                                <span class="text-muted fs-13px">-</span>
-                                            @endif
-                                        </td>
-                                    @endforeach
-                                    <td class="text-end pe-3 py-2">
-                                        <div class="d-inline-flex align-items-center gap-1">
-                                            <button type="button" class="btn btn-sm btn-dark btn-view-assign p-1 px-2" 
-                                                    data-cat-id="{{ $sub->id }}" 
-                                                    data-cat-name="{{ $subName }}"
-                                                    data-assignments="{{ json_encode($subAssignments->map(fn($a) => ['template_id' => $a->template_id, 'option_number' => $a->template?->option_number])) }}"
-                                                    title="Edit Assignments" data-toggle="tooltip">
-                                                <em class="icon ni ni-edit"></em>
-                                            </button>
-                                            <button type="button" class="btn btn-sm btn-danger btn-reset-entity p-1 px-2 ms-1"
-                                                    data-entity-type="category"
-                                                    data-entity-id="{{ $sub->id }}"
-                                                    data-entity-name="{{ $subName }}"
-                                                    title="Reset Assignments" data-toggle="tooltip">
-                                                <em class="icon ni ni-reload"></em>
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            @endforeach
                         @endforeach
                     </tbody>
                 </table>
             </div>
+        </div>
+        <div class="card-footer d-flex flex-wrap justify-content-between align-items-center bg-white">
+            @include('Admin.meta-tags.partials.cursor-pagination', [
+                'paginator' => $parentCategories,
+                'paginationWindow' => $paginationWindow ?? null,
+                'perPage' => $perPage ?? 10,
+                'allowedPerPage' => $allowedPerPage ?? [10, 20, 100, 500],
+                'itemLabel' => 'parent categories',
+            ])
         </div>
     </div>
 </div>
@@ -880,4 +859,6 @@ $(document).ready(function() {
 });
 </script>
 @endpush
+
+@include('Admin.meta-tags.partials.expand-subcategories-js')
 @endsection

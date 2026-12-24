@@ -62,12 +62,20 @@
                     </div>
                 </div>
                 <div class="col-lg-4 text-lg-end mt-2 mt-lg-0">
-                    <div class="form-control-wrap">
-                        <div class="form-icon form-icon-left">
-                            <em class="icon ni ni-search"></em>
+                    <form method="GET" action="{{ url()->current() }}" class="d-flex gap-1">
+                        <input type="hidden" name="lang_id" value="{{ $lang_id }}">
+                        <input type="hidden" name="per_page" value="{{ $perPage ?? 10 }}">
+                        <div class="form-control-wrap flex-grow-1">
+                            <div class="form-icon form-icon-left">
+                                <em class="icon ni ni-search"></em>
+                            </div>
+                            <input type="text" name="search" value="{{ $search ?? request('search') }}" class="form-control form-control-sm" placeholder="Search categories by name or ID...">
                         </div>
-                        <input type="text" id="categorySearchFilter" class="form-control form-control-sm" placeholder="Filter categories by name...">
-                    </div>
+                        <button type="submit" class="btn btn-sm btn-primary" title="Search"><em class="icon ni ni-search"></em></button>
+                        @if(!empty($search ?? request('search')))
+                            <a href="{{ url()->current() }}?lang_id={{ $lang_id }}&per_page={{ $perPage ?? 10 }}" class="btn btn-sm btn-outline-secondary" title="Clear search"><em class="icon ni ni-cross"></em></a>
+                        @endif
+                    </form>
                 </div>
             </div>
         </div>
@@ -105,7 +113,22 @@
                                             <span class="badge bg-primary text-white me-2">Parent</span>
                                             <div>
                                                 <strong class="fs-15px text-dark d-block">{{ $parent->metaData['name'] }}</strong>
-                                                <span class="text-muted small">#{{ $parent->id }} &bull; {{ $parent->subCategories->count() }} subcategories</span>
+                                                <span class="text-muted small">#{{ $parent->id }}
+                                                    @if ($parent->parent_id)
+                                                        &bull; Subcategory
+                                                    @elseif (($parent->sub_categories_count ?? 0) > 0)
+                                                        &bull; <button type="button" class="btn btn-link btn-xs p-0 text-primary btn-toggle-subcats align-baseline"
+                                                                       data-parent-id="{{ $parent->id }}"
+                                                                       data-url="{{ route('admin.meta-tags.categories.subcategories', ['parentId' => $parent->id, 'entity_type' => $metaEntityType ?? 'categories', 'lang_id' => $lang_id]) }}"
+                                                                       data-colspan="4"
+                                                                       aria-expanded="false">
+                                                            <em class="icon ni ni-chevron-right subcat-toggle-icon"></em>
+                                                            {{ $parent->sub_categories_count }} subcategories
+                                                        </button>
+                                                    @else
+                                                        &bull; 0 subcategories
+                                                    @endif
+                                                </span>
                                             </div>
                                         </div>
                                     </td>
@@ -170,88 +193,20 @@
                                 </tr>
 
                                 {{-- Subcategories Rows --}}
-                                @foreach ($parent->subCategories as $sub)
-                                    <tr class="category-row subcategory-row bg-light" data-cat-id="{{ $sub->id }}" data-cat-name="{{ strtolower($sub->metaData['name']) }}" data-parent-name="{{ strtolower($parent->metaData['name']) }}">
-                                        <td class="align-top py-3 ps-4 border-start border-3 border-primary">
-                                            <div class="d-flex align-items-center">
-                                                <em class="icon ni ni-curve-down-right text-muted me-2 fs-14px"></em>
-                                                <div>
-                                                    <strong class="fs-14px text-dark d-block">{{ $sub->metaData['name'] }}</strong>
-                                                    <span class="text-muted small">#{{ $sub->id }} &bull; Under {{ $parent->metaData['name'] }}</span>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        {{-- Subcategory Title --}}
-                                        <td class="align-top py-3">
-                                            <div class="meta-field-wrap" data-limit="{{ $rule->title_char_limit }}">
-                                                <div class="input-group input-group-sm mb-1">
-                                                    <input type="text" 
-                                                           name="meta_title[{{ $sub->id }}]" 
-                                                           id="title_{{ $sub->id }}" 
-                                                           class="form-control meta-title-input" 
-                                                           placeholder="{{ $sub->metaData['auto_title'] }}" 
-                                                           value="{{ $sub->metaData['manual_title'] }}">
-                                                </div>
-                                                <div class="d-flex justify-content-between align-items-center mt-1">
-                                                    <span class="badge badge-status {{ $sub->metaData['has_custom_title'] ? 'bg-info text-white' : 'bg-light text-secondary border' }}">
-                                                        {{ $sub->metaData['has_custom_title'] ? 'Custom Override' : 'Auto (' . ucfirst($sub->metaData['title_source']) . ')' }}
-                                                    </span>
-                                                    <span class="char-count {{ $sub->metaData['title_length'] > $rule->title_char_limit ? 'exceeded' : '' }}">
-                                                        <span class="current-chars">{{ $sub->metaData['title_length'] }}</span>/{{ $rule->title_char_limit }}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        {{-- Subcategory Description --}}
-                                        <td class="align-top py-3">
-                                            <div class="meta-field-wrap" data-limit="{{ $rule->description_char_limit }}">
-                                                <div class="input-group input-group-sm mb-1">
-                                                    <textarea name="meta_description[{{ $sub->id }}]" 
-                                                              id="desc_{{ $sub->id }}" 
-                                                              rows="2" style="min-height: 50px; height: 50px; resize: vertical;" 
-                                                              class="form-control meta-desc-input" 
-                                                              placeholder="{{ $sub->metaData['auto_description'] }}">{{ $sub->metaData['manual_description'] }}</textarea>
-                                                </div>
-                                                <div class="d-flex justify-content-between align-items-center mt-1">
-                                                    <span class="badge badge-status {{ $sub->metaData['has_custom_description'] ? 'bg-info text-white' : 'bg-light text-secondary border' }}">
-                                                        {{ $sub->metaData['has_custom_description'] ? 'Custom Override' : 'Auto (' . ucfirst($sub->metaData['description_source']) . ')' }}
-                                                    </span>
-                                                    <span class="char-count {{ $sub->metaData['description_length'] > $rule->description_char_limit ? 'exceeded' : '' }}">
-                                                        <span class="current-chars">{{ $sub->metaData['description_length'] }}</span>/{{ $rule->description_char_limit }}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        {{-- Subcategory Actions --}}
-                                        <td class="text-end align-top py-3 pe-3">
-                                            <div class="btn-group btn-group-sm">
-                                                <button type="button" 
-                                                        class="btn btn-primary btn-save-single" 
-                                                        data-cat-id="{{ $sub->id }}" 
-                                                        title="Save this subcategory FAQ meta">
-                                                    <em class="icon ni ni-check"></em>
-                                                </button>
-                                                <button type="button" 
-                                                        class="btn btn-warning btn-reset-single {{ ($sub->metaData['has_custom_title'] || $sub->metaData['has_custom_description']) ? '' : 'd-none' }}" 
-                                                        data-cat-id="{{ $sub->id }}" 
-                                                        title="Reset to dynamic auto rule">
-                                                    <em class="icon ni ni-undo"></em>
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                @endforeach
                             @endforeach
                         </tbody>
                     </table>
                 </div>
             </div>
-            <div class="card-footer d-flex justify-content-between align-items-center bg-light">
-                <div class="text-muted small">
-                    Blank inputs automatically inherit dynamic cascade rules for Category FAQ pages.
-                </div>
+            <div class="card-footer d-flex flex-wrap justify-content-between align-items-center bg-light">
+                @include('Admin.meta-tags.partials.cursor-pagination', [
+                    'paginator' => $parentCategories,
+                    'perPage' => $perPage ?? 10,
+                    'allowedPerPage' => $allowedPerPage ?? [10, 20, 100, 500],
+                    'itemLabel' => 'parent categories',
+                ])
                 <button type="submit" class="btn btn-primary btn-sm">
-                    <em class="icon ni ni-save me-1"></em> Save All Overrides
+                    <em class="icon ni ni-save me-1"></em> Save Page Overrides
                 </button>
             </div>
         </div>
@@ -605,4 +560,6 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 </script>
+
+@include('Admin.meta-tags.partials.expand-subcategories-js')
 @endsection

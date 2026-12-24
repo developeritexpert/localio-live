@@ -2,7 +2,7 @@
     <div class="nk-block-head nk-block-head-sm">
         <div class="nk-block-between">
             <div class="nk-block-head-content">
-                <h3 class="nk-block-title page-title">Business</h3>
+                <h3 class="nk-block-title page-title">{{ $affiliateOnly ? 'Affiliated Businesses' : 'Business' }}</h3>
             </div>
             
             <div class="nk-block-head-content">
@@ -79,24 +79,40 @@
                                     </button>
                                 </th>
                             @endforeach
-                            <th class="nk-tb-col text-nowrap" aria-sort="{{ in_array($sort, ['pros_count', 'cons_count'], true) ? ($direction === 'asc' ? 'ascending' : 'descending') : 'none' }}">
-                                <div class="d-inline-flex align-items-center gap-1">
-                                    <button type="button" class="btn p-0 sub-text" wire:click="sortBy('pros_count')" title="Sort by Pros count">
-                                        Pros {{ $sort === 'pros_count' ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
-                                    </button>
-                                    <span class="sub-text">/</span>
-                                    <button type="button" class="btn p-0 sub-text" wire:click="sortBy('cons_count')" title="Sort by Cons count">
-                                        Cons {{ $sort === 'cons_count' ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
-                                    </button>
-                                </div>
-                            </th>
-                            @foreach (['is_affiliate' => 'Affiliate', 'updated_at' => 'Last Updated'] as $column => $label)
-                                <th class="nk-tb-col" aria-sort="{{ $sort === $column ? ($direction === 'asc' ? 'ascending' : 'descending') : 'none' }}">
-                                    <button type="button" class="btn p-0 sub-text" wire:click="sortBy('{{ $column }}')">
-                                        {{ $label }} {{ $sort === $column ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
+                            @if ($affiliateOnly)
+                                <th class="nk-tb-col text-nowrap" aria-sort="{{ $sort === 'affiliate_priority' ? ($direction === 'asc' ? 'ascending' : 'descending') : 'none' }}">
+                                    <button type="button" class="btn p-0 sub-text" wire:click="sortBy('affiliate_priority')" title="1 = most important, 10 = least important">
+                                        Priority {{ $sort === 'affiliate_priority' ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
                                     </button>
                                 </th>
-                            @endforeach
+                                <th class="nk-tb-col">
+                                    <span class="sub-text">Markets</span>
+                                </th>
+                                <th class="nk-tb-col text-nowrap" aria-sort="{{ $sort === 'rating' ? ($direction === 'asc' ? 'ascending' : 'descending') : 'none' }}">
+                                    <button type="button" class="btn p-0 sub-text" wire:click="sortBy('rating')">
+                                        Rating {{ $sort === 'rating' ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
+                                    </button>
+                                </th>
+                            @else
+                                <th class="nk-tb-col text-nowrap" aria-sort="{{ in_array($sort, ['pros_count', 'cons_count'], true) ? ($direction === 'asc' ? 'ascending' : 'descending') : 'none' }}">
+                                    <div class="d-inline-flex align-items-center gap-1">
+                                        <button type="button" class="btn p-0 sub-text" wire:click="sortBy('pros_count')" title="Sort by Pros count">
+                                            Pros {{ $sort === 'pros_count' ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
+                                        </button>
+                                        <span class="sub-text">/</span>
+                                        <button type="button" class="btn p-0 sub-text" wire:click="sortBy('cons_count')" title="Sort by Cons count">
+                                            Cons {{ $sort === 'cons_count' ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
+                                        </button>
+                                    </div>
+                                </th>
+                                @foreach (['is_affiliate' => 'Affiliate', 'updated_at' => 'Last Updated'] as $column => $label)
+                                    <th class="nk-tb-col" aria-sort="{{ $sort === $column ? ($direction === 'asc' ? 'ascending' : 'descending') : 'none' }}">
+                                        <button type="button" class="btn p-0 sub-text" wire:click="sortBy('{{ $column }}')">
+                                            {{ $label }} {{ $sort === $column ? ($direction === 'asc' ? '↑' : '↓') : '↕' }}
+                                        </button>
+                                    </th>
+                                @endforeach
+                            @endif
                             <th class="nk-tb-col tb-tnx-action">
                                 <span>Action</span>
                             </th>
@@ -169,38 +185,104 @@
                                         </div>
                                     </div>
                                 </td>
-                                <td class="nk-tb-col text-nowrap">
+                                @if ($affiliateOnly)
                                     @php
-                                        $prosCount = (int) ($business->pros_count ?? 0);
-                                        $consCount = (int) ($business->cons_count ?? 0);
+                                        $priorityVal = (int) ($business->affiliate_priority ?? 10);
+                                        if ($priorityVal < 1 || $priorityVal > 10) {
+                                            $priorityVal = 10;
+                                        }
+                                        $isEditingThisPriority = $editingPriorityBusinessId === (int) $business->id;
+                                        $marketLabel = (int) ($business->active_all_countries ?? 0) === 1
+                                            ? 'Worldwide'
+                                            : ($business->countries->pluck('name')->filter()->values()->join(', ') ?: 'None');
+                                        $displayRating = $business->display_rating;
                                     @endphp
-                                    <div class="d-flex align-items-center gap-1" title="{{ $prosCount }} Pros, {{ $consCount }} Cons">
-                                        <span class="badge badge-dim bg-outline-success">{{ $prosCount }} P</span>
-                                        <span class="badge badge-dim bg-outline-danger">{{ $consCount }} C</span>
-                                    </div>
-                                </td>
-                                <td class="nk-tb-col">
-                                    <div class="user-card">
-                                        <div class="user-info">
-                                            <span class="tb-lead">
-                                @if($business->is_affiliate)
-                                    <em class=" ni ni-check-circle text-success fs-5"></em>
-                                @else
-                                    <em class=" ni ni-cross-circle text-danger fs-5"></em>
-                                @endif
-                             </span>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td class="nk-tb-col" data-order="{{ $business->updated_at?->timestamp ?? 0 }}">
-                                    <div class="user-card">
-                                        <div class="user-info">
-                                            <span class="tb-lead" title="{{ $business->updated_at }}">
-                                                {{ $business->updated_at ? $business->updated_at->format('M d, Y') : 'N/A' }}
+                                    <td class="nk-tb-col text-nowrap">
+                                        @if ($isEditingThisPriority)
+                                            <div class="d-inline-flex align-items-center gap-1">
+                                                <input
+                                                    type="number"
+                                                    min="1"
+                                                    max="10"
+                                                    step="1"
+                                                    class="form-control form-control-sm text-center @error('editingPriorityValue') is-invalid @enderror"
+                                                    style="width: 68px;"
+                                                    wire:model="editingPriorityValue"
+                                                    wire:keydown.enter="savePriority"
+                                                    wire:keydown.escape="cancelEditingPriority"
+                                                    aria-label="Priority (1 to 10)"
+                                                    autofocus
+                                                >
+                                                <button type="button" class="btn btn-sm btn-primary py-1 px-2" wire:click="savePriority" title="Save priority" aria-label="Save priority">
+                                                    <em class="icon ni ni-check"></em>
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary py-1 px-2" wire:click="cancelEditingPriority" title="Cancel" aria-label="Cancel">
+                                                    <em class="icon ni ni-cross"></em>
+                                                </button>
+                                            </div>
+                                            @error('editingPriorityValue')
+                                                <div class="text-danger fs-11 mt-1">{{ $message }}</div>
+                                            @enderror
+                                        @else
+                                            <button
+                                                type="button"
+                                                class="btn btn-xs btn-outline-light text-dark d-inline-flex align-items-center gap-1"
+                                                wire:click="startEditingPriority({{ $business->id }})"
+                                                title="Click to edit priority (1 = most important, 10 = least important)"
+                                                style="min-width: 52px; justify-content: center; border-color: #dbdfea; font-weight: 600;"
+                                            >
+                                                <span>{{ $priorityVal }}</span>
+                                                <em class="icon ni ni-edit text-muted" style="font-size: 12px;"></em>
+                                            </button>
+                                        @endif
+                                    </td>
+                                    <td class="nk-tb-col" style="white-space: normal; min-width: 140px; max-width: 260px;">
+                                        <span class="tb-lead" style="font-weight: 500; font-size: 13px;">{{ $marketLabel }}</span>
+                                    </td>
+                                    <td class="nk-tb-col text-nowrap">
+                                        @if ($displayRating !== null && $displayRating > 0)
+                                            <span class="tb-lead d-inline-flex align-items-center gap-1" style="font-weight: 600;">
+                                                <em class="icon ni ni-star-fill text-warning"></em>
+                                                {{ number_format((float) $displayRating, 1) }}
                                             </span>
+                                        @else
+                                            <span class="text-muted">N/A</span>
+                                        @endif
+                                    </td>
+                                @else
+                                    <td class="nk-tb-col text-nowrap">
+                                        @php
+                                            $prosCount = (int) ($business->pros_count ?? 0);
+                                            $consCount = (int) ($business->cons_count ?? 0);
+                                        @endphp
+                                        <div class="d-flex align-items-center gap-1" title="{{ $prosCount }} Pros, {{ $consCount }} Cons">
+                                            <span class="badge badge-dim bg-outline-success">{{ $prosCount }} P</span>
+                                            <span class="badge badge-dim bg-outline-danger">{{ $consCount }} C</span>
                                         </div>
-                                    </div>
-                                </td>
+                                    </td>
+                                    <td class="nk-tb-col">
+                                        <div class="user-card">
+                                            <div class="user-info">
+                                                <span class="tb-lead">
+                                    @if($business->is_affiliate)
+                                        <em class=" ni ni-check-circle text-success fs-5"></em>
+                                    @else
+                                        <em class=" ni ni-cross-circle text-danger fs-5"></em>
+                                    @endif
+                                 </span>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="nk-tb-col" data-order="{{ $business->updated_at?->timestamp ?? 0 }}">
+                                        <div class="user-card">
+                                            <div class="user-info">
+                                                <span class="tb-lead" title="{{ $business->updated_at }}">
+                                                    {{ $business->updated_at ? $business->updated_at->format('M d, Y') : 'N/A' }}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </td>
+                                @endif
 
                                 <td class="nk-tb-col nk-tb-col-tools">
                                     <ul class="nk-tb-actions gx-1">
@@ -465,7 +547,7 @@
             </div>
     @else
         <div class="text-center">
-            No businesses found
+            {{ $affiliateOnly ? 'No affiliated businesses found' : 'No businesses found' }}
         </div>
     @endif
     <div class="mt-3">{{ $businesses->links() }}</div>

@@ -247,6 +247,13 @@ class ContentTemplateService
             'field2_label' => 'Upper text of Pros & Cons section',
             'description' => 'Headline and upper text for the Pros & Cons section when a business has less than 10 published reviews (pros & cons from public available sources).',
         ],
+        'profile_pros_only' => [
+            'label' => 'PROS ONLY',
+            'type' => 'combined',
+            'field1_label' => 'Pros Only Headline (H2)',
+            'field2_label' => 'Upper text of Pros Only section',
+            'description' => 'Headline and upper text for the Pros & Cons section on the Business Detail page when only pros are available (cons box is hidden).',
+        ],
         'profile_review_prompt' => [
             'label' => 'RECOMMEND BANNER',
             'type' => 'combined',
@@ -558,6 +565,13 @@ class ContentTemplateService
             'field1_label' => 'Pros & Cons Headline (H2)',
             'field2_label' => 'Pros & Cons Subtext',
             'description' => 'Headline and intro subtext for public-source pros & cons section (< 10 reviews).',
+        ],
+        'reviews_pros_only' => [
+            'label' => 'Pros Only',
+            'type' => 'combined',
+            'field1_label' => 'Pros Only Headline (H2)',
+            'field2_label' => 'Pros Only Subtext',
+            'description' => 'Headline and intro subtext for the Pros & Cons section on the Business Reviews page when only pros are available (cons box is hidden).',
         ],
         'reviews_user_reviews' => [
             'label' => 'User Reviews',
@@ -2035,6 +2049,24 @@ class ContentTemplateService
                     'subtext' => '<p>A curated overview of recurring pros and cons gathered from public web sources to help you evaluate [business] while community reviews grow.</p>',
                 ],
             ],
+            'profile_pros_only' => [
+                1 => [
+                    'headline' => 'Pros users mention most',
+                    'subtext' => '<p>See the strengths Localio users mention most often about [business]. We bring the recurring pros together in one place to show what stands out most.</p>',
+                ],
+                2 => [
+                    'headline' => 'Top strengths of [business]',
+                    'subtext' => '<p>These are the strengths mentioned most often about [business]. We group the recurring pros together so you can quickly see what users appreciate most.</p>',
+                ],
+                3 => [
+                    'headline' => 'What users like most about [business]',
+                    'subtext' => '<p>The recurring pros highlighted most often for [business], brought together in one place to show its key strengths.</p>',
+                ],
+                4 => [
+                    'headline' => 'Key pros mentioned for [business]',
+                    'subtext' => '<p>A summary of the recurring strengths mentioned most often about [business] to help you see what stands out.</p>',
+                ],
+            ],
             'profile_review_prompt' => [
                 1 => [
                     'headline' => 'Would you recommend [business] to others?',
@@ -2604,6 +2636,24 @@ class ContentTemplateService
                 4 => [
                     'headline' => 'Pros & cons from web sources',
                     'subtext' => '<p>A curated overview of recurring pros and cons gathered from public web sources to help you evaluate [business] while community reviews grow.</p>',
+                ],
+            ],
+            'reviews_pros_only' => [
+                1 => [
+                    'headline' => 'Pros users mention most',
+                    'subtext' => '<p>See the strengths Localio users mention most often about [business]. We bring the recurring pros together in one place to show what stands out most.</p>',
+                ],
+                2 => [
+                    'headline' => 'Top strengths of [business]',
+                    'subtext' => '<p>These are the strengths mentioned most often about [business]. We group the recurring pros together so you can quickly see what users appreciate most.</p>',
+                ],
+                3 => [
+                    'headline' => 'What users like most about [business]',
+                    'subtext' => '<p>The recurring pros highlighted most often for [business], brought together in one place to show its key strengths.</p>',
+                ],
+                4 => [
+                    'headline' => 'Key pros mentioned for [business]',
+                    'subtext' => '<p>A summary of the recurring strengths mentioned most often about [business] to help you see what stands out.</p>',
                 ],
             ],
             'reviews_user_reviews' => [

@@ -273,9 +273,14 @@
                                         <span class="nk-menu-text">Businesses</span>
                                     </a>
                                     <ul class="nk-menu-sub">
-                                        <li class="nk-menu-item">
+                                        <li class="nk-menu-item {{ request()->routeIs('business.listing.livewire') ? 'active' : '' }}">
                                             <a href="{{ route('business.listing.livewire') }}" class="nk-menu-link">
                                                 <span class="nk-menu-text">All Businesses </span>
+                                            </a>
+                                        </li>
+                                        <li class="nk-menu-item {{ request()->routeIs('business.affiliated.livewire') ? 'active' : '' }}">
+                                            <a href="{{ route('business.affiliated.livewire') }}" class="nk-menu-link">
+                                                <span class="nk-menu-text">Affiliated Businesses</span>
                                             </a>
                                         </li>
                                         <li class="nk-menu-item">

@@ -36,6 +36,10 @@ class AdminBusinessController extends Controller
         return view('Admin.business.index_listing');
     }
 
+    public function AffiliatedBusinessesLivewire(){
+        return view('Admin.business.index_affiliated');
+    }
+
     public function BusinessImagesLivewire(){
         return view('Admin.business.index_images');
     }

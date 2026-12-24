@@ -192,20 +192,20 @@
                             </a>
                             @if($business->should_show_rating)
                             <div class="sticky-comp-rating rating-group">
-                                <span>{{ number_format($rating, 1) }}</span>
-                                <div class="d-inline-flex align-items-center">
+                                <span class="sticky-rate-num">{{ number_format($rating, 1) }}</span>
+                                <div class="sticky-rate-stars d-inline-flex align-items-center">
                                     @for ($i = 1; $i <= 5; $i++)
                                         @if ($rating >= $i)
-                                            <i class="fas fa-star text-warning" style="font-size: 10px;"></i>
+                                            <i class="fas fa-star text-warning"></i>
                                         @elseif ($rating >= $i - 0.5)
-                                            <i class="fas fa-star-half-alt text-warning" style="font-size: 10px;"></i>
+                                            <i class="fas fa-star-half-alt text-warning"></i>
                                         @else
-                                            <i class="far fa-star text-warning" style="font-size: 10px;"></i>
+                                            <i class="far fa-star text-warning"></i>
                                         @endif
                                     @endfor
                                 </div>
                                 @if($business->should_show_review_count)
-                                    <span>({{ $ratingCount }})</span>
+                                    <span class="sticky-rate-count">({{ $ratingCount }})</span>
                                 @endif
                             </div>
                             @endif
@@ -234,6 +234,157 @@
 
 @push('styles')
 <style>
+/* Match listing card icon ratios, typography, and rating sizes */
+.your-comparison-wrapper .your-comp-pill-logo {
+    width: 24px;
+    height: 24px;
+    border-radius: 3px;
+}
+.your-comparison-wrapper .your-comp-pill-logo .business-initial-logo {
+    background-color: #D9E7FE;
+    color: #007BFF;
+    font-size: 13px;
+    font-weight: 700;
+    border-radius: 3px;
+    line-height: 1;
+}
+.add-comp-item-row .item-logo.item-logo-initial {
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    background-color: #D9E7FE;
+    color: #007BFF;
+    font-size: 17px;
+    font-weight: 700;
+    border: none;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-transform: uppercase;
+}
+.pdc_choice .inn_sl_hed .top-product-medium-logo {
+    width: 50px;
+    height: 50px;
+    border-radius: 6px;
+    flex-shrink: 0;
+}
+.pdc_choice .inn_sl_hed .top-product-medium-logo .business-initial-logo {
+    background-color: #D9E7FE;
+    color: #007BFF;
+    font-size: 26px;
+    font-weight: 700;
+    border-radius: 6px;
+    line-height: 1;
+}
+.pdc_choice .inn_sl_hed h6.head {
+    font-size: 22px !important;
+    font-weight: 700 !important;
+    color: #002347 !important;
+    line-height: 1.25 !important;
+    margin: 0 0 4px 0 !important;
+}
+.pdc_choice .inn_sl_hed .rating-group {
+    display: flex;
+    align-items: center;
+    gap: 8px !important;
+    flex-wrap: wrap;
+}
+.pdc_choice .inn_sl_hed .rating-group > span:first-child {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    color: #002347 !important;
+    line-height: 1;
+}
+.pdc_choice .inn_sl_hed .rating-group > div {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    line-height: 1;
+}
+.pdc_choice .inn_sl_hed .rating-group .r-star {
+    font-size: 18px !important;
+    line-height: 1;
+    color: var(--color-primary-orange, #fb5c28) !important;
+}
+.pdc_choice .inn_sl_hed .rating-group > span:last-child:not(:first-child) {
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    color: #334155 !important;
+    line-height: 1;
+}
+#sticky-comparison-bar .sticky-comp-logo {
+    width: 50px;
+    height: 50px;
+    min-width: 50px;
+    border-radius: 6px;
+}
+#sticky-comparison-bar .sticky-comp-logo img {
+    border-radius: 6px;
+}
+#sticky-comparison-bar .sticky-comp-logo .business-initial-logo {
+    background-color: #D9E7FE;
+    color: #007BFF;
+    font-size: 26px;
+    font-weight: 700;
+    border-radius: 6px;
+    line-height: 1;
+}
+#sticky-comparison-bar .sticky-comp-name {
+    font-size: 22px !important;
+    font-weight: 700 !important;
+    color: #002347 !important;
+    line-height: 1.25 !important;
+    margin: 0 0 4px 0;
+}
+#sticky-comparison-bar .sticky-comp-rating {
+    display: flex;
+    align-items: center;
+    gap: 8px !important;
+    flex-wrap: wrap;
+    line-height: 1;
+}
+#sticky-comparison-bar .sticky-comp-rating .sticky-rate-num {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    color: #002347 !important;
+    line-height: 1;
+}
+#sticky-comparison-bar .sticky-comp-rating .sticky-rate-stars {
+    gap: 2px;
+    line-height: 1;
+}
+#sticky-comparison-bar .sticky-comp-rating .sticky-rate-stars i {
+    font-size: 18px !important;
+    line-height: 1;
+    color: var(--color-primary-orange, #fb5c28) !important;
+}
+#sticky-comparison-bar .sticky-comp-rating .sticky-rate-count {
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    color: #334155 !important;
+    line-height: 1;
+}
+
+/* Side-by-side Pros & Cons with vertical divider */
+.comp-pros-cons-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+    column-gap: 20px;
+    align-items: stretch;
+    flex-grow: 1;
+}
+.comp-pros-cons-divider {
+    background-color: #e2e8f0;
+    width: 1px;
+    align-self: stretch;
+}
+@media (max-width: 575.98px) {
+    .comp-pros-cons-split {
+        column-gap: 12px;
+    }
+}
+
 /* Info icon & tooltip styles */
 .pro-con-info-btn {
     position: relative;
@@ -424,7 +575,7 @@
         display: flex !important;
         flex-direction: column !important;
         align-items: center !important;
-        justify-content: flex-start !important;
+        justify-content: center !important;
         position: relative !important;
         align-self: stretch !important;
     }
@@ -442,7 +593,7 @@
     .pdc_box .versus-box p {
         position: relative !important;
         z-index: 2 !important;
-        margin-top: 15px !important;
+        margin-top: 0 !important;
         margin-bottom: 0 !important;
         background-color: #ffffff !important;
     }
@@ -582,8 +733,8 @@
                                             @if(!empty($avail['icon']))
                                                 <img src="{{ asset($avail['icon']) }}" class="item-logo" alt="{{ $avail['name'] }}">
                                             @else
-                                                <div class="item-logo" style="background:#002347;color:#fff;font-size:13px;font-weight:bold;">
-                                                    {{ strtoupper(substr($avail['name'], 0, 1)) }}
+                                                <div class="item-logo item-logo-initial">
+                                                    {{ mb_strtoupper(mb_substr(trim($avail['name']), 0, 1)) }}
                                                 </div>
                                             @endif
                                             <span class="item-name" title="{{ $avail['name'] }}">{{ $avail['name'] }}</span>
@@ -852,78 +1003,80 @@
                                         </div>
 
                                         @if($bPros->isNotEmpty() || $bCons->isNotEmpty())
-                                            {{-- Pros Section --}}
-                                            <div class="mb-3">
-                                                <p class="card-titles mb-3" style="font-weight: 500 !important; font-size: 16px !important; color: #002347;">Pros</p>
-                                                @if($bPros->isNotEmpty())
-                                                    <ul class="list-unstyled mb-0 d-flex flex-column" style="gap: 10px;">
-                                                        @foreach($bPros->take(6) as $pro)
-                                                            @php
-                                                                $proDesc = !empty($pro->description) ? $pro->description : 'Explanation and details regarding ' . $pro->text . '.';
-                                                            @endphp
-                                                            <li class="d-flex align-items-start" style="gap: 8px;">
-                                                                <span class="me-2" style="font-size: 18px; color: rgb(33, 172, 33) !important; flex-shrink: 0; line-height: 1.3;">
-                                                                    <i class="fas fa-plus-circle"></i>
-                                                                </span>
-                                                                <span style="color: #202124; font-size: 14.5px; font-weight: 400; line-height: 1.5;">
-                                                                    {{ $pro->text }}
-                                                                    <span class="pro-con-info-btn ms-1" tabindex="0" role="button" aria-label="Explanation: {{ e($proDesc) }}">
-                                                                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" class="pro-con-info-svg">
-                                                                            <circle cx="8" cy="8" r="7" stroke="currentColor" stroke-width="1.4"/>
-                                                                            <path d="M8 7V11.5M8 4.5V5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-                                                                        </svg>
-                                                                        <span class="pro-con-tooltip">{{ $proDesc }}</span>
+                                            <div class="comp-pros-cons-split">
+                                                {{-- Pros Section --}}
+                                                <div style="min-width: 0;">
+                                                    <p class="card-titles mb-3" style="font-weight: 500 !important; font-size: 16px !important; color: #002347;">Pros</p>
+                                                    @if($bPros->isNotEmpty())
+                                                        <ul class="list-unstyled mb-0 d-flex flex-column" style="gap: 10px;">
+                                                            @foreach($bPros->take(6) as $pro)
+                                                                @php
+                                                                    $proDesc = !empty($pro->description) ? $pro->description : 'Explanation and details regarding ' . $pro->text . '.';
+                                                                @endphp
+                                                                <li class="d-flex align-items-start" style="gap: 8px;">
+                                                                    <span class="me-2" style="font-size: 18px; color: rgb(33, 172, 33) !important; flex-shrink: 0; line-height: 1.3;">
+                                                                        <i class="fas fa-plus-circle"></i>
                                                                     </span>
-                                                                    @if(!empty($pro->review_count))
-                                                                    <small class="badge font-weight-normal ms-1" style="background: #f7f9fb; color: #002347; font-weight: 500; font-size: 11px; border: 1px solid #edf2f7;">
-                                                                        from {{ $pro->review_count }} {{ $pro->review_count == 1 ? 'review' : 'reviews' }}
-                                                                    </small>
-                                                                    @endif
-                                                                </span>
-                                                            </li>
-                                                        @endforeach
-                                                    </ul>
-                                                @else
-                                                    <p class="text-muted small mb-0 py-1">{{ static_text('no_pros_added_yet') ?: 'No pros added yet.' }}</p>
-                                                @endif
-                                            </div>
-
-                                            <hr class="my-3" style="border-top: 1px solid #e2e8f0; opacity: 0.8;">
-
-                                            {{-- Cons Section --}}
-                                            <div class="mb-1">
-                                                <p class="card-titles mb-3" style="font-weight: 500 !important; font-size: 16px !important; color: #002347;">Cons</p>
-                                                @if($bCons->isNotEmpty())
-                                                    <ul class="list-unstyled mb-0 d-flex flex-column" style="gap: 10px;">
-                                                        @foreach($bCons->take(6) as $con)
-                                                            @php
-                                                                $conDesc = !empty($con->description) ? $con->description : 'Explanation and details regarding ' . $con->text . '.';
-                                                            @endphp
-                                                            <li class="d-flex align-items-start" style="gap: 8px;">
-                                                                <span class="me-2" style="font-size: 18px; color: rgb(247, 40, 60) !important; flex-shrink: 0; line-height: 1.3;">
-                                                                    <i class="fas fa-minus-circle"></i>
-                                                                </span>
-                                                                <span style="color: #202124; font-size: 14.5px; font-weight: 400; line-height: 1.5;">
-                                                                    {{ $con->text }}
-                                                                    <span class="pro-con-info-btn ms-1" tabindex="0" role="button" aria-label="Explanation: {{ e($conDesc) }}">
-                                                                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" class="pro-con-info-svg">
-                                                                            <circle cx="8" cy="8" r="7" stroke="currentColor" stroke-width="1.4"/>
-                                                                            <path d="M8 7V11.5M8 4.5V5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-                                                                        </svg>
-                                                                        <span class="pro-con-tooltip">{{ $conDesc }}</span>
+                                                                    <span style="color: #202124; font-size: 14.5px; font-weight: 400; line-height: 1.5; min-width: 0;">
+                                                                        {{ $pro->text }}
+                                                                        <span class="pro-con-info-btn ms-1" tabindex="0" role="button" aria-label="Explanation: {{ e($proDesc) }}">
+                                                                            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" class="pro-con-info-svg">
+                                                                                <circle cx="8" cy="8" r="7" stroke="currentColor" stroke-width="1.4"/>
+                                                                                <path d="M8 7V11.5M8 4.5V5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                                                                            </svg>
+                                                                            <span class="pro-con-tooltip">{{ $proDesc }}</span>
+                                                                        </span>
+                                                                        @if(!empty($pro->review_count))
+                                                                        <small class="badge font-weight-normal ms-1" style="background: #f7f9fb; color: #002347; font-weight: 500; font-size: 11px; border: 1px solid #edf2f7;">
+                                                                            from {{ $pro->review_count }} {{ $pro->review_count == 1 ? 'review' : 'reviews' }}
+                                                                        </small>
+                                                                        @endif
                                                                     </span>
-                                                                    @if(!empty($con->review_count))
-                                                                    <small class="badge font-weight-normal ms-1" style="background: #f7f9fb; color: #002347; font-weight: 500; font-size: 11px; border: 1px solid #edf2f7;">
-                                                                        from {{ $con->review_count }} {{ $con->review_count == 1 ? 'review' : 'reviews' }}
-                                                                    </small>
-                                                                    @endif
-                                                                </span>
-                                                            </li>
-                                                        @endforeach
-                                                    </ul>
-                                                @else
-                                                    <p class="text-muted small mb-0 py-1">{{ static_text('no_cons_added_yet') ?: 'No cons added yet.' }}</p>
-                                                @endif
+                                                                </li>
+                                                            @endforeach
+                                                        </ul>
+                                                    @else
+                                                        <p class="text-muted small mb-0 py-1">{{ static_text('no_pros_added_yet') ?: 'No pros added yet.' }}</p>
+                                                    @endif
+                                                </div>
+
+                                                <div class="comp-pros-cons-divider" aria-hidden="true"></div>
+
+                                                {{-- Cons Section --}}
+                                                <div style="min-width: 0;">
+                                                    <p class="card-titles mb-3" style="font-weight: 500 !important; font-size: 16px !important; color: #002347;">Cons</p>
+                                                    @if($bCons->isNotEmpty())
+                                                        <ul class="list-unstyled mb-0 d-flex flex-column" style="gap: 10px;">
+                                                            @foreach($bCons->take(6) as $con)
+                                                                @php
+                                                                    $conDesc = !empty($con->description) ? $con->description : 'Explanation and details regarding ' . $con->text . '.';
+                                                                @endphp
+                                                                <li class="d-flex align-items-start" style="gap: 8px;">
+                                                                    <span class="me-2" style="font-size: 18px; color: rgb(247, 40, 60) !important; flex-shrink: 0; line-height: 1.3;">
+                                                                        <i class="fas fa-minus-circle"></i>
+                                                                    </span>
+                                                                    <span style="color: #202124; font-size: 14.5px; font-weight: 400; line-height: 1.5; min-width: 0;">
+                                                                        {{ $con->text }}
+                                                                        <span class="pro-con-info-btn ms-1" tabindex="0" role="button" aria-label="Explanation: {{ e($conDesc) }}">
+                                                                            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" class="pro-con-info-svg">
+                                                                                <circle cx="8" cy="8" r="7" stroke="currentColor" stroke-width="1.4"/>
+                                                                                <path d="M8 7V11.5M8 4.5V5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                                                                            </svg>
+                                                                            <span class="pro-con-tooltip">{{ $conDesc }}</span>
+                                                                        </span>
+                                                                        @if(!empty($con->review_count))
+                                                                        <small class="badge font-weight-normal ms-1" style="background: #f7f9fb; color: #002347; font-weight: 500; font-size: 11px; border: 1px solid #edf2f7;">
+                                                                            from {{ $con->review_count }} {{ $con->review_count == 1 ? 'review' : 'reviews' }}
+                                                                        </small>
+                                                                        @endif
+                                                                    </span>
+                                                                </li>
+                                                            @endforeach
+                                                        </ul>
+                                                    @else
+                                                        <p class="text-muted small mb-0 py-1">{{ static_text('no_cons_added_yet') ?: 'No cons added yet.' }}</p>
+                                                    @endif
+                                                </div>
                                             </div>
                                         @else
                                             <div class="d-flex align-items-center justify-content-center text-muted small flex-grow-1" style="min-height: 120px;">
@@ -1698,7 +1851,7 @@
                                 
                                 {{-- Business Header --}}
                                 <div class="d-flex align-items-center gap-2 mb-3 pb-2 border-bottom">
-                                    <div class="top-product-medium-logo" style="width: 28px; height: 28px; flex-shrink: 0;">
+                                    <div class="comp-alt-header-logo top-product-medium-logo" style="width: 28px; height: 28px; border-radius: 3px; flex-shrink: 0;">
                                         <x-business-logo :business="$business" :name="$bName" />
                                     </div>
                                     <h5 style="font-size: 15px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="{{ $bName }} alternatives">
@@ -1721,8 +1874,25 @@
                                         text-decoration: none;
                                         color: inherit;
                                     }
+                                    .comp-alt-box .comp-alt-header-logo .business-initial-logo {
+                                        background-color: #D9E7FE;
+                                        color: #007BFF;
+                                        font-size: 15px;
+                                        font-weight: 700;
+                                        border-radius: 3px;
+                                        line-height: 1;
+                                    }
+                                    .comp-alt-box .comp-alt-item-logo .business-initial-logo {
+                                        background-color: #D9E7FE;
+                                        color: #007BFF;
+                                        font-size: 18px;
+                                        font-weight: 700;
+                                        border-radius: 4px;
+                                        line-height: 1;
+                                    }
+                                    .comp-alt-item .comp-alt-link:hover,
                                     .comp-alt-item .comp-alt-link:hover .comp-alt-name {
-                                        text-decoration: underline;
+                                        text-decoration: none;
                                     }
                                     .comp-alt-item .alt-add-to-comp-btn {
                                         cursor: pointer;
@@ -1744,7 +1914,7 @@
                                         @endphp
                                         <div class="comp-alt-item d-flex align-items-center justify-content-between p-2 rounded" style="background-color: #f8fafc; border: 1px solid #edf2f7;">
                                             <a href="{{ $altUrl }}" class="comp-alt-link d-flex align-items-center gap-2" title="{{ $altName }}">
-                                                <div class="top-product-medium-logo" style="width: 34px; height: 34px; flex-shrink: 0;">
+                                                <div class="comp-alt-item-logo top-product-medium-logo" style="width: 34px; height: 34px; border-radius: 4px; flex-shrink: 0;">
                                                     <x-business-logo :business="$alt" :name="$altName" />
                                                 </div>
                                                 <div style="min-width: 0;">

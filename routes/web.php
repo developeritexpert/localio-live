@@ -118,6 +118,7 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
     // Route::get('admin-dashboard/businesses', [AdminBusinessController::class, 'business'])->name('business');
 
     Route::get('admin-dashboard/businesses/listing', [AdminBusinessController::class, 'BusinessListingLivewire'])->name('business.listing.livewire');
+    Route::get('admin-dashboard/businesses/affiliated', [AdminBusinessController::class, 'AffiliatedBusinessesLivewire'])->name('business.affiliated.livewire');
     Route::get('admin-dashboard/businesses/images', [AdminBusinessController::class, 'BusinessImagesLivewire'])->name('business.images.livewire');
 
     Route::get('admin-dashboard/businesses/edit/{id?}', [AdminBusinessController::class, 'EditBusiness'])->name('edit.business');
@@ -511,6 +512,7 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
     // Content Templates Management Routes
     Route::prefix('admin-dashboard/content-templates')->group(function () {
         Route::get('/categories', [ContentTemplateController::class, 'categories'])->name('admin.content-templates.categories');
+        Route::get('/categories/{parentId}/subcategories', [ContentTemplateController::class, 'categorySubcategories'])->whereNumber('parentId')->name('admin.content-templates.categories.subcategories');
         Route::get('/categories-faqs', [ContentTemplateController::class, 'categoriesFaqs'])->name('admin.content-templates.categories-faqs');
         Route::get('/features', [ContentTemplateController::class, 'features'])->name('admin.content-templates.features');
 
@@ -544,6 +546,7 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
 
         // Categories
         Route::get('/categories', [MetaTagController::class, 'categories'])->name('admin.meta-tags.categories');
+        Route::get('/categories/{parentId}/subcategories', [MetaTagController::class, 'categorySubcategories'])->whereNumber('parentId')->name('admin.meta-tags.categories.subcategories');
         Route::post('/categories/update-single', [MetaTagController::class, 'updateSingleCategoryMeta'])->name('admin.meta-tags.categories.update-single');
         Route::post('/categories/reset-single', [MetaTagController::class, 'resetCategoryMeta'])->name('admin.meta-tags.categories.reset-single');
         Route::post('/categories/update-bulk', [MetaTagController::class, 'updateBulkCategoriesMeta'])->name('admin.meta-tags.categories.update-bulk');
