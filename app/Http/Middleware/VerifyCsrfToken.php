@@ -8,7 +8,7 @@ class VerifyCsrfToken extends Middleware
 {
     public function shouldAddXsrfTokenCookie()
     {
-        return request()->attributes->get('localio.disclosure') !== true
+        return !request()->attributes->has('localio.edge')
             && parent::shouldAddXsrfTokenCookie();
     }
 

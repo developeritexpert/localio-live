@@ -12,7 +12,7 @@
             if (pending) return pending;
             clearTimeout(timer);
             lastAttempt = Date.now();
-            pending = fetch('/refresh-csrf', {
+            pending = fetch(@json(request()->attributes->has('localio.edge') && request()->attributes->get('localio.edge') !== 'disclosure' ? '/'.app()->getLocale().'/refresh-csrf' : '/refresh-csrf'), {
                 cache: 'no-store',
                 credentials: 'same-origin',
                 headers: {
@@ -58,10 +58,40 @@
             return pending;
         }
 
-        @if(request()->attributes->get('localio.disclosure') === true)
+        @if(request()->attributes->has('localio.edge'))
         // No session on a shared document. Hold the first Livewire input or
         // login submit until the existing private endpoint issues a token.
         const needsToken = () => !document.querySelector('meta[name="csrf-token"]').content;
+        @if(request()->attributes->get('localio.edge') !== 'disclosure')
+        // Livewire 3 builds its body before its synchronous request hook. Wait only
+        // for known same-origin interactive POSTs, never analytics or third parties.
+        window.localioEdgeToken = async () => {
+            const token = needsToken() ? await refreshCsrfToken() : document.querySelector('meta[name="csrf-token"]').content;
+            if (!token) {
+                location.replace(location.pathname + '?private=1');
+                throw new Error('Session initialization failed');
+            }
+            return token;
+        };
+        const send = window.fetch.bind(window);
+        window.fetch = function(resource, options) {
+            if (options?.method !== 'POST' || typeof resource !== 'string') return send(resource, options);
+            const url = new URL(resource, location.href);
+            if (url.origin !== location.origin) return send(resource, options);
+            const livewire = url.pathname === '/livewire/update' && new Headers(options.headers).has('X-Livewire');
+            if (!livewire && !['/business-discussion/vote','/review/report'].includes(url.pathname)
+                && !/^\/[a-z]{2}-[a-z]{2}\/(add|remove)-[a-z]+-comparison(\/\d+)?$/.test(url.pathname)) {
+                return send(resource, options);
+            }
+            return window.localioEdgeToken().then(token => {
+                const headers = new Headers(options.headers);
+                headers.set('X-CSRF-TOKEN', token);
+                let body = options.body;
+                if (livewire) body = JSON.stringify({...JSON.parse(body), _token:token});
+                return send(resource, {...options, headers, body});
+            });
+        };
+        @endif
         const waiting = new WeakSet();
         function resume(target, action) {
             if (waiting.has(target)) return;
@@ -91,7 +121,7 @@
         // Keep only one timer per document. A hidden tab catches up once on return.
         function scheduleRefresh() {
             clearTimeout(timer);
-            @if(request()->attributes->get('localio.disclosure') === true)
+            @if(request()->attributes->has('localio.edge'))
             if (needsToken()) return;
             @endif
             if (document.hidden || pending) return;

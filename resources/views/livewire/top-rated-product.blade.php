@@ -1178,6 +1178,7 @@
     @endif
 
     <!-- Top-Rated FAQs Section -->
+    @include('partials.faq-rating-assets')
     @if(isset($faqs) && is_array($faqs) && count($faqs) > 0)
     <section class="top-rated-faq-sec py-5 d-none" style="background: #f8fafc; border-top: 1px solid #eef2f6;">
         <div class="container">
@@ -1209,6 +1210,7 @@
                                 aria-labelledby="faqHeading{{ $fIndex }}" data-bs-parent="#topRatedFaqAccordion">
                                 <div class="accordion-body rich-text-content" style="background-color: #fff;">
                                     {!! $faq['answer'] !!}
+                                    @include('partials.faq-rating', ['ratingKey' => \App\Services\FaqRatings::jsonKey('top', 1, (!empty($faq['_fallback']) ? 1 : $lang_id), $faq)])
                                 </div>
                             </div>
                         </div>

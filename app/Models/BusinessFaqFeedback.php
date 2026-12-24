@@ -13,6 +13,7 @@ class BusinessFaqFeedback extends Model
 
     protected $fillable = [
         'business_faq_id',
+        'answer_key',
         'user_id',
         'is_helpful',
         'report_reason',

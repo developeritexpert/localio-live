@@ -611,19 +611,7 @@
                                 <div class="faq-answer-text mb-3">
                                     {!! nl2br(e(strip_tags($aText))) !!}
                                 </div>
-                                <div class="d-flex align-items-center justify-content-between pt-3 mt-3 border-top" style="border-color: #f1f5f9 !important;">
-                                    <div class="d-flex align-items-center gap-2" style="font-size: 13px; color: #64748b;">
-                                        <span>Was this helpful?</span>
-                                        <div class="d-flex align-items-center gap-2">
-                                            <button type="button" class="btn btn-sm" onclick="votePricingFaqHelpful({{ $faq->id }}, 1, this)" style="border-radius: 6px; padding: 4px 12px; font-size: 12.5px; border: 1px solid #cbd5e1; background: #fff; color: #475569;">
-                                                <i class="far fa-thumbs-up me-1"></i> Yes
-                                            </button>
-                                            <button type="button" class="btn btn-sm" onclick="votePricingFaqHelpful({{ $faq->id }}, 0, this)" style="border-radius: 6px; padding: 4px 12px; font-size: 12.5px; border: 1px solid #cbd5e1; background: #fff; color: #475569;">
-                                                <i class="far fa-thumbs-down me-1"></i> No
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
+                                @if($trans)@include('partials.faq-rating', ['ratingKey' => 'business:'.$faq->id.':'.$trans->lang_id])@endif
                             </div>
                         </div>
                     </div>
@@ -720,27 +708,6 @@ function setPricingCycle(productId, cycle) {
     });
 }
 
-// Helpful vote AJAX
-function votePricingFaqHelpful(faqId, isHelpful, btnEl) {
-    fetch("{{ route('business.faq.vote') }}", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-CSRF-TOKEN": "{{ csrf_token() }}"
-        },
-        body: JSON.stringify({
-            business_faq_id: faqId,
-            is_helpful: isHelpful
-        })
-    }).then(res => res.json()).then(data => {
-        const container = btnEl.closest('.d-flex.align-items-center.gap-2');
-        if (container) {
-            container.innerHTML = '<span class="text-success" style="font-size: 13px;"><i class="fas fa-check me-1"></i> Thank you for your feedback!</span>';
-        }
-    }).catch(err => {
-        console.error(err);
-    });
-}
 </script>
 
 @endsection

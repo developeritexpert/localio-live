@@ -1109,7 +1109,7 @@ class TopRatedProduct extends Component
     public function getFaqsProperty()
     {
         $lang_id = $this->lang_id ?: getCurrentLanguageID();
-        return \App\Services\PublicDataCache::editorial("top_rated_faqs_v1_{$lang_id}", 300, function () use ($lang_id) {
+        return \App\Services\PublicDataCache::editorial("top_rated_faqs_v2_{$lang_id}", 300, function () use ($lang_id) {
             $content = \App\Models\TopProductContent::where('meta_key', 'top_rated_faqs')
                 ->where('lang_id', $lang_id)
                 ->first();
@@ -1121,24 +1121,7 @@ class TopRatedProduct extends Component
                 }
             }
 
-            return [
-                [
-                    'question' => 'How are top-rated products and businesses chosen?',
-                    'answer' => 'Top-rated listings are determined by verified community ratings, authentic review scores, user satisfaction metrics, and overall reliability across each industry category.'
-                ],
-                [
-                    'question' => 'How often are the top-rated rankings updated?',
-                    'answer' => 'Our rankings are updated continuously as new community reviews, verified feedback, and rating submissions are received.'
-                ],
-                [
-                    'question' => 'Can businesses pay to be featured as top-rated?',
-                    'answer' => 'No. Placement in top-rated rankings cannot be bought. Rankings strictly reflect actual community ratings and verified review performance.'
-                ],
-                [
-                    'question' => 'How can I submit a review for a business?',
-                    'answer' => 'Simply search for the business or visit its page on Localio, click "Write a review", rate the criteria, and share your experience.'
-                ]
-            ];
+            return array_map(static fn ($item) => $item + ['_fallback' => true], \App\Services\FaqRatings::LISTING);
         });
     }
 

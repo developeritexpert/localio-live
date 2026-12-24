@@ -15,6 +15,7 @@
                 </a>
                 <div class="toggle-expand-content" data-content="pageMenu">
                     <ul class="nk-block-tools g-3">
+                        <li><a class="btn btn-outline-primary" href="{{ route('admin.faq.ratings') }}">Helpfulness ratings</a></li>
                         <li class="nk-block-tools-opt">
                             <a href="{{ route('faq-add') }}" class="btn btn-primary d-none d-md-inline-flex btn-localio">
                                 <span>Add FAQ</span>
