@@ -23,14 +23,92 @@ final class PublicEdgePages
         'legal' => ['privacyPolicy','User.terms_condition.legal_page',[]],
     ];
 
-    // One bounded inventory for eligibility and invalidation. No crawler-created keys.
+    // Groups that qualify automatically by validated route + view without manual path allowlists.
+    public const ROUTE_BASED_GROUPS = ['home', 'top', 'business'];
+
+    // Non-business top-level slugs reserved under /{locale}/{slug}.
+    private const RESERVED_SINGLE_SEGMENTS = [
+        'categories', 'top-rated', 'privacy-policy', 'affiliate-disclosure',
+        'terms-and-conditions', 'cookie-policy', 'disclaimer', 'login', 'register',
+        'logout', 'admin', 'admin-dashboard', 'vendor', 'user', 'dashboard',
+        'api', 'go', 'wishlist', 'reviews', 'discussions', 'faqs', 'faq',
+        'search', 'contact', 'about', 'claim', 'claim-business', 'sitemap',
+        'robots', 'home', 'profile', 'settings', 'account',
+    ];
+
+    public static function isRouteBasedEnabled(string $type): bool
+    {
+        if (!in_array($type, self::ROUTE_BASED_GROUPS, true)) {
+            return false;
+        }
+        $group = config("public_pages.groups.{$type}", []);
+        return ($group['enabled'] ?? false) === true;
+    }
+
+    public static function hasEnabledGroup(): bool
+    {
+        foreach (self::ROUTE_BASED_GROUPS as $type) {
+            if (self::isRouteBasedEnabled($type)) {
+                return true;
+            }
+        }
+        return self::inventory() !== [];
+    }
+
+    /**
+     * Resolve candidate caching group from validated route-based rules first,
+     * falling back to the legacy exact-URL inventory for the remaining 8 groups.
+     */
+    public static function matchPathType(string $path): ?string
+    {
+        if ($path === PublicPageCachePolicy::PILOT || strlen($path) > 200) {
+            return null;
+        }
+
+        // Exact-URL inventory always takes precedence for remaining groups or explicit allowlists.
+        $inventoryType = self::inventory()[$path] ?? null;
+        if ($inventoryType !== null) {
+            return $inventoryType;
+        }
+
+        // Validate canonical lowercase path shape (no trailing slash, no query, no encoded chars).
+        if (!preg_match('~\A/[a-z]{2}-[a-z]{2}(?:/[a-z0-9]+(?:-[a-z0-9]+)*){0,3}\z~D', $path)) {
+            return null;
+        }
+
+        $parts = explode('/', substr($path, 1));
+        $count = count($parts);
+
+        if ($count === 1 && self::isRouteBasedEnabled('home')) {
+            return 'home';
+        }
+
+        if (($parts[1] ?? '') === 'top-rated' && $count >= 2 && $count <= 4 && self::isRouteBasedEnabled('top')) {
+            return 'top';
+        }
+
+        if ($count === 2
+            && !ctype_digit($parts[1])
+            && !in_array($parts[1], self::RESERVED_SINGLE_SEGMENTS, true)
+            && self::isRouteBasedEnabled('business')) {
+            return 'business';
+        }
+
+        return null;
+    }
+
+    // One bounded inventory for legacy exact-URL groups. Route-based groups use matchPathType().
     public static function inventory(): array
     {
         $paths = [];
         foreach (config('public_pages.groups', []) as $type => $group) {
             if (($group['enabled'] ?? false) !== true || !isset(self::TYPES[$type])) continue;
-            if (!is_string($group['paths'] ?? null)) return [];
-            foreach (explode(',', $group['paths']) as $path) {
+            $rawPaths = $group['paths'] ?? '';
+            if (!is_string($rawPaths)) return [];
+            if (trim($rawPaths) === '') {
+                continue;
+            }
+            foreach (explode(',', $rawPaths) as $path) {
                 $path = trim($path);
                 if (!preg_match('~\A/[a-z]{2}-[a-z]{2}(?:/[a-z0-9]+(?:-[a-z0-9]+)*){0,2}\z~D', $path)
                     || strlen($path)>200 || isset($paths[$path]) || count($paths)>=20
@@ -63,7 +141,7 @@ final class PublicEdgePages
     public static function candidate(Request $request): ?string
     {
         $path = $request->getPathInfo();
-        $type = self::inventory()[$path] ?? null;
+        $type = self::matchPathType($path);
         if (!$type || !self::ttl() || !PublicPageCachePolicy::hasPurgeCredentials()
             || !preg_match('~\A[A-Za-z0-9_.-]{20,256}\z~D', config('public_pages.purge_token'))
             || !preg_match('~^text/html(?:,|$)~i', $request->headers->get('Accept', ''))
@@ -72,7 +150,32 @@ final class PublicEdgePages
             || $request->route('locale') !== $request->segment(1)
             || $request->getBaseUrl() !== '' || $request->user()) return null;
 
+        // Polymorphic /{locale}/{slug}: keep normal session handling for categories
+        // when business is matched via route-based rules (not an explicit exact-URL allowlist).
+        if ($type === 'business'
+            && !isset(self::inventory()[$path])
+            && self::isRouteBasedEnabled('business')
+            && !self::isRouteBasedEnabled('category')
+            && self::isCategorySlug($request->segment(2))) {
+            return null;
+        }
+
         return $type;
+    }
+
+    private static function isCategorySlug(?string $slug): bool
+    {
+        if (!$slug || !app()->bound('db')) {
+            return false;
+        }
+        try {
+            return \Illuminate\Support\Facades\DB::table('category_translations')
+                ->where('slug', $slug)
+                ->exists();
+        } catch (\Throwable) {
+            // If lookup fails on an unseeded/unavailable DB, fail closed to normal session handling.
+            return true;
+        }
     }
 
     public static function safe(Request $request, Response $response, string $type): bool
