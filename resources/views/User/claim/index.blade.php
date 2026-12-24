@@ -1005,7 +1005,7 @@
                     </div>
                     <div class="claim-how-arrow" aria-hidden="true"><i class="fas fa-arrow-right"></i></div>
                     <div class="claim-how-step">
-                        <div class="claim-how-icon is-primary" aria-hidden="true"><i class="fas fa-check"></i></div>
+                        <div class="claim-how-icon" style="background: #214787; color:#fdfdfd;" aria-hidden="true"><i class="fas fa-check"></i></div>
                         <h3>{{ $claimText('claim_how_step_3', 'headline') }}</h3>
                         <p>{{ $claimText('claim_how_step_3', 'subtext') }}</p>
                     </div>

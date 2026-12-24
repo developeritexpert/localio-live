@@ -1,4 +1,68 @@
 <div>
+    <style>
+        #compareBar .compare-bar-item {
+            width: 44px;
+            height: 44px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 4px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+            overflow: visible;
+        }
+
+        #compareBar .compare-bar-item:hover {
+            z-index: 2;
+        }
+
+        #compareBar .compare-bar-item .business-initial-logo {
+            background-color: #D9E7FE;
+            color: #007BFF;
+            font-size: 18px;
+            font-weight: 700;
+            border-radius: 4px;
+            line-height: 1;
+        }
+
+        #compareBar .compare-remove-btn {
+            position: absolute;
+            top: -7px;
+            right: -7px;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background-color: #334155;
+            color: #ffffff;
+            border: none;
+            font-size: 10px;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            padding: 0;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+            z-index: 3;
+            transition: none;
+        }
+
+        #compareBar .compare-remove-btn:hover,
+        #compareBar .compare-remove-btn:focus-visible {
+            background-color: var(--color-orange-hover, #e64a19);
+            color: #ffffff;
+        }
+
+        #compareBar .compare-remove-btn i {
+            pointer-events: none;
+            line-height: 1;
+        }
+
+        #compareBar .start-comparing-btn {
+            --bs-btn-font-weight: 600;
+            font-weight: 600;
+            transition: none;
+        }
+    </style>
+
     @if ($errorMessage)
     <div class="alert alert-warning alert-dismissible fade show" role="alert">
         {{ $errorMessage }}
@@ -18,14 +82,15 @@
 
                      <div
                        wire:key="compare-product-{{ $product->id }}"
-                        class="position-relative d-flex align-items-center justify-content-center bg-white"
-                           style="width: 44px; height: 44px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);"
+                        class="compare-bar-item position-relative d-flex align-items-center justify-content-center bg-white"
                            >
 
         <x-business-logo :business="$product" />
 
         <button
             type="button"
+            class="compare-remove-btn"
+            wire:key="compare-remove-{{ $product->id }}"
             wire:click="removeProduct({{ $product->id }})"
             onclick="
                 const input = document.getElementById('compare{{ $product->id }}');
@@ -35,7 +100,6 @@
                     input.dispatchEvent(new Event('change', { bubbles: true }));
                                }
                          "
-                          style="position: absolute; top: -7px; right: -7px; width: 18px; height: 18px; border-radius: 50%; background: #334155; color: #ffffff; border: none; font-size: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; box-shadow: 0 1px 3px rgba(0,0,0,0.2);"
                               title="Remove"
                                         >
                          <i class="fas fa-times"></i>
