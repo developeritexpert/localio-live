@@ -33,7 +33,7 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
-        if (config('public_pages.disclosure') === true) {
+        if (config('public_pages.disclosure') === true || \App\Services\PublicEdgePages::inventory()) {
             // Keep Laravel's middleware priority and cache resolver for session locks.
             $this->app->singleton(\Illuminate\Session\Middleware\StartSession::class,
                 static fn ($app) => new \App\Http\Middleware\DisclosureSession(
@@ -41,6 +41,19 @@ class RouteServiceProvider extends ServiceProvider
                     static fn () => $app->make(\Illuminate\Contracts\Cache\Factory::class)
                 ));
             $this->app['events']->listen(RequestHandled::class, [PublicPageCachePolicy::class, 'finalizeDisclosure']);
+        }
+
+        if (\App\Services\PublicEdgePages::inventory()) {
+            $purge = new \App\Services\PublicEdgePurge();
+            $this->app['events']->listen(\Illuminate\Database\Events\QueryExecuted::class, fn ($event) => $purge->observe($event));
+            $this->app['events']->listen([
+                \Illuminate\Database\Events\TransactionCommitted::class,
+                \Illuminate\Database\Events\TransactionRolledBack::class,
+            ], fn ($event) => $purge->boundary($event));
+            $this->app->terminating(fn () => $purge->flush());
+        }
+
+        if (config('public_pages.disclosure') === true) {
             foreach (['saved', 'deleted'] as $event) {
                 \App\Models\PolicyTranslation::$event(static function ($document) {
                     if (in_array('affiliate-disclosure', [$document->key, $document->getOriginal('key')], true)) {

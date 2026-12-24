@@ -673,6 +673,10 @@ class ViewController extends Controller
             }
 
             if ($featureExists) {
+                if ($request->attributes->get('localio.edge') === 'feature') {
+                    $request->attributes->set('edge.feature', $matchedFeat);
+                    $request->attributes->set('edge.category', $category);
+                }
                 $catTrans = $category->translations instanceof \Illuminate\Database\Eloquent\Collection
                     ? $category->translations->first()
                     : ($category->translations ?? $category->translation);

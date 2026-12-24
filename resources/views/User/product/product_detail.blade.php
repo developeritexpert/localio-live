@@ -4321,7 +4321,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
         });
 
         // Submit review via AJAX
-        $('#submitPopupReview').on('click', function(e) {
+        $('#submitPopupReview').on('click', async function(e) {
             e.preventDefault();
 
             const featureId = $('#popupFeatureId').val();
@@ -4334,6 +4334,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
             }
 
             $.ajax({
+                @if(request()->attributes->has('localio.edge'))
+                headers: {'X-CSRF-TOKEN': await window.localioEdgeToken()},
+                @endif
                 url: "{{ route('business.feature.review.store', app()->getLocale()) }}",
                 type: "POST",
                 dataType: "json",

@@ -1,6 +1,14 @@
 <?php
 
+$groups = [];
+foreach (['business','category','subcategory','feature','categories','top','alternatives','comparisons','pair','home','legal'] as $type) {
+    $key = 'PUBLIC_EDGE_'.strtoupper($type);
+    $groups[$type] = ['enabled'=>env($key, false), 'paths'=>env($key.'_PATHS', '')];
+}
+
 return [
+    'groups' => $groups,
+    'ttl' => env('PUBLIC_EDGE_TTL', 60),
     'disclosure' => env('PUBLIC_DISCLOSURE_EDGE', false),
     'zone' => env('LOCALIO_CF_ZONE_ID'),
     'purge_token' => env('LOCALIO_CF_PURGE_TOKEN'),
