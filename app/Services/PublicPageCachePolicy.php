@@ -10,7 +10,7 @@ final class PublicPageCachePolicy
     public const PILOT = '/en-us/affiliate-disclosure';
     private const FORBIDDEN_HEADERS = [
         'Cookie', 'Authorization', 'Proxy-Authorization', 'X-Livewire', 'X-Livewire-Navigate',
-        'X-Requested-With', 'Content-Type', 'X-Original-URL', 'X-Rewrite-URL', 'X-Forwarded-Host',
+        'X-Requested-With', 'Content-Type', 'X-Original-URL', 'X-Rewrite-URL',
         'X-Forwarded-Prefix', 'X-Original-Host', 'X-HTTP-Method', 'X-Method-Override', 'HX-Request',
         'Turbo-Frame', 'X-Inertia', 'X-PJAX', 'Range', 'X-HTTP-Method-Override', 'X-CSRF-TOKEN', 'X-XSRF-TOKEN',
     ];
@@ -107,7 +107,19 @@ final class PublicPageCachePolicy
             }
         }
 
-        return true;
+        return self::hasAllowedForwardedHost($request);
+    }
+
+    // Only tolerate X-Forwarded-Host when it is absent or a single exact canonical value.
+    // Never trusts forwarded headers for URL/host resolution (TrustProxies remains unset).
+    private static function hasAllowedForwardedHost(Request $request): bool
+    {
+        if (!$request->headers->has('X-Forwarded-Host')) {
+            return true;
+        }
+
+        $values = $request->headers->all('X-Forwarded-Host');
+        return count($values) === 1 && $values[0] === 'localio.com';
     }
 
     public static function blockers(Response $response): array
@@ -201,6 +213,25 @@ final class PublicPageCachePolicy
                 $presentHeaders[] = strtolower(str_replace('-', '_', $header)).'_header_present';
             }
         }
+        $forwardedHostPresent = $request->headers->has('X-Forwarded-Host');
+        $forwardedHostValues = $forwardedHostPresent ? $request->headers->all('X-Forwarded-Host') : [];
+        $forwardedHostSingle = $forwardedHostPresent ? count($forwardedHostValues) === 1 : null;
+        $forwardedHostFirst = $forwardedHostValues[0] ?? null;
+        $forwardedHostExact = $forwardedHostPresent ? ($forwardedHostSingle && $forwardedHostFirst === 'localio.com') : null;
+        $forwardedHostValid = self::hasAllowedForwardedHost($request);
+        if (!$forwardedHostValid) {
+            $presentHeaders[] = 'x_forwarded_host_header_present';
+        }
+        $forwardedHostEmpty = $forwardedHostPresent ? ($forwardedHostSingle && $forwardedHostFirst === '') : null;
+        $forwardedHostHasComma = $forwardedHostPresent
+            ? (bool) array_filter($forwardedHostValues, static fn ($v) => is_string($v) && str_contains($v, ','))
+            : null;
+        $forwardedHostHasPort = $forwardedHostPresent
+            ? (bool) array_filter($forwardedHostValues, static fn ($v) => is_string($v) && str_contains($v, ':'))
+            : null;
+        $forwardedHostCaseInsensitiveCanonical = $forwardedHostPresent
+            ? ($forwardedHostSingle && is_string($forwardedHostFirst) && strtolower(trim($forwardedHostFirst)) === 'localio.com')
+            : null;
 
         $checks = [
             'disclosure_enabled' => config('public_pages.disclosure') === true,
@@ -213,6 +244,14 @@ final class PublicPageCachePolicy
             'server_query_string_empty' => $request->server->get('QUERY_STRING', '') === '',
             'host_matches_canonical' => $request->getHost() === 'localio.com',
             'host_header_matches_canonical' => $request->headers->get('host') === 'localio.com',
+            'x_forwarded_host_present' => $forwardedHostPresent,
+            'x_forwarded_host_valid' => $forwardedHostValid,
+            'x_forwarded_host_single' => $forwardedHostSingle,
+            'x_forwarded_host_exact_canonical' => $forwardedHostExact,
+            'x_forwarded_host_empty' => $forwardedHostEmpty,
+            'x_forwarded_host_has_comma' => $forwardedHostHasComma,
+            'x_forwarded_host_has_port' => $forwardedHostHasPort,
+            'x_forwarded_host_case_insensitive_canonical' => $forwardedHostCaseInsensitiveCanonical,
             'is_secure' => $request->isSecure(),
             'query_empty' => $request->query->count() === 0,
             'cookies_empty' => $request->cookies->count() === 0,
@@ -265,6 +304,23 @@ final class PublicPageCachePolicy
         }
         if ($checks['authenticated_user']) {
             $reasons[] = 'authenticated_user';
+        }
+        if ($forwardedHostPresent && !$forwardedHostValid) {
+            if ($forwardedHostSingle === false) {
+                $reasons[] = 'x_forwarded_host_multiple_values';
+            }
+            if ($forwardedHostEmpty === true) {
+                $reasons[] = 'x_forwarded_host_empty';
+            }
+            if ($forwardedHostHasComma === true) {
+                $reasons[] = 'x_forwarded_host_has_comma';
+            }
+            if ($forwardedHostHasPort === true) {
+                $reasons[] = 'x_forwarded_host_has_port';
+            }
+            if ($forwardedHostExact === false) {
+                $reasons[] = 'x_forwarded_host_noncanonical';
+            }
         }
         if ($hasSession === true) {
             $reasons[] = 'existing_session';
