@@ -33,6 +33,23 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
+        if (config('public_pages.disclosure') === true) {
+            // Keep Laravel's middleware priority and cache resolver for session locks.
+            $this->app->singleton(\Illuminate\Session\Middleware\StartSession::class,
+                static fn ($app) => new \App\Http\Middleware\DisclosureSession(
+                    $app->make(\Illuminate\Session\SessionManager::class),
+                    static fn () => $app->make(\Illuminate\Contracts\Cache\Factory::class)
+                ));
+            $this->app['events']->listen(RequestHandled::class, [PublicPageCachePolicy::class, 'finalizeDisclosure']);
+            foreach (['saved', 'deleted'] as $event) {
+                \App\Models\PolicyTranslation::$event(static function ($document) {
+                    if (in_array('affiliate-disclosure', [$document->key, $document->getOriginal('key')], true)) {
+                        $document->getConnection()->afterCommit([PublicPageCachePolicy::class, 'purgeDisclosure']);
+                    }
+                });
+            }
+        }
+
         if (config('public_pages.diagnostics') === true) {
             $this->app['events']->listen(RequestHandled::class, static function (RequestHandled $event) {
                 if ($event->request->getPathInfo() === PublicPageCachePolicy::PILOT && random_int(1, 100) === 1) {
