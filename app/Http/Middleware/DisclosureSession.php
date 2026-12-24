@@ -11,7 +11,22 @@ final class DisclosureSession extends StartSession
 {
     public function handle($request, Closure $next)
     {
-        $type = $request->getPathInfo() === PublicPageCachePolicy::PILOT
+        $isPilot = $request->getPathInfo() === PublicPageCachePolicy::PILOT;
+        if ($isPilot && config('public_pages.diagnostics') === true
+            && in_array($request->getRealMethod(), ['GET', 'HEAD'], true)) {
+            try {
+                $request->attributes->set('localio.edge_diag', PublicPageCachePolicy::diagnosePilotRequest(
+                    $request,
+                    $request->hasSession(),
+                    session()->isStarted(),
+                    session()->all() === []
+                ));
+            } catch (\Throwable) {
+                // Temporary diagnostics must never interrupt request handling.
+            }
+        }
+
+        $type = $isPilot
             ? (config('public_pages.disclosure') === true && PublicPageCachePolicy::candidateLocale($request) ? 'disclosure' : null)
             : PublicEdgePages::candidate($request);
         if (!$type || $request->hasSession() || session()->isStarted() || session()->all() !== []) {

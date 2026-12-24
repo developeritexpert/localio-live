@@ -64,12 +64,33 @@ class RouteServiceProvider extends ServiceProvider
         }
 
         if (config('public_pages.diagnostics') === true) {
-            $this->app['events']->listen(RequestHandled::class, static function (RequestHandled $event) {
-                if ($event->request->getPathInfo() === PublicPageCachePolicy::PILOT && random_int(1, 100) === 1) {
-                    logger()->info('Public page pilot', [
-                        'candidate' => PublicPageCachePolicy::candidateLocale($event->request) !== null,
-                        'blockers' => PublicPageCachePolicy::blockers($event->response),
+            $storagePath = $this->app->storagePath();
+            $this->app['events']->listen(RequestHandled::class, static function (RequestHandled $event) use ($storagePath) {
+                try {
+                    $request = $event->request;
+                    if ($request->getPathInfo() !== PublicPageCachePolicy::PILOT
+                        || !in_array($request->getRealMethod(), ['GET', 'HEAD'], true)
+                        || !PublicPageCachePolicy::shouldLogDiagnostic($storagePath)) {
+                        return;
+                    }
+
+                    $middleware = $request->attributes->get('localio.edge_diag');
+                    $finalize = PublicPageCachePolicy::diagnosePilotFinal($request, $event->response);
+                    $reasons = array_values(array_unique(array_merge(
+                        is_array($middleware) ? ($middleware['reasons'] ?? []) : ['diagnostic_middleware_missing'],
+                        $finalize['reasons']
+                    )));
+
+                    logger()->warning('Public page pilot diagnostic', [
+                        'candidate' => is_array($middleware) ? ($middleware['checks']['candidate_locale_ok'] ?? false) : false,
+                        'middleware_ran' => is_array($middleware),
+                        'blockers' => $finalize['blockers'],
+                        'reasons' => $reasons,
+                        'middleware' => is_array($middleware) ? $middleware['checks'] : null,
+                        'finalize' => $finalize['checks'],
                     ]);
+                } catch (\Throwable) {
+                    // Temporary diagnostics must never affect production responses.
                 }
             });
         }
