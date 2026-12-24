@@ -1307,15 +1307,32 @@
                                 transition: max-height 0.22s ease, opacity 0.2s ease, padding-bottom 0.22s ease, margin-bottom 0.22s ease, border-color 0.22s ease;
                             }
                             #stickySidebarNav:not(.is-stuck) .sticky-nav-links {
-                                margin-top: 0;
+                                margin-top: 0 !important;
                             }
                             #stickySidebarNav.is-stuck .sticky-nav-header {
                                 max-height: 220px;
                                 opacity: 1;
-                                margin-bottom: 12px !important;
-                                padding-bottom: 12px !important;
+                                margin-bottom: 0 !important;
+                                padding-bottom: 16px !important;
                                 border-bottom-color: #e4e4e4 !important;
                                 pointer-events: auto;
+                            }
+                            #stickySidebarNav .sticky-nav-logo {
+                                margin-bottom: 0 !important;
+                            }
+                            #stickySidebarNav .sticky-nav-header .btn-orng {
+                                margin-top: 12px !important;
+                                margin-bottom: 0 !important;
+                            }
+                            #stickySidebarNav .sticky-nav-links {
+                                margin: 16px 0 !important;
+                            }
+                            #stickySidebarNav .sticky-nav-footer {
+                                margin-top: 0 !important;
+                                padding-top: 16px !important;
+                            }
+                            #stickySidebarNav .sticky-nav-footer .btn-write-review-link {
+                                border-radius: var(--radius-sm, 8px) !important;
                             }
                         </style>
                         @endpush
@@ -1384,7 +1401,7 @@
                                     </a>
                                 </div>
 
-                                <div class="sticky-nav-footer pt-3 mt-2 border-top text-center">
+                                <div class="sticky-nav-footer border-top text-center">
                                     @auth
                                         <button type="button"
                                             onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }} })"
