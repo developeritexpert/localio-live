@@ -379,31 +379,23 @@
                             <div>
                                 <p style="font-size: 16px !important; font-weight: 700 !important; margin: 0 0 4px 0; line-height: 1 !important;">{{ $bName }}</p>
                                 @if($business->should_show_rating)
-                                <div class="rating-group" style="display: flex; align-items: center; gap: 6px; font-size: 14px;">
-                                    <span>{{ formatRating($averageRating) }}</span>
-                                    <div class="rating-stars" style="display: flex; gap: 2px;">
-                                        @for ($i = 1; $i <= 5; $i++)
-                                            @if ($i <= floor($averageRating))
-                                                <i class="fas fa-star text-warning" style="font-size: 13px;"></i>
-                                            @elseif ($i - 0.5 <= $averageRating)
-                                                <i class="fas fa-star-half-alt text-warning" style="font-size: 13px;"></i>
-                                            @else
-                                                <i class="far fa-star text-warning" style="font-size: 13px;"></i>
-                                            @endif
-                                        @endfor
-                                    </div>
+                                <div class="rating-group" style="display: flex; align-items: center; gap: 5px; font-size: 14px; line-height: 1;">
+                                    <i class="fas fa-star text-warning" style="font-size: 13px; color: var(--color-primary-orange, #fb5c28) !important;"></i>
+                                    <span style="font-weight: 600; color: #002347;">{{ formatRating($averageRating) }}</span>
                                     @if($business->should_show_review_count)
-                                    <span>({{ number_format($totalReviews) }})</span>
+                                    <span style="color: #334155;">({{ number_format($totalReviews) }})</span>
                                     @endif
                                 </div>
                                 @endif
                             </div>
                         </div>
 
+                        @if($business->is_affiliate)
                         <a href="{{ $business->getTrackedUrl() }}" class="cta btn-orng justify-content-center" target="_blank" rel="sponsored" style="display: flex !important; width: fit-content; height: fit-content; align-items: center; padding: 8px 11px; white-space: nowrap;">
                             {{ static_text('visit_website') ?: 'Visit website' }}
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;margin-left:6px;flex-shrink:0;"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>
                         </a>
+                        @endif
                     </div>
 
                     @if($business->should_show_detailed_ratings && isset($criteria) && count($criteria) > 0)
