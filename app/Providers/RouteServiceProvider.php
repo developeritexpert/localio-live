@@ -33,7 +33,7 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
-        if (config('public_pages.disclosure') === true || \App\Services\PublicEdgePages::inventory()) {
+        if (config('public_pages.disclosure') === true || \App\Services\PublicEdgePages::hasEnabledGroup()) {
             // Keep Laravel's middleware priority and cache resolver for session locks.
             $this->app->singleton(\Illuminate\Session\Middleware\StartSession::class,
                 static fn ($app) => new \App\Http\Middleware\DisclosureSession(
@@ -43,7 +43,7 @@ class RouteServiceProvider extends ServiceProvider
             $this->app['events']->listen(RequestHandled::class, [PublicPageCachePolicy::class, 'finalizeDisclosure']);
         }
 
-        if (\App\Services\PublicEdgePages::inventory()) {
+        if (\App\Services\PublicEdgePages::hasEnabledGroup()) {
             $purge = new \App\Services\PublicEdgePurge();
             $this->app['events']->listen(\Illuminate\Database\Events\QueryExecuted::class, fn ($event) => $purge->observe($event));
             $this->app['events']->listen([
@@ -51,6 +51,26 @@ class RouteServiceProvider extends ServiceProvider
                 \Illuminate\Database\Events\TransactionRolledBack::class,
             ], fn ($event) => $purge->boundary($event));
             $this->app->terminating(fn () => $purge->flush());
+
+            if (\App\Services\PublicEdgePages::isRouteBasedEnabled('business')
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('home')
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('top')) {
+                foreach (['saved', 'deleted'] as $event) {
+                    \App\Models\Business::$event(static fn ($model) => $purge->queueBusiness((int) $model->id));
+                    \App\Models\BusinessTranslation::$event(static fn ($model) => $purge->queueBusiness(
+                        (int) $model->business_id,
+                        $model->getOriginal('slug'),
+                        $model->slug,
+                        $model->lang_id ? (int) $model->lang_id : null
+                    ));
+                    \App\Models\Review::$event(static function ($model) use ($purge) {
+                        if ($model->business_id) $purge->queueBusiness((int) $model->business_id);
+                    });
+                    \App\Models\BusinessFaq::$event(static function ($model) use ($purge) {
+                        if ($model->business_id) $purge->queueBusiness((int) $model->business_id);
+                    });
+                }
+            }
         }
 
         if (config('public_pages.disclosure') === true) {

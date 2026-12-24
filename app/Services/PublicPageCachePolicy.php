@@ -23,8 +23,8 @@ final class PublicPageCachePolicy
     {
         $request = $event->request;
         $disclosure = $request->getPathInfo() === self::PILOT;
-        if ($disclosure ? config('public_pages.disclosure') !== true : !isset(PublicEdgePages::inventory()[$request->getPathInfo()])) {
-            if (PublicEdgePages::inventory() && !$request->routeIs('public-cache-probe')) {
+        if ($disclosure ? config('public_pages.disclosure') !== true : PublicEdgePages::matchPathType($request->getPathInfo()) === null) {
+            if (PublicEdgePages::hasEnabledGroup() && !$request->routeIs('public-cache-probe')) {
                 $event->response->headers->set('Cloudflare-CDN-Cache-Control', 'no-store');
             }
             return;
