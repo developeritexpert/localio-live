@@ -11,8 +11,11 @@ use App\Models\Category;
 use App\Models\Language;
 use App\Models\BusinessTranslation;
 use App\Models\Feature;
+use App\Services\AffiliatedBusinessService;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Locked;
 
 class BusinessListing extends Component
 {
@@ -112,6 +115,10 @@ class BusinessListing extends Component
     }
     // Data lists
     protected $paginationTheme = 'bootstrap';
+    #[Locked]
+    public bool $affiliateOnly = false;
+    public ?int $editingPriorityBusinessId = null;
+    public $editingPriorityValue = '';
     public string $search = '';
     public string $selectedCategory = '';
     public string $selectedSubCategory = '';
@@ -153,6 +160,90 @@ class BusinessListing extends Component
     // topic description
     public $categoryTopics = [];
     public $topicDescriptions = [];
+
+    public function mount(bool $affiliateOnly = false): void
+    {
+        $this->affiliateOnly = $affiliateOnly;
+        if ($this->affiliateOnly) {
+            $this->sort = 'affiliate_priority';
+            $this->direction = 'asc';
+        }
+    }
+
+    private function ensureAdmin(): void
+    {
+        $user = Auth::user();
+        abort_unless($user && $user->user_type === 'admin', 403);
+        if (config('auth.admin_2fa_enabled') && !session('admin_2fa_verified')) {
+            abort(403);
+        }
+    }
+
+    public function startEditingPriority(int $businessId): void
+    {
+        $this->ensureAdmin();
+
+        $business = Business::select(['id', 'is_affiliate', 'affiliate_priority'])
+            ->where('id', $businessId)
+            ->where('is_affiliate', 1)
+            ->first();
+
+        if (!$business) {
+            $this->dispatch('show-toast', ['type' => 'error', 'message' => 'Affiliated business not found.']);
+            return;
+        }
+
+        $current = (int) ($business->affiliate_priority ?? AffiliatedBusinessService::DEFAULT_PRIORITY);
+        $this->editingPriorityBusinessId = (int) $business->id;
+        $this->editingPriorityValue = ($current >= AffiliatedBusinessService::MIN_PRIORITY && $current <= AffiliatedBusinessService::MAX_PRIORITY)
+            ? $current
+            : AffiliatedBusinessService::DEFAULT_PRIORITY;
+        $this->resetValidation('editingPriorityValue');
+    }
+
+    public function cancelEditingPriority(): void
+    {
+        $this->editingPriorityBusinessId = null;
+        $this->editingPriorityValue = '';
+        $this->resetValidation('editingPriorityValue');
+    }
+
+    public function savePriority(): void
+    {
+        $this->ensureAdmin();
+
+        if (!$this->editingPriorityBusinessId) {
+            return;
+        }
+
+        $this->validate([
+            'editingPriorityValue' => [
+                'required',
+                'integer',
+                'between:' . AffiliatedBusinessService::MIN_PRIORITY . ',' . AffiliatedBusinessService::MAX_PRIORITY,
+            ],
+        ], [
+            'editingPriorityValue.required' => 'Enter a priority between 1 and 10.',
+            'editingPriorityValue.integer' => 'Priority must be a whole number.',
+            'editingPriorityValue.between' => 'Priority must be between 1 and 10.',
+        ]);
+
+        $business = Business::where('id', $this->editingPriorityBusinessId)
+            ->where('is_affiliate', 1)
+            ->first();
+
+        if (!$business) {
+            $this->cancelEditingPriority();
+            $this->dispatch('show-toast', ['type' => 'error', 'message' => 'Affiliated business not found.']);
+            return;
+        }
+
+        $business->affiliate_priority = (int) $this->editingPriorityValue;
+        $business->save();
+
+        $this->cancelEditingPriority();
+        $this->dispatch('show-toast', ['type' => 'success', 'message' => 'Priority updated.']);
+    }
 
     public function updatedSearch()
     {
@@ -273,7 +364,7 @@ class BusinessListing extends Component
 
         $translationOrder = 'CASE WHEN lang_id = ' . $langId . ' THEN 0 WHEN lang_id = 1 THEN 1 ELSE 2 END';
 
-        $query = Business::select([
+        $selectColumns = [
             'businesses.id',
             'businesses.category_id',
             'businesses.status',
@@ -282,21 +373,14 @@ class BusinessListing extends Component
             'businesses.admin_business_url',
             'businesses.permanent_url',
             'businesses.updated_at',
-        ])->whereHas('translations', function ($query) use ($langId) {
-            // Name-and-URL imports start with an unpublished translation.
-            $query->where('lang_id', $langId)
-                ->where(function ($q) {
-                    $q->where('status', 1)
-                        ->orWhere(function ($draft) {
-                            $draft->where('status', 0)
-                                ->where('businesses.status', 0)
-                                ->where(function ($urls) {
-                                    $urls->where('businesses.admin_business_url', '!=', '')
-                                        ->orWhere('businesses.permanent_url', '!=', '');
-                                });
-                        });
-                });
-        })->with([
+        ];
+        if ($this->affiliateOnly) {
+            $selectColumns[] = 'businesses.affiliate_priority';
+            $selectColumns[] = 'businesses.active_all_countries';
+            $selectColumns[] = 'businesses.admin_rating';
+        }
+
+        $withRelations = [
             'translations' => fn ($q) => $q
                 ->select('id', 'business_id', 'lang_id', 'name')
                 ->where('lang_id', $langId),
@@ -310,7 +394,32 @@ class BusinessListing extends Component
                 ->select('id', 'category_id', 'lang_id', 'name')
                 ->whereIn('lang_id', $langIds),
             'websites:id,business_id,is_affiliate',
-        ]);
+        ];
+        if ($this->affiliateOnly) {
+            $withRelations['countries'] = fn ($q) => $q->select('countries.id', 'countries.name', 'countries.code');
+        }
+
+        $query = Business::select($selectColumns)->whereHas('translations', function ($query) use ($langId) {
+            // Name-and-URL imports start with an unpublished translation.
+            $query->where('lang_id', $langId)
+                ->where(function ($q) {
+                    $q->where('status', 1)
+                        ->orWhere(function ($draft) {
+                            $draft->where('status', 0)
+                                ->where('businesses.status', 0)
+                                ->where(function ($urls) {
+                                    $urls->where('businesses.admin_business_url', '!=', '')
+                                        ->orWhere('businesses.permanent_url', '!=', '');
+                                });
+                        });
+                });
+        })->with($withRelations);
+
+        if ($this->affiliateOnly) {
+            $query->where('businesses.is_affiliate', 1)
+                ->withCount(['reviews as approved_reviews_count' => fn ($q) => $q->whereIn('status', ['published', 'active'])])
+                ->withAvg(['reviews as average_rating' => fn ($q) => $q->whereIn('status', ['published', 'active'])], 'rating');
+        }
 
         if ($selectedSubId) {
             $query->where(function ($catFilter) use ($selectedSubId) {
@@ -361,12 +470,27 @@ class BusinessListing extends Component
             });
         }
 
-        $sortingByProCon = in_array($this->sort, ['pros_count', 'cons_count'], true);
+        $sortingByProCon = !$this->affiliateOnly && in_array($this->sort, ['pros_count', 'cons_count'], true);
         if ($sortingByProCon) {
             $query->addSelect([
                 'pros_count' => $this->allowedProConCountSubquery('pro'),
                 'cons_count' => $this->allowedProConCountSubquery('con'),
             ]);
+        }
+
+        if ($this->affiliateOnly && $this->sort === 'rating') {
+            $query->selectRaw(
+                "COALESCE(
+                    CASE
+                        WHEN (SELECT COUNT(*) FROM reviews r_cnt WHERE r_cnt.business_id = businesses.id AND r_cnt.status IN ('published', 'active')) >= 10
+                            THEN (SELECT AVG(r_avg.rating) FROM reviews r_avg WHERE r_avg.business_id = businesses.id AND r_avg.status IN ('published', 'active'))
+                        WHEN businesses.admin_rating IS NOT NULL AND businesses.admin_rating > 0
+                            THEN businesses.admin_rating
+                        ELSE NULL
+                    END,
+                    -1
+                ) AS sort_display_rating"
+            );
         }
 
         $direction = $this->direction === 'asc' ? 'asc' : 'desc';
@@ -390,6 +514,10 @@ class BusinessListing extends Component
                 ->select('ct.name')
                 ->orderBy('ct.name')
                 ->limit(1),
+            'affiliate_priority' => $this->affiliateOnly
+                ? DB::raw('COALESCE(businesses.affiliate_priority, 10)')
+                : 'businesses.updated_at',
+            'rating' => $this->affiliateOnly ? 'sort_display_rating' : 'businesses.updated_at',
             'is_affiliate' => DB::raw(
                 "CASE WHEN businesses.is_affiliate = 1
                     OR (businesses.affiliate_link IS NOT NULL AND businesses.affiliate_link != '')
@@ -399,7 +527,9 @@ class BusinessListing extends Component
             'pros_count' => 'pros_count',
             'cons_count' => 'cons_count',
             'status' => 'businesses.status',
-            default => 'businesses.updated_at',
+            default => $this->affiliateOnly
+                ? DB::raw('COALESCE(businesses.affiliate_priority, 10)')
+                : 'businesses.updated_at',
         };
 
         $perPage = in_array($this->perPage, [10, 25, 50, 100], true) ? $this->perPage : 10;
@@ -409,7 +539,7 @@ class BusinessListing extends Component
             ->paginate($perPage);
 
         // Compute Pros / Cons counts only for the visible page rows when not sorting by them.
-        if (!$sortingByProCon && $businesses->isNotEmpty()) {
+        if (!$this->affiliateOnly && !$sortingByProCon && $businesses->isNotEmpty()) {
             $pageIds = $businesses->getCollection()->pluck('id')->all();
             $proConCounts = DB::table('business_pro_cons as bpc')
                 ->join('businesses as b', 'b.id', '=', 'bpc.business_id')

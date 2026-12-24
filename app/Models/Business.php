@@ -41,6 +41,7 @@ class Business extends Model
         'languages_supported',
         'created_by',
         'is_affiliate',
+        'affiliate_priority',
         'primary_keywords',
         'secondary_keywords',
         'long_tail_keywords',
@@ -54,8 +55,12 @@ class Business extends Model
         'is_claimed',
         'website',
     ];
+    protected $attributes = [
+        'affiliate_priority' => 10,
+    ];
     protected $casts = [
         'is_affiliate' => 'integer',
+        'affiliate_priority' => 'integer',
         'admin_rating' => 'float',
         'business_images' => 'array',
         'screenshot_urls' => 'array',

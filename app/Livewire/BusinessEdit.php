@@ -2412,6 +2412,11 @@ class BusinessEdit extends Component
         }
         $business->subCategories()->sync($validSubCategoryIds);
 
+        // Invalidate only the affiliated recommendation cache when pivots change.
+        $business->getConnection()->afterCommit(
+            static fn () => \App\Services\AffiliatedBusinessService::invalidate()
+        );
+
         // Sync features
         $business->features()->sync($this->selectedFeatures);
 
