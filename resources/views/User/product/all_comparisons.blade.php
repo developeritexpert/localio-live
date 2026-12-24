@@ -1,7 +1,65 @@
 @extends('user_layout.master')
 @push('styles')
 <style>
-    
+    .compare-builder-row .top-product-small-logo {
+        width: 30px;
+        height: 30px;
+        border-radius: 4px;
+        flex-shrink: 0;
+    }
+
+    .compare-builder-row .top-product-small-logo .business-initial-logo {
+        background-color: #D9E7FE;
+        color: #007BFF;
+        font-size: 16px;
+        font-weight: 700;
+        border-radius: 4px;
+        line-height: 1;
+    }
+
+    #compareSearchDropdown .compare-search-initial-logo {
+        width: 24px;
+        height: 24px;
+        border-radius: 3px;
+        background-color: #D9E7FE;
+        color: #007BFF;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1;
+        text-transform: uppercase;
+        flex-shrink: 0;
+    }
+
+    #selectedBusinessPill {
+        padding-right: 10px !important;
+    }
+
+    #btnRemoveSelectedBusiness {
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        background-color: #f1f5f9;
+        color: #64748b;
+        font-size: 12px;
+        line-height: 1;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: none;
+    }
+
+    #btnRemoveSelectedBusiness:hover,
+    #btnRemoveSelectedBusiness:focus-visible {
+        background-color: #e2e8f0;
+        color: #002347;
+    }
+
+    #btnRemoveSelectedBusiness i {
+        pointer-events: none;
+        line-height: 1;
+    }
 </style>
 @endpush
 
@@ -172,7 +230,7 @@
                     </div>
                     @endif
 
-                    <div class="d-flex align-items-center gap-3 flex-wrap flex-md-nowrap p-3 rounded-3" style="background-color: #f8fafc; border: 1px solid #e2e8f0; overflow: visible !important;">
+                    <div class="compare-builder-row d-flex align-items-center gap-3 flex-wrap flex-md-nowrap p-3 rounded-3" style="background-color: #f8fafc; border: 1px solid #e2e8f0; overflow: visible !important;">
                         <!-- Business A (Fixed) -->
                         <div class="d-flex align-items-center gap-2 px-3 py-2 bg-white rounded-pill-8 border" style="min-width: 170px; border-color: #cbd5e1 !important; flex-shrink: 0; height: 48px;">
                             <div class="top-product-small-logo" >
@@ -205,7 +263,7 @@
                                 <span id="selectedBusinessName" style="font-size: 14px; font-weight: 600; color: #1e3050; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"></span>
                             </div>
 
-                            <button type="button" id="btnRemoveSelectedBusiness" class="btn p-0 border-0 d-flex align-items-center justify-content-center" style="width: 0px; height: 0px; border-radius: 5px; background: #f1f5f9; color: #64748b; font-size: 12px; cursor: pointer; flex-shrink: 0;" title="Remove selection" onmouseover="this.style.background='#e2e8f0'; this.style.color='#002347';" onmouseout="this.style.background='#f1f5f9'; this.style.color='#64748b';">
+                            <button type="button" id="btnRemoveSelectedBusiness" class="btn p-0 border-0 d-flex align-items-center justify-content-center" title="Remove selection" aria-label="Remove selection">
                                 <i class="fas fa-times"></i>
                             </button>
                         </div>
@@ -618,7 +676,7 @@
 
             let html = '';
             matches.slice(0, 10).forEach(b => {
-                const iconHtml = b.icon ? `<img src="${b.icon}" width="24" height="24" style="border-radius:5px; object-fit:cover; flex-shrink:0;">` : `<div style="width:24px;height:24px;border-radius:5px;background:#002347;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0;">${b.name.charAt(0).toUpperCase()}</div>`;
+                const iconHtml = b.icon ? `<img src="${b.icon}" width="24" height="24" style="border-radius:3px; object-fit:contain; flex-shrink:0;">` : `<div class="compare-search-initial-logo">${b.name.charAt(0).toUpperCase()}</div>`;
                 html += `
                     <div class="search-preview-item" data-slug="${b.slug}" data-name="${b.name}" data-icon="${b.icon || ''}">
                         ${iconHtml}
