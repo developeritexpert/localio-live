@@ -556,7 +556,7 @@
         display: flex !important;
         flex-direction: column !important;
         align-items: center !important;
-        justify-content: flex-start !important;
+        justify-content: center !important;
         position: relative !important;
         align-self: stretch !important;
     }
@@ -574,7 +574,7 @@
     .pdc_box .versus-box p {
         position: relative !important;
         z-index: 2 !important;
-        margin-top: 15px !important;
+        margin-top: 0 !important;
         margin-bottom: 0 !important;
         background-color: #ffffff !important;
     }
@@ -1830,7 +1830,7 @@
                                 
                                 {{-- Business Header --}}
                                 <div class="d-flex align-items-center gap-2 mb-3 pb-2 border-bottom">
-                                    <div class="top-product-medium-logo" style="width: 28px; height: 28px; flex-shrink: 0;">
+                                    <div class="comp-alt-header-logo top-product-medium-logo" style="width: 28px; height: 28px; border-radius: 3px; flex-shrink: 0;">
                                         <x-business-logo :business="$business" :name="$bName" />
                                     </div>
                                     <h5 style="font-size: 15px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="{{ $bName }} alternatives">
@@ -1853,8 +1853,25 @@
                                         text-decoration: none;
                                         color: inherit;
                                     }
+                                    .comp-alt-box .comp-alt-header-logo .business-initial-logo {
+                                        background-color: #D9E7FE;
+                                        color: #007BFF;
+                                        font-size: 15px;
+                                        font-weight: 700;
+                                        border-radius: 3px;
+                                        line-height: 1;
+                                    }
+                                    .comp-alt-box .comp-alt-item-logo .business-initial-logo {
+                                        background-color: #D9E7FE;
+                                        color: #007BFF;
+                                        font-size: 18px;
+                                        font-weight: 700;
+                                        border-radius: 4px;
+                                        line-height: 1;
+                                    }
+                                    .comp-alt-item .comp-alt-link:hover,
                                     .comp-alt-item .comp-alt-link:hover .comp-alt-name {
-                                        text-decoration: underline;
+                                        text-decoration: none;
                                     }
                                     .comp-alt-item .alt-add-to-comp-btn {
                                         cursor: pointer;
@@ -1876,7 +1893,7 @@
                                         @endphp
                                         <div class="comp-alt-item d-flex align-items-center justify-content-between p-2 rounded" style="background-color: #f8fafc; border: 1px solid #edf2f7;">
                                             <a href="{{ $altUrl }}" class="comp-alt-link d-flex align-items-center gap-2" title="{{ $altName }}">
-                                                <div class="top-product-medium-logo" style="width: 34px; height: 34px; flex-shrink: 0;">
+                                                <div class="comp-alt-item-logo top-product-medium-logo" style="width: 34px; height: 34px; border-radius: 4px; flex-shrink: 0;">
                                                     <x-business-logo :business="$alt" :name="$altName" />
                                                 </div>
                                                 <div style="min-width: 0;">
