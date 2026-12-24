@@ -2146,6 +2146,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                                     data-bs-parent="#businessFaqAccordion">
                                                                     <div class="accordion-body rich-text-content" style="background-color: #fff;">
                                                                         {!! $translation->answer !!}
+                                                                        @include('partials.faq-rating', ['ratingKey' => 'business:'.$faq->id.':'.$translation->lang_id])
                                                                     </div>
                                                                 </div>
                                                             </div>

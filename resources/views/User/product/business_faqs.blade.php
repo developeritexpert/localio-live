@@ -274,7 +274,6 @@
                                             @php
                                                 $totalFaqCount++;
                                                 $trans = $faq->translations->first();
-                                                $userVoted = $userVotes[$faq->id] ?? null;
                                             @endphp
                                             @if($trans)
                                             <div class="accordion-item mb-3" data-faq-id="{{ $faq->id }}" data-category="{{ $cat->id }}" style="border-radius: 8px !important; border: 1px solid #e2e8f0; overflow: hidden;">
@@ -289,22 +288,8 @@
                                                             {!! nl2br(e(strip_tags($trans->answer))) !!}
                                                         </div>
 
-                                                        <!-- {{ static_text('was_this_helpful_question') ?: 'Was this helpful?' }} Row -->
                                                         <div class="faq-feedback-row">
-                                                            <div class="d-flex align-items-center gap-2">
-                                                                <span>{{ static_text('was_this_helpful_question') ?: 'Was this helpful?' }}</span>
-                                                                <div class="faq-feedback-actions d-flex align-items-center" style="gap: 6px;">
-                                                                    <button type="button" class="btn-vote-faq {{ $userVoted === true ? 'voted-yes' : '' }}" onclick="voteFaq({{ $faq->id }}, true, this)" title="Helpful">
-                                                                        <i class="far fa-thumbs-up"></i>
-                                                                        <!-- <span class="helpful-count" style="font-size: 12px; font-weight: 600; color: #64748b;">{{ $faq->helpful_count ?? 0 }}</span> -->
-                                                                    </button>
-                                                                    <button type="button" class="btn-vote-faq {{ $userVoted === false ? 'voted-no' : '' }}" onclick="voteFaq({{ $faq->id }}, false, this)" title="Not helpful">
-                                                                        <i class="far fa-thumbs-down"></i>
-                                                                        <!-- <span class="not-helpful-count" style="font-size: 12px; font-weight: 600; color: #64748b;">{{ $faq->not_helpful_count ?? 0 }}</span> -->
-                                                                    </button>
-                                                                </div>
-                                                            </div>
-
+                                                            @include('partials.faq-rating', ['ratingKey' => 'business:'.$faq->id.':'.$trans->lang_id])
                                                             <!-- Report Flag -->
                                                             <button type="button" class="faq-flag-btn" onclick="openReportModal({{ $faq->id }})" title="Report an issue">
                                                                 <i class="fas fa-flag" style="font-size: 13px;"></i>
@@ -333,7 +318,6 @@
                                         @php
                                             $totalFaqCount++;
                                             $trans = $faq->translations->first();
-                                            $userVoted = $userVotes[$faq->id] ?? null;
                                         @endphp
                                         @if($trans)
                                         <div class="accordion-item mb-3" data-faq-id="{{ $faq->id }}" data-category="general" style="border-radius: 8px !important; border: 1px solid #e2e8f0; overflow: hidden;">
@@ -348,22 +332,8 @@
                                                         {!! nl2br(e(strip_tags($trans->answer))) !!}
                                                     </div>
 
-                                                    <!-- {{ static_text('was_this_helpful_question') ?: 'Was this helpful?' }} Row -->
                                                     <div class="faq-feedback-row">
-                                                        <div class="d-flex align-items-center gap-2">
-                                                            <span>{{ static_text('was_this_helpful_question') ?: 'Was this helpful?' }}</span>
-                                                            <div class="faq-feedback-actions d-flex align-items-center" style="gap: 6px;">
-                                                                <button type="button" class="btn-vote-faq {{ $userVoted === true ? 'voted-yes' : '' }}" onclick="voteFaq({{ $faq->id }}, true, this)" title="Helpful">
-                                                                    <i class="far fa-thumbs-up"></i>
-                                                                    <!-- <span class="helpful-count" style="font-size: 12px; font-weight: 600; color: #64748b;">{{ $faq->helpful_count ?? 0 }}</span> -->
-                                                                </button>
-                                                                <button type="button" class="btn-vote-faq {{ $userVoted === false ? 'voted-no' : '' }}" onclick="voteFaq({{ $faq->id }}, false, this)" title="Not helpful">
-                                                                    <i class="far fa-thumbs-down"></i>
-                                                                    <!-- <span class="not-helpful-count" style="font-size: 12px; font-weight: 600; color: #64748b;">{{ $faq->not_helpful_count ?? 0 }}</span> -->
-                                                                </button>
-                                                            </div>
-                                                        </div>
-
+                                                        @include('partials.faq-rating', ['ratingKey' => 'business:'.$faq->id.':'.$trans->lang_id])
                                                         <!-- Report Flag -->
                                                         <button type="button" class="faq-flag-btn" onclick="openReportModal({{ $faq->id }})" title="Report an issue">
                                                             <i class="fas fa-flag" style="font-size: 13px;"></i>
@@ -1111,53 +1081,6 @@
             document.getElementById('noFaqSearchResults').style.display = 'none';
         });
     });
-
-    // 3. Helpful / Not Helpful Vote Handler
-    function voteFaq(faqId, isHelpful, button) {
-        @if(!auth()->check())
-            alert('Please sign in to vote on FAQs.');
-            return;
-        @endif
-
-        fetch('/business-faq/vote', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                'X-Requested-With': 'XMLHttpRequest'
-            },
-            body: JSON.stringify({
-                faq_id: faqId,
-                is_helpful: isHelpful
-            })
-        })
-        .then(response => {
-            if (response.status === 401) {
-                alert('Please sign in to vote.');
-                return null;
-            }
-            return response.json();
-        })
-        .then(data => {
-            if (!data || !data.success) return;
-
-            const card = button.closest('.accordion-item');
-            const yesBtn = card.querySelector('.btn-vote-faq:first-child');
-            const noBtn = card.querySelector('.btn-vote-faq:last-child');
-
-            yesBtn.querySelector('.helpful-count').textContent = data.helpful_count;
-            noBtn.querySelector('.not-helpful-count').textContent = data.not_helpful_count;
-
-            if (data.user_vote === 'yes') {
-                yesBtn.classList.add('voted-yes');
-                noBtn.classList.remove('voted-no');
-            } else if (data.user_vote === 'no') {
-                noBtn.classList.add('voted-no');
-                yesBtn.classList.remove('voted-yes');
-            }
-        })
-        .catch(err => console.error('Vote Error:', err));
-    }
 
     // 4. Report Issue Modal Handler
     function openReportModal(faqId) {

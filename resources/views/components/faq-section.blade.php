@@ -34,6 +34,7 @@
                                             data-bs-parent="#accordionExample">
                                             <div class="accordion-body">
                                                 {!! $faqtranslation->answer ?? 'No answer available' !!}
+                                                @include('partials.faq-rating', ['ratingKey' => 'help:'.$faq->id.':'.$faqtranslation->lang_id])
                                             </div>
                                         </div>
                                     </div>

@@ -332,20 +332,7 @@
                                                             {!! $answer !!}
                                                         </div>
 
-                                                        <!-- FAQ Feedback Row -->
-                                                        <div class="faq-feedback-row">
-                                                            <div class="d-flex align-items-center gap-2">
-                                                                <span>{{ static_text('was_this_answer_helpful') ?: 'Was this answer helpful?' }}</span>
-                                                                <div class="faq-feedback-actions">
-                                                                    <button type="button" class="btn-vote-faq" onclick="voteFaqItem(this, true)" title="Helpful">
-                                                                        <i class="far fa-thumbs-up"></i>
-                                                                    </button>
-                                                                    <button type="button" class="btn-vote-faq" onclick="voteFaqItem(this, false)" title="Not helpful">
-                                                                        <i class="far fa-thumbs-down"></i> 
-                                                                    </button>
-                                                                </div>
-                                                            </div>
-                                                        </div>
+                                                        @include('partials.faq-rating', ['ratingKey' => \App\Services\FaqRatings::jsonKey('category', $category->id, $categoryTranslation->lang_id, $faq)])
                                                     </div>
                                                 </div>
                                             </div>
@@ -846,34 +833,5 @@
     });
 
     // 3. Helpful / Not Helpful Feedback Handler
-    function voteFaqItem(btn, isHelpful) {
-        const parentActions = btn.closest('.faq-feedback-actions');
-        if (!parentActions) return;
-
-        parentActions.querySelectorAll('.btn-vote-faq').forEach(b => {
-            b.classList.remove('voted-yes', 'voted-no');
-            const icon = b.querySelector('i');
-            if (icon) {
-                icon.classList.remove('fas');
-                icon.classList.add('far');
-            }
-        });
-
-        if (isHelpful) {
-            btn.classList.add('voted-yes');
-            const icon = btn.querySelector('i');
-            if (icon) {
-                icon.classList.remove('far');
-                icon.classList.add('fas');
-            }
-        } else {
-            btn.classList.add('voted-no');
-            const icon = btn.querySelector('i');
-            if (icon) {
-                icon.classList.remove('far');
-                icon.classList.add('fas');
-            }
-        }
-    }
 </script>
 @endpush

@@ -433,6 +433,8 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
     Route::get('/admin-dashboard/faqs', [SitePagesController::class, 'faqs'])->name('faqs');
     Route::post('/admin/faqs/reorder', [SitePagesController::class, 'reorderFaqs'])->name('faqs.reorder');
 
+    Route::get('/admin-dashboard/faqs/ratings', [\App\Http\Controllers\FaqRatingController::class, 'index'])->name('admin.faq.ratings');
+
     //Faqs Update
     Route::post('/faqs/update-line', [SitePagesController::class, 'updateLine'])->name('faqs.line.update');
 
@@ -1013,7 +1015,10 @@ Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically'
 Route::get('/set-site-active-language/{lang_id}', [SiteLanguagesController::class, 'setActiveSiteLanguage'])->name('set-site-languages');
 Route::get('/set-admin-active-language/{lang_id}', [SiteLanguagesController::class, 'setActiveAdminLanguage'])->name('set-admin-languages');
 // Business FAQ Vote and Report routes
-Route::post('/business-faq/vote', [ViewController::class, 'voteBusinessFaq'])->name('business.faq.vote');
+Route::middleware('auth:web')->controller(\App\Http\Controllers\FaqRatingController::class)->group(function () {
+    Route::post('/business-faq/vote', 'vote')->name('business.faq.vote');
+    Route::post('/business-faq/ratings', 'states')->name('faq.ratings.states');
+});
 Route::post('/business-faq/report', [ViewController::class, 'reportBusinessFaq'])->name('business.faq.report');
 Route::post('/review/report', [ViewController::class, 'reportReview'])->name('review.report');
 // Business Discussion Action routes

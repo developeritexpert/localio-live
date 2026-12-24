@@ -561,14 +561,6 @@ class ViewController extends Controller
             ->with(['translations' => fn($t) => $t->where('lang_id', $lang_id), 'category'])
             ->get();
 
-        $userVotes = [];
-        if (auth()->check()) {
-            $userVotes = BusinessFaqFeedback::where('user_id', auth()->id())
-                ->whereNotNull('is_helpful')
-                ->pluck('is_helpful', 'business_faq_id')
-                ->toArray();
-        }
-
         // Explore subcategories of category or parent category
         $catForExplore = $business->category ? ($business->category->parent ?? $business->category) : null;
         $exploreSubcategories = ['title' => '', 'items' => collect(), 'category' => $catForExplore];
@@ -618,7 +610,6 @@ class ViewController extends Controller
             'faqCategories',
             'uncategorizedFaqs',
             'allFaqs',
-            'userVotes',
             'exploreSubcategories'
         ));
     }
@@ -999,71 +990,6 @@ class ViewController extends Controller
         abort(404);
     }
 
-
-    public function voteBusinessFaq(Request $request)
-    {
-        if (!auth()->check()) {
-            return response()->json([
-                'success' => false,
-                'require_login' => true,
-                'message' => static_text('error_discussion_login_vote') ?: 'Please sign in to vote.'
-            ], 401);
-        }
-
-        $faqId = $request->input('faq_id');
-        $isHelpful = filter_var($request->input('is_helpful'), FILTER_VALIDATE_BOOLEAN);
-        $userId = auth()->id();
-
-        $faq = BusinessFaq::findOrFail($faqId);
-        $existing = BusinessFaqFeedback::where('business_faq_id', $faqId)
-            ->where('user_id', $userId)
-            ->whereNotNull('is_helpful')
-            ->first();
-
-        if ($existing) {
-            if ($existing->is_helpful === $isHelpful) {
-                return response()->json([
-                    'success' => true,
-                    'already_voted' => true,
-                    'helpful_count' => (int) $faq->helpful_count,
-                    'not_helpful_count' => (int) $faq->not_helpful_count,
-                    'user_vote' => $isHelpful ? 'yes' : 'no'
-                ]);
-            }
-
-            // Switch vote
-            if ($existing->is_helpful) {
-                $faq->decrement('helpful_count');
-                $faq->increment('not_helpful_count');
-            } else {
-                $faq->decrement('not_helpful_count');
-                $faq->increment('helpful_count');
-            }
-            $existing->update(['is_helpful' => $isHelpful]);
-        } else {
-            BusinessFaqFeedback::create([
-                'business_faq_id' => $faqId,
-                'user_id' => $userId,
-                'is_helpful' => $isHelpful,
-                'ip_address' => $request->ip()
-            ]);
-
-            if ($isHelpful) {
-                $faq->increment('helpful_count');
-            } else {
-                $faq->increment('not_helpful_count');
-            }
-        }
-
-        $faq->refresh();
-
-        return response()->json([
-            'success' => true,
-            'helpful_count' => (int) $faq->helpful_count,
-            'not_helpful_count' => (int) $faq->not_helpful_count,
-            'user_vote' => $isHelpful ? 'yes' : 'no'
-        ]);
-    }
 
     public function reportBusinessFaq(Request $request)
     {
