@@ -1,26 +1,24 @@
-# AI training opt-outs without blocking search visibility
-
-User-agent: Applebot-Extended
-Disallow: /
-
-User-agent: Google-Extended
-Disallow: /
-
-# Crawlers blocked by Cloudflare
+# Localio - maximum search and AI visibility
+# Block only third-party SEO analysis, backlink and audit crawlers.
 
 User-agent: SemrushBot
-User-agent: GPTBot
-User-agent: Reflectionbot
-User-agent: ClaudeBot
-User-agent: Bytespider
-User-agent: CCBot
-User-agent: meta-externalagent
-User-agent: meta-externalads
-User-agent: Amazonbot
+User-agent: SiteAuditBot
+User-agent: SplitSignalBot
+User-agent: RyteBot
+User-agent: MJ12bot
+User-agent: DotBot
+User-agent: Rogerbot
+User-agent: BLEXBot
+User-agent: DataForSeoBot
+User-agent: SerpstatBot
+User-agent: SEOkicks
+User-agent: SeobilityBot
+User-agent: AhrefsSiteAudit
+User-agent: SERankingBacklinksBot
+User-agent: Audisto
 Disallow: /
 
 # General crawling rules
-
 User-agent: *
 Disallow: /admin/
 Disallow: /api/
@@ -34,7 +32,5 @@ Disallow: /switch-language/
 Disallow: /user/
 Disallow: /vendor/
 Disallow: /clear-registration-session
-
-# XML sitemap
 
 Sitemap: https://localio.com/sitemap.xml
