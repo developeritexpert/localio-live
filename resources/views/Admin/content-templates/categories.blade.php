@@ -120,12 +120,20 @@
                     </div>
                 </div>
                 <div class="col-lg-4 text-lg-end mt-2 mt-lg-0">
-                    <div class="form-control-wrap">
-                        <div class="form-icon form-icon-left">
-                            <em class="icon ni ni-search"></em>
+                    <form method="GET" action="{{ url()->current() }}" class="d-flex gap-1">
+                        <input type="hidden" name="lang_id" value="{{ $lang_id }}">
+                        <input type="hidden" name="per_page" value="{{ $perPage ?? 10 }}">
+                        <div class="form-control-wrap flex-grow-1">
+                            <div class="form-icon form-icon-left">
+                                <em class="icon ni ni-search"></em>
+                            </div>
+                            <input type="text" name="search" value="{{ $search ?? request('search') }}" class="form-control form-control-sm" placeholder="Search categories by name or ID...">
                         </div>
-                        <input type="text" id="categorySearchFilter" class="form-control form-control-sm" placeholder="Search categories...">
-                    </div>
+                        <button type="submit" class="btn btn-sm btn-primary" title="Search"><em class="icon ni ni-search"></em></button>
+                        @if(!empty($search ?? request('search')))
+                            <a href="{{ url()->current() }}?lang_id={{ $lang_id }}&per_page={{ $perPage ?? 10 }}" class="btn btn-sm btn-outline-secondary" title="Clear search"><em class="icon ni ni-cross"></em></a>
+                        @endif
+                    </form>
                 </div>
             </div>
         </div>
@@ -257,6 +265,15 @@
                     </tbody>
                 </table>
             </div>
+        </div>
+        <div class="card-footer d-flex flex-wrap justify-content-between align-items-center bg-white">
+            @include('Admin.meta-tags.partials.cursor-pagination', [
+                'paginator' => $parentCategories,
+                'paginationWindow' => $paginationWindow ?? null,
+                'perPage' => $perPage ?? 10,
+                'allowedPerPage' => $allowedPerPage ?? [10, 20, 100, 500],
+                'itemLabel' => 'parent categories',
+            ])
         </div>
     </div>
 </div>
