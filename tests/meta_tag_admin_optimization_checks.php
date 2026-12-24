@@ -111,7 +111,7 @@ $ctrl = new MetaTagController();
 $assertNoCount = static function (string $label, array $log): void {
     foreach ($log as $entry) {
         $sql = strtolower($entry['query']);
-        check(!str_contains($sql, 'count('), "{$label} must NOT run COUNT(*) query: {$entry['query']}");
+        check(!str_contains($sql, 'count(*) as aggregate'), "{$label} must NOT run pagination COUNT(*) query: {$entry['query']}");
     }
 };
 

@@ -208,7 +208,7 @@
                     </table>
                 </div>
             </div>
-            <div class="card-footer d-flex flex-wrap justify-content-between align-items-center bg-light">
+            <div class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2 bg-light">
                 @include('Admin.meta-tags.partials.cursor-pagination', [
                     'paginator' => $features,
                     'perPage' => $perPage ?? 10,

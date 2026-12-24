@@ -49,38 +49,30 @@ class ContentTemplateController extends Controller
 
         $catTransCols = ['id', 'category_id', 'lang_id', 'name'];
         $query = Category::select('id', 'parent_id')
-            ->whereNull('parent_id')
+            ->withCount('subCategories as sub_categories_count')
             ->with([
                 'categoryTranslations' => fn ($q) => $q->select($catTransCols)->whereIn('lang_id', $langIds),
-                'subCategories' => fn ($q) => $q->select('id', 'parent_id')
-                    ->orderBy('id', 'asc')
-                    ->with(['categoryTranslations' => fn ($t) => $t->select($catTransCols)->whereIn('lang_id', $langIds)]),
             ]);
 
         if ($search !== '') {
+            // Search across both parents and subcategories directly so matches appear without expanding.
             $like = '%' . $search . '%';
             $query->where(function ($outer) use ($langIds, $like, $search) {
                 if (ctype_digit($search)) {
-                    $outer->where('categories.id', (int) $search)
-                        ->orWhereHas('subCategories', fn ($sq) => $sq->where('id', (int) $search));
+                    $outer->where('categories.id', (int) $search);
                 }
-                $outer->orWhereHas('categoryTranslations', fn ($tq) => $tq->whereIn('lang_id', $langIds)->where('name', 'like', $like))
-                    ->orWhereHas('subCategories.categoryTranslations', fn ($stq) => $stq->whereIn('lang_id', $langIds)->where('name', 'like', $like));
+                $outer->orWhereHas('categoryTranslations', fn ($tq) => $tq->whereIn('lang_id', $langIds)->where('name', 'like', $like));
             });
+        } else {
+            // Strictly paginate parent categories only; subcategories lazy-load on click.
+            $query->whereNull('parent_id');
         }
 
         $paged = $this->paginateWindowed($query, $perPage, $request);
         $parentCategories = $paged['paginator'];
 
-        // Only load assignments for categories actually visible on the current page.
-        $visibleCategoryIds = [];
-        foreach ($parentCategories as $parent) {
-            $visibleCategoryIds[] = (int) $parent->id;
-            foreach ($parent->subCategories as $sub) {
-                $visibleCategoryIds[] = (int) $sub->id;
-            }
-        }
-        $visibleCategoryIds = array_values(array_unique($visibleCategoryIds));
+        // Only load assignments for the rows actually visible on the current page.
+        $visibleCategoryIds = $parentCategories->getCollection()->pluck('id')->map(fn ($id) => (int) $id)->all();
 
         $assignments = !empty($visibleCategoryIds)
             ? ContentTemplateAssignment::where('entity_type', 'category')
@@ -110,7 +102,69 @@ class ContentTemplateController extends Controller
             'perPage' => $perPage,
             'allowedPerPage' => self::ALLOWED_PER_PAGE,
             'search' => $search,
+            'sectionGroup' => $sectionGroup,
         ];
+    }
+
+    /**
+     * Lazy-load subcategories for a single parent category (20 per chunk, zero COUNT(*)).
+     */
+    public function categorySubcategories(Request $request, int $parentId)
+    {
+        $sectionGroup = (string) $request->get('section_group', 'category');
+        $fieldMap = [
+            'category' => ContentTemplateService::CATEGORY_FIELDS,
+            'category_faqs' => ContentTemplateService::CATEGORY_FAQ_FIELDS,
+            'category_discussions' => ContentTemplateService::CATEGORY_DISCUSSIONS_FIELDS,
+            'comparison' => ContentTemplateService::COMPARISON_FIELDS,
+        ];
+        abort_unless(isset($fieldMap[$sectionGroup]), 400);
+
+        $fieldDefs = $fieldMap[$sectionGroup];
+        [$lang_id, , , $langIds] = $this->resolveTemplateLangContext($request);
+        $catTransCols = ['id', 'category_id', 'lang_id', 'name'];
+
+        $parent = Category::select('id', 'parent_id')
+            ->with(['categoryTranslations' => fn ($q) => $q->select($catTransCols)->whereIn('lang_id', $langIds)])
+            ->findOrFail($parentId);
+
+        $pTrans = $parent->categoryTranslations->where('lang_id', $lang_id)->first()
+            ?? $parent->categoryTranslations->where('lang_id', 1)->first()
+            ?? $parent->categoryTranslations->first();
+        $parentName = $pTrans?->name ?? ('Category #' . $parent->id);
+
+        $page = max(1, (int) $request->get('page', 1));
+        $subs = Category::select('id', 'parent_id')
+            ->where('parent_id', $parentId)
+            ->with(['categoryTranslations' => fn ($q) => $q->select($catTransCols)->whereIn('lang_id', $langIds)])
+            ->orderBy('id', 'asc')
+            ->simplePaginate(20, ['*'], 'page', $page);
+
+        $subIds = $subs->getCollection()->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $assignments = !empty($subIds)
+            ? ContentTemplateAssignment::where('entity_type', 'category')
+                ->whereIn('entity_id', $subIds)
+                ->where('lang_id', $lang_id)
+                ->whereHas('template', fn ($q) => $q->where('section_group', $sectionGroup))
+                ->with('template')
+                ->get()
+                ->groupBy('entity_id')
+            : collect();
+
+        $html = view('Admin.content-templates.partials.category-sub-rows', [
+            'subCategories' => $subs,
+            'parentId' => $parentId,
+            'parentName' => $parentName,
+            'lang_id' => $lang_id,
+            'fieldDefs' => $fieldDefs,
+            'assignments' => $assignments,
+        ])->render();
+
+        return response()->json([
+            'html' => $html,
+            'has_more' => $subs->hasMorePages(),
+            'next_page' => $subs->hasMorePages() ? $page + 1 : null,
+        ]);
     }
 
     /**

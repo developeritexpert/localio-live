@@ -21,7 +21,7 @@
     };
 @endphp
 
-<div class="d-flex flex-wrap align-items-center ">
+<div class="d-flex flex-wrap align-items-center gap-3">
     <div class="d-inline-flex align-items-center gap-2">
         <select
             id="metaPerPageSelect"
