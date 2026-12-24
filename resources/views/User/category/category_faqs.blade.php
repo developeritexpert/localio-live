@@ -55,6 +55,78 @@
         text-decoration: underline !important;
         color: #002347 !important;
       }
+      .faq-tabs-scroll-shell {
+        position: relative;
+        margin-bottom: 30px;
+      }
+      .faq-tabs-scroll-shell .faq-category-nav {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        width: 100%;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        scroll-behavior: smooth;
+        scrollbar-width: none !important;
+        -ms-overflow-style: none !important;
+        border-bottom: 1px solid #e2e8f0 !important;
+        padding-bottom: 0 !important;
+        margin-bottom: 0 !important;
+      }
+      .faq-tabs-scroll-shell .faq-category-nav::-webkit-scrollbar {
+        display: none !important;
+      }
+      .faq-tabs-scroll-shell .faq-category-nav.has-scroll-right {
+        padding-right: 40px !important;
+      }
+      .faq-tabs-scroll-shell .faq-category-nav.has-scroll-left {
+        padding-left: 40px !important;
+      }
+      .faq-tabs-scroll-shell .faq-cat-tab {
+        white-space: nowrap !important;
+        flex-shrink: 0 !important;
+        margin-bottom: 0 !important;
+        border-bottom: 2px solid transparent !important;
+        transition: color 0.15s ease, border-color 0.15s ease;
+      }
+      .faq-tabs-scroll-shell .faq-cat-tab:hover,
+      .faq-tabs-scroll-shell .faq-cat-tab:focus-visible,
+      .faq-tabs-scroll-shell .faq-cat-tab.active {
+        color: var(--color-dark-blue-text, #002347) !important;
+        border-bottom-color: var(--color-dark-blue-text, #002347) !important;
+      }
+      .faq-tabs-scroll-btn {
+        position: absolute;
+        top: 0;
+        bottom: 1px;
+        z-index: 2;
+        border: none;
+        padding: 0;
+        width: 44px;
+        display: none;
+        align-items: center;
+        cursor: pointer;
+        color: #002347;
+        transition: color 0.15s ease;
+      }
+      .faq-tabs-scroll-btn.is-visible {
+        display: flex;
+      }
+      .faq-tabs-scroll-btn:hover {
+        color: #214787;
+      }
+      .faq-tabs-scroll-next {
+        right: 0;
+        justify-content: flex-end;
+        padding-right: 2px;
+        background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, #ffffff 55%);
+      }
+      .faq-tabs-scroll-prev {
+        left: 0;
+        justify-content: flex-start;
+        padding-left: 2px;
+        background: linear-gradient(270deg, rgba(255, 255, 255, 0) 0%, #ffffff 55%);
+      }
     </style>
 @endpush
 
@@ -284,8 +356,13 @@
                         @if(isset($faqs) && count($faqs) > 0)
                         
                             @if(count($uniqueCategories) > 1)
-                            <div class="main_scrl_wrp">
-                                <div class="faq-category-nav">
+                            <div class="main_scrl_wrp faq-tabs-scroll-shell">
+                                <button type="button" class="faq-tabs-scroll-btn faq-tabs-scroll-prev" id="faqTabsPrevBtn" aria-label="Scroll FAQ categories left">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <polyline points="15 18 9 12 15 6"></polyline>
+                                    </svg>
+                                </button>
+                                <div class="faq-category-nav" id="faqCategoryTabList">
                                     <button class="faq-cat-tab active" data-category-id="all">
                                         All
                                     </button>
@@ -295,6 +372,11 @@
                                         </button>
                                     @endforeach
                                 </div>
+                                <button type="button" class="faq-tabs-scroll-btn faq-tabs-scroll-next" id="faqTabsNextBtn" aria-label="Scroll FAQ categories right">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <polyline points="9 18 15 12 9 6"></polyline>
+                                    </svg>
+                                </button>
                             </div>
                             @endif
 
@@ -372,7 +454,11 @@
                         </p>
                     </div>
                     <div>
-                        <a href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $catSlug]) }}" class="blue-btn ask-community-btn ">
+                        @php
+                            $faqDiscSegment = pageLanguage(app()->getLocale())?->discussions_slug ?: 'discussions';
+                            $faqDiscussionsUrl = url('/' . app()->getLocale() . '/' . $catSlug . '/' . $faqDiscSegment);
+                        @endphp
+                        <a href="{{ $faqDiscussionsUrl }}" class="blue-btn ask-community-btn ">
                             {{ static_text('ask_community_button') ?: 'Ask a question' }} <i class="fa-solid fa-arrow-right"></i>
                         </a>
                     </div>
@@ -831,6 +917,52 @@
             if (noResults) noResults.style.display = 'none';
         });
     });
+
+    // 2b. Horizontal scroll arrows for FAQ category tabs
+    (function () {
+        function initFaqTabsScroll() {
+            const list = document.getElementById('faqCategoryTabList');
+            const prevBtn = document.getElementById('faqTabsPrevBtn');
+            const nextBtn = document.getElementById('faqTabsNextBtn');
+            if (!list || !prevBtn || !nextBtn) return;
+
+            const updateButtons = () => {
+                const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
+                const hasOverflow = maxScroll > 2;
+                const showLeft = hasOverflow && list.scrollLeft > 2;
+                const showRight = hasOverflow && (list.scrollLeft < maxScroll - 2);
+
+                prevBtn.classList.toggle('is-visible', showLeft);
+                nextBtn.classList.toggle('is-visible', showRight);
+                list.classList.toggle('has-scroll-left', showLeft);
+                list.classList.toggle('has-scroll-right', showRight);
+            };
+
+            nextBtn.addEventListener('click', function () {
+                list.scrollBy({ left: Math.max(180, list.clientWidth * 0.6), behavior: 'smooth' });
+            });
+            prevBtn.addEventListener('click', function () {
+                list.scrollBy({ left: -Math.max(180, list.clientWidth * 0.6), behavior: 'smooth' });
+            });
+
+            list.addEventListener('scroll', updateButtons, { passive: true });
+            window.addEventListener('resize', updateButtons);
+            if (typeof ResizeObserver !== 'undefined') {
+                new ResizeObserver(updateButtons).observe(list);
+            }
+            if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(updateButtons);
+            }
+            setTimeout(updateButtons, 150);
+            updateButtons();
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initFaqTabsScroll);
+        } else {
+            initFaqTabsScroll();
+        }
+    })();
 
     // 3. Helpful / Not Helpful Feedback Handler
 </script>
