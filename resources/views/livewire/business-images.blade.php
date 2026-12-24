@@ -18,10 +18,23 @@
     </div>
     @endif
 
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <select wire:model.live="perPage" class="form-select w-auto" aria-label="Businesses per page">
+                @foreach ([10, 25, 50, 100] as $size)
+                    <option value="{{ $size }}">{{ $size }} per page</option>
+                @endforeach
+            </select>
+        </div>
+        <input type="search" class="form-control w-auto" wire:model.live.debounce.350ms="search"
+            aria-label="Search businesses" placeholder="Search businesses">
+    </div>
+
     <div class="card card-bordered card-preview">
         <div class="card-inner">
             @if ($businesses && $businesses->isNotEmpty())
-            <table class="datatable-init nowrap nk-tb-list nk-tb-ulist" data-auto-responsive="false">
+            <div class="table-responsive">
+            <table class="nowrap nk-tb-list nk-tb-ulist">
                 <thead>
                     <tr class="nk-tb-item nk-tb-head">
                         <th class="nk-tb-col" style="width: 30%;"><span class="sub-text">Business Name</span></th>
@@ -31,7 +44,7 @@
                 </thead>
                 <tbody>
                     @foreach ($businesses as $business)
-                    <tr class="nk-tb-item">
+                    <tr class="nk-tb-item" wire:key="business-img-{{ $business->id }}">
                         {{-- Left Column: Business Name --}}
                         <td class="nk-tb-col">
                             <div class="user-card">
@@ -62,6 +75,10 @@
 
                                         <img src="{{ asset($img) }}"
                                             alt="Business Image"
+                                            loading="lazy"
+                                            decoding="async"
+                                            width="90"
+                                            height="60"
                                             style="width: 100%; height: 100%; object-fit: cover; border-radius: 3px;">
 
                                     </a>
@@ -137,6 +154,8 @@
                     @endforeach
                 </tbody>
             </table>
+            </div>
+            <div class="mt-3">{{ $businesses->links() }}</div>
             @else
             <div class="text-center py-4">
                 <em class="icon ni ni-building text-muted display-4"></em>

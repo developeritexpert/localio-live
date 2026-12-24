@@ -64,6 +64,7 @@
                 <div class="col-lg-5 text-lg-end mt-2 mt-lg-0">
                     <form method="GET" action="{{ route('admin.meta-tags.features') }}" class="d-flex gap-2">
                         <input type="hidden" name="lang_id" value="{{ $lang_id }}">
+                        <input type="hidden" name="per_page" value="{{ $perPage ?? 10 }}">
                         
                         {{-- Category Filter --}}
                         <select name="category_id" class="form-select form-select-sm" style="max-width: 250px;" onchange="this.form.submit()">
@@ -207,18 +208,16 @@
                     </table>
                 </div>
             </div>
-            <div class="card-footer d-flex flex-wrap justify-content-between align-items-center bg-light ">
-                <div class="text-muted small">
-                    Showing {{ $features->firstItem() ?? 0 }} to {{ $features->lastItem() ?? 0 }} of {{ $features->total() }} features. Blank inputs inherit dynamic cascade rules.
-                </div>
-                <div class="d-flex align-items-center gap-3">
-                    <div>
-                        {{ $features->links('pagination::bootstrap-4') }}
-                    </div>
-                    <button type="submit" class="btn btn-primary btn-sm">
-                        <em class="icon ni ni-save me-1"></em> Save Page Overrides
-                    </button>
-                </div>
+            <div class="card-footer d-flex flex-wrap justify-content-between align-items-center bg-light">
+                @include('Admin.meta-tags.partials.cursor-pagination', [
+                    'paginator' => $features,
+                    'perPage' => $perPage ?? 10,
+                    'allowedPerPage' => $allowedPerPage ?? [10, 20, 100, 500],
+                    'itemLabel' => 'features',
+                ])
+                <button type="submit" class="btn btn-primary btn-sm">
+                    <em class="icon ni ni-save me-1"></em> Save Page Overrides
+                </button>
             </div>
         </div>
     </form>

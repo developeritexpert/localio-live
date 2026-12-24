@@ -24,16 +24,22 @@ class MetaTagService
 
         if ($category->relationLoaded('translations')) {
             if ($category->translations instanceof \Illuminate\Database\Eloquent\Collection) {
-                $found = $category->translations->firstWhere('lang_id', $langId);
+                $found = $category->translations->firstWhere('lang_id', $langId)
+                    ?? $category->translations->firstWhere('lang_id', 1)
+                    ?? $category->translations->first();
                 if ($found) return $found;
+                return null;
             } elseif ($category->translations instanceof CategoryTranslation && $category->translations->lang_id == $langId) {
                 return $category->translations;
             }
         }
 
         if ($category->relationLoaded('categoryTranslations')) {
-            $found = $category->categoryTranslations->firstWhere('lang_id', $langId);
+            $found = $category->categoryTranslations->firstWhere('lang_id', $langId)
+                ?? $category->categoryTranslations->firstWhere('lang_id', 1)
+                ?? $category->categoryTranslations->first();
             if ($found) return $found;
+            return null;
         }
 
         return CategoryTranslation::where('category_id', $category->id)
@@ -133,21 +139,25 @@ class MetaTagService
         }
 
         $targetTrans = null;
+        $translationsLoaded = $feature->relationLoaded('translations')
+            && $feature->translations instanceof \Illuminate\Database\Eloquent\Collection;
         if ($feature->relationLoaded('translations')) {
-            $targetTrans = $feature->translations instanceof \Illuminate\Database\Eloquent\Collection
+            $targetTrans = $translationsLoaded
                 ? $feature->translations->firstWhere('lang_id', $langId)
                 : $feature->translations;
         }
-        if (!$targetTrans) {
+        if (!$targetTrans && !$translationsLoaded) {
             $targetTrans = FeatureTransalte::where('feature_id', $feature->id)
                 ->where('lang_id', $langId)
                 ->first();
         }
         $fallbackTrans = null;
         if ((!$targetTrans || empty($targetTrans->name)) && $langId !== 1) {
-            $fallbackTrans = FeatureTransalte::where('feature_id', $feature->id)
-                ->where('lang_id', 1)
-                ->first();
+            $fallbackTrans = $translationsLoaded
+                ? $feature->translations->firstWhere('lang_id', 1)
+                : FeatureTransalte::where('feature_id', $feature->id)
+                    ->where('lang_id', 1)
+                    ->first();
         }
 
         $rawFeatName = !empty($targetTrans?->name) 
@@ -193,9 +203,15 @@ class MetaTagService
 
         $fallbackTrans = null;
         if ((!$targetTrans || empty($targetTrans->name)) && $langId !== 1) {
-            $fallbackTrans = CategoryTranslation::where('category_id', $category->id)
-                ->where('lang_id', 1)
-                ->first();
+            if ($category->relationLoaded('categoryTranslations')) {
+                $fallbackTrans = $category->categoryTranslations->firstWhere('lang_id', 1);
+            } elseif ($category->relationLoaded('translations') && $category->translations instanceof \Illuminate\Database\Eloquent\Collection) {
+                $fallbackTrans = $category->translations->firstWhere('lang_id', 1);
+            } else {
+                $fallbackTrans = CategoryTranslation::where('category_id', $category->id)
+                    ->where('lang_id', 1)
+                    ->first();
+            }
         }
 
         $catName = !empty($targetTrans?->name) 
@@ -289,9 +305,15 @@ class MetaTagService
 
         $fallbackTrans = null;
         if ((!$targetTrans || empty($targetTrans->name)) && $langId !== 1) {
-            $fallbackTrans = CategoryTranslation::where('category_id', $category->id)
-                ->where('lang_id', 1)
-                ->first();
+            if ($category->relationLoaded('categoryTranslations')) {
+                $fallbackTrans = $category->categoryTranslations->firstWhere('lang_id', 1);
+            } elseif ($category->relationLoaded('translations') && $category->translations instanceof \Illuminate\Database\Eloquent\Collection) {
+                $fallbackTrans = $category->translations->firstWhere('lang_id', 1);
+            } else {
+                $fallbackTrans = CategoryTranslation::where('category_id', $category->id)
+                    ->where('lang_id', 1)
+                    ->first();
+            }
         }
 
         $catName = !empty($targetTrans?->name) 
@@ -382,13 +404,15 @@ class MetaTagService
         }
 
         $targetTrans = null;
+        $bizTranslationsLoaded = $business->relationLoaded('translations')
+            && $business->translations instanceof \Illuminate\Database\Eloquent\Collection;
         if ($business->relationLoaded('translations')) {
-            $targetTrans = $business->translations instanceof \Illuminate\Database\Eloquent\Collection
+            $targetTrans = $bizTranslationsLoaded
                 ? $business->translations->firstWhere('lang_id', $langId)
                 : $business->translations;
         }
 
-        if (!$targetTrans) {
+        if (!$targetTrans && !$bizTranslationsLoaded) {
             $targetTrans = BusinessTranslation::where('business_id', $business->id)
                 ->where('lang_id', $langId)
                 ->first();
@@ -396,9 +420,11 @@ class MetaTagService
 
         $fallbackTrans = null;
         if ((!$targetTrans || empty($targetTrans->name)) && $langId !== 1) {
-            $fallbackTrans = BusinessTranslation::where('business_id', $business->id)
-                ->where('lang_id', 1)
-                ->first();
+            $fallbackTrans = $bizTranslationsLoaded
+                ? $business->translations->firstWhere('lang_id', 1)
+                : BusinessTranslation::where('business_id', $business->id)
+                    ->where('lang_id', 1)
+                    ->first();
         }
 
         $bizName = !empty($targetTrans?->name) 
@@ -530,7 +556,9 @@ class MetaTagService
         $usePublished = in_array($entityType, ['business_faqs', 'business_reviews'], true)
             && $business->relationLoaded('translations')
             && $business->translations instanceof \Illuminate\Database\Eloquent\Collection;
-        if (!$targetTrans && !$usePublished) {
+        $bizSubTranslationsLoaded = $business->relationLoaded('translations')
+            && $business->translations instanceof \Illuminate\Database\Eloquent\Collection;
+        if (!$targetTrans && !$usePublished && !$bizSubTranslationsLoaded) {
             $targetTrans = BusinessTranslation::where('business_id', $business->id)
                 ->where('lang_id', $langId)
                 ->first();
@@ -541,9 +569,11 @@ class MetaTagService
             if ($usePublished) {
                 $fallbackTrans = $business->translations->firstWhere('lang_id', pageLanguageId(config('app.fallback_locale')));
             } elseif ($langId !== 1) {
-                $fallbackTrans = BusinessTranslation::where('business_id', $business->id)
-                    ->where('lang_id', 1)
-                    ->first();
+                $fallbackTrans = $bizSubTranslationsLoaded
+                    ? $business->translations->firstWhere('lang_id', 1)
+                    : BusinessTranslation::where('business_id', $business->id)
+                        ->where('lang_id', 1)
+                        ->first();
             }
         }
 
@@ -687,9 +717,15 @@ class MetaTagService
 
         $fallbackTrans = null;
         if ((!$targetTrans || empty($targetTrans->name)) && $langId !== 1) {
-            $fallbackTrans = CategoryTranslation::where('category_id', $category->id)
-                ->where('lang_id', 1)
-                ->first();
+            if ($category->relationLoaded('categoryTranslations')) {
+                $fallbackTrans = $category->categoryTranslations->firstWhere('lang_id', 1);
+            } elseif ($category->relationLoaded('translations') && $category->translations instanceof \Illuminate\Database\Eloquent\Collection) {
+                $fallbackTrans = $category->translations->firstWhere('lang_id', 1);
+            } else {
+                $fallbackTrans = CategoryTranslation::where('category_id', $category->id)
+                    ->where('lang_id', 1)
+                    ->first();
+            }
         }
 
         $catName = !empty($targetTrans?->name) 
@@ -770,20 +806,29 @@ class MetaTagService
         ];
     }
 
-    public static function resolveFeatureMeta($feature, $category = null, int $langId = 1, ?MetaTagRule $rule = null): array
+    public static function resolveFeatureMeta(
+        $feature,
+        $category = null,
+        int $langId = 1,
+        ?MetaTagRule $rule = null,
+        ?CategoryFeatureContent $preloadedContent = null,
+        bool $contentPreloaded = false
+    ): array
     {
         if (!$rule) {
             $rule = MetaTagRule::getRuleFor('features', $langId);
         }
 
         $targetTrans = null;
+        $featTranslationsLoaded = $feature->relationLoaded('translations')
+            && $feature->translations instanceof \Illuminate\Database\Eloquent\Collection;
         if ($feature->relationLoaded('translations')) {
-            $targetTrans = $feature->translations instanceof \Illuminate\Database\Eloquent\Collection
+            $targetTrans = $featTranslationsLoaded
                 ? $feature->translations->firstWhere('lang_id', $langId)
                 : $feature->translations;
         }
 
-        if (!$targetTrans) {
+        if (!$targetTrans && !$featTranslationsLoaded) {
             $targetTrans = FeatureTransalte::where('feature_id', $feature->id)
                 ->where('lang_id', $langId)
                 ->first();
@@ -791,9 +836,11 @@ class MetaTagService
 
         $fallbackTrans = null;
         if ((!$targetTrans || empty($targetTrans->name)) && $langId !== 1) {
-            $fallbackTrans = FeatureTransalte::where('feature_id', $feature->id)
-                ->where('lang_id', 1)
-                ->first();
+            $fallbackTrans = $featTranslationsLoaded
+                ? $feature->translations->firstWhere('lang_id', 1)
+                : FeatureTransalte::where('feature_id', $feature->id)
+                    ->where('lang_id', 1)
+                    ->first();
         }
 
         $featName = !empty($targetTrans?->name) 
@@ -817,15 +864,19 @@ class MetaTagService
         $manualTitle = '';
         $manualDescription = '';
         if ($catObj) {
-            $featContent = CategoryFeatureContent::where('category_id', $catObj->id)
-                ->where('feature_id', $feature->id)
-                ->where('lang_id', $langId)
-                ->first();
-            if (!$featContent && $catObj->parent_id) {
-                $featContent = CategoryFeatureContent::where('category_id', $catObj->parent_id)
+            if ($contentPreloaded) {
+                $featContent = $preloadedContent;
+            } else {
+                $featContent = CategoryFeatureContent::where('category_id', $catObj->id)
                     ->where('feature_id', $feature->id)
                     ->where('lang_id', $langId)
                     ->first();
+                if (!$featContent && $catObj->parent_id) {
+                    $featContent = CategoryFeatureContent::where('category_id', $catObj->parent_id)
+                        ->where('feature_id', $feature->id)
+                        ->where('lang_id', $langId)
+                        ->first();
+                }
             }
             if ($featContent) {
                 $manualTitle = trim($featContent->meta_title ?? '');
