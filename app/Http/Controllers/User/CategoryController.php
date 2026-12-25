@@ -65,12 +65,15 @@ class CategoryController extends Controller
             ->whereHas('translations', function ($q) use ($lang_id) {
                 $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
             })
-            ->select('id')
+            ->select('id', 'category_icon')
             ->withCount('subCategories')
             ->orderByDesc('sub_categories_count')
-            ->with(['translations' => function ($q) use ($lang_id) {
-                $q->select('id', 'category_id', 'lang_id', 'name', 'slug')->where('lang_id', $lang_id);
-            }])
+            ->with([
+                'translations' => function ($q) use ($lang_id) {
+                    $q->select('id', 'category_id', 'lang_id', 'name', 'slug')->where('lang_id', $lang_id);
+                },
+                'iconMedia:id,dir_path,file_name',
+            ])
             ->get();
 
 
