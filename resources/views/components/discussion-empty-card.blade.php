@@ -20,7 +20,7 @@
         <button type="button"
             class="blue-btn btn btn-primary px-4 text-nowrap d-inline-flex align-items-center gap-2"
             @if(auth()->check()) data-bs-toggle="modal" data-bs-target="#newDiscussionModal" @else onclick="openLoginModal()" @endif
-            style="border-radius: 8px; font-size: 13.5px; font-weight: 600; height: 42px; background: #1e4b8f; border-color: #1e4b8f;">
+            style="border-radius: 8px; font-size: 13.5px; font-weight: 600; height: 42px; background: #1e4b8f; border-color: #1e4b8f; transition: none;">
             <i class="fas fa-pen" style="font-size: 12px;"></i> Post
         </button>
     </div>

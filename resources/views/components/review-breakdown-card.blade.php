@@ -69,39 +69,93 @@
 @endphp
 <!-- Review Breakdown Card -->
 <div class="boxshadow_border p-4 bg-white rounded-3 border" style="border-radius: 14px !important; border: 1px solid #e2e8f0 !important; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
-    <div class="review-header-box top_review_bx" style="display: flex; flex-wrap: inherit; justify-content: space-between; gap: 15px; {{ ($hasUserRatings || $showRecommend) ? 'padding-bottom: 15px; border-bottom: 1px solid #f0f0f0;' : '' }}">
-        <div class="d-flex align-items-center gap-2">
+    <style>
+        .review-breakdown-header .top-product-medium-logo {
+            width: 50px;
+            height: 50px;
+            border-radius: 6px;
+            flex-shrink: 0;
+        }
+        .review-breakdown-header .top-product-medium-logo .business-initial-logo {
+            background-color: #D9E7FE;
+            color: #007BFF;
+            font-size: 26px;
+            font-weight: 700;
+            border-radius: 6px;
+            line-height: 1;
+        }
+        .review-breakdown-header .rbc-biz-name {
+            font-size: 22px !important;
+            font-weight: 700 !important;
+            color: #002347;
+            line-height: 1.25 !important;
+            margin: 0 0 4px 0;
+        }
+        .review-breakdown-header .rbc-rating-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .review-breakdown-header .rbc-rate-num {
+            font-size: 16px;
+            font-weight: 600;
+            color: #002347;
+            line-height: 1;
+        }
+        .review-breakdown-header .rbc-rating-stars {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            line-height: 1;
+        }
+        .review-breakdown-header .rbc-rating-stars i {
+            font-size: 18px !important;
+            line-height: 1;
+            color: var(--color-primary-orange, #fb5c28) !important;
+        }
+        .review-breakdown-header .rbc-rate-count {
+            font-size: 14px;
+            font-weight: 500;
+            color: #334155;
+            line-height: 1;
+        }
+    </style>
+    <div class="review-header-box review-breakdown-header top_review_bx" style="display: flex; align-items: center; flex-wrap: inherit; justify-content: space-between; gap: 15px; margin-bottom: {{ ($hasUserRatings || $showRecommend) ? '15px' : '0' }}; {{ ($hasUserRatings || $showRecommend) ? 'padding-bottom: 15px; border-bottom: 1px solid #f0f0f0;' : 'padding-bottom: 0; border-bottom: none;' }}">
+        <div class="d-flex align-items-center gap-3" style="min-width: 0;">
             <div class="top-product-medium-logo">
                 <x-business-logo :business="$business" :name="$bName" />
             </div>
-            <div>
-                <p style="font-size: 16px !important; font-weight: 600 !important; margin: 0 0 4px 0; line-height: 1 !important;">{{ $bName }}</p>
+            <div style="min-width: 0;">
+                <p class="rbc-biz-name">{{ $bName }}</p>
                 @if($business->should_show_rating)
-                <div class="rating-group" style="display: flex; align-items: center; gap: 6px; font-size: 14px;">
-                    <span style="">{{ formatRating($bizAvgRating) }}</span>
-                    <div class="rating-stars" style="display: flex; gap: 0px;">
+                <div class="rating-group rbc-rating-group">
+                    <span class="rbc-rate-num">{{ formatRating($bizAvgRating) }}</span>
+                    <div class="rating-stars rbc-rating-stars">
                         @for ($i = 1; $i <= 5; $i++)
                             @if ($i <= floor($bizAvgRating))
-                                <i class="fas fa-star text-warning" style="font-size: 13px;"></i>
+                                <i class="fas fa-star text-warning"></i>
                             @elseif ($i - 0.5 <= $bizAvgRating)
-                                <i class="fas fa-star-half-alt text-warning" style="font-size: 13px;"></i>
+                                <i class="fas fa-star-half-alt text-warning"></i>
                             @else
-                                <i class="far fa-star text-warning" style="font-size: 13px;"></i>
+                                <i class="far fa-star text-warning"></i>
                             @endif
                         @endfor
                     </div>
                     @if($business->should_show_review_count)
-                        <span style="   ">({{ number_format($bizTotalReviews) }})</span>
+                        <span class="rbc-rate-count">({{ number_format($bizTotalReviews) }})</span>
                     @endif
                 </div>
                 @endif
             </div>
         </div>
 
+        @if($business->is_affiliate)
         <a href="{{ $business->affiliate_link ?? $business->permanent_url }}" class="cta btn-orng justify-content-center" target="_blank" style="display: flex !important; width: fit-content; height: fit-content; align-items: center; padding: 8px 11px; white-space: nowrap;">
             {{ static_text('visit_website') ?: 'Visit website' }}
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;margin-left:6px;flex-shrink:0;"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>
         </a>
+        @endif
     </div>
 
     @if($hasUserRatings && count($criteriaRatings) > 0)

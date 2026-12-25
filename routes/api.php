@@ -22,11 +22,7 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 
 Route::post('/track-activity', [ActivityController::class, 'track']);
 Route::middleware('auth:sanctum')->get('/my-deals', [ActivityController::class, 'getPersonalizedDeals']);
-Route::get('/test/my-deals', [ActivityController::class, 'getPersonalizedDealsApi']);
 Route::middleware('auth:sanctum')->post('/delete-user-interest-deal', [ActivityController::class, 'deleteUserInterestDeal']);
-Route::get('/delete-all-user-interest-deal', [ActivityController::class, 'deleteAllUserInterst']);
-
-Route::get('/delete-test-user-interest-deal', [ActivityController::class, 'deleteTestUserInterestDeal']);
 
 
 

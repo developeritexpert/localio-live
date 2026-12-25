@@ -60,7 +60,7 @@
     </div>
     @endif
         <!-- section top-rated automaotive -->
-        <section class="top-rated-heading-sec cat_main_page_sec">
+        <section class="top-rated-heading-sec cat_main_page_sec" @if(!empty($category?->id)) data-category-id="{{ $category->id }}" @endif>
             <div class="container">
                 <div class=" bread_row row align-items-center mb-2">
                     <div class="col-8 ">
@@ -2127,7 +2127,8 @@
         --}}
 
         <!-- 5. Category Specific FAQ Section -->
-        @if(isset($faqs) && is_array($faqs) && count($faqs) > 0)
+        @include('partials.faq-rating-assets')
+    @if(isset($faqs) && is_array($faqs) && count($faqs) > 0)
         @php
             $catTrans = $category->translations instanceof \Illuminate\Database\Eloquent\Collection 
                 ? $category->translations->first() 
@@ -2167,6 +2168,7 @@
                                 <div id="collapseFaq{{ $fIndex }}" class="accordion-collapse collapse {{ $fIndex === 0 ? 'show' : '' }}" aria-labelledby="headingFaq{{ $fIndex }}" data-bs-parent="#categoryFaqAccordion">
                                     <div class="accordion-body rich-text-content" style="background-color: #fff;">
                                         {!! $faq['answer'] !!}
+                                        @include('partials.faq-rating', ['ratingKey' => \App\Services\FaqRatings::jsonKey('category', $category->id, (!empty($catTrans->faqs) ? $catTrans->lang_id : $currentLangId), $faq)])
                                     </div>
                                 </div>
                             </div>

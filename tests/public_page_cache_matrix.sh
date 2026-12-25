@@ -5,6 +5,7 @@ dir=$(mktemp -d /tmp/localio-pilot.XXXXXXXX)
 trap 'rm -rf -- "$dir"' EXIT
 export APP_ENV=local DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= DATABASE_URL=
 export CACHE_DRIVER=array SESSION_DRIVER=array LOG_CHANNEL=null APP_DATA_CACHE_STORE=file
+export PUBLIC_DISCLOSURE_EDGE=false
 export APP_CONFIG_CACHE="$dir/config.php" APP_ROUTES_CACHE="$dir/routes.php"
 export APP_SERVICES_CACHE="$dir/services.php" APP_PACKAGES_CACHE="$dir/packages.php"
 export VIEW_COMPILED_PATH="$dir"

@@ -5,6 +5,7 @@ window.localioTrackerScheduled = true;
 class UserTracker {
     constructor() {
         this.userId = window.userId || null;
+        this.userTrackToken = window.userTrackToken || null;
         this.sessionId = this.getSessionId();
         this.startTime = Date.now();
         this.currentPage = {
@@ -50,8 +51,8 @@ class UserTracker {
 
     trackPageView() {
         if (this.hasTrackedView) return; // Prevent duplicate view tracking
-        
-        this.sendActivity({
+
+        const viewData = {
             type: 'view',
             product_id: this.currentPage.productId,
             category_id: this.currentPage.categoryId,
@@ -61,9 +62,50 @@ class UserTracker {
                 referrer: document.referrer,
                 page_type: this.getPageType()
             }
-        });
-        
+        };
+
+        // Match server-side 5-minute duplicate signature to avoid redundant PHP requests on reloads/back-nav.
+        if (this.isRecentlyTrackedView(viewData)) {
+            this.hasTrackedView = true;
+            return;
+        }
+
         this.hasTrackedView = true;
+        // Only cache the 5-minute dedupe entry if the server actually accepted the event.
+        this.sendActivity(viewData).then((ok) => {
+            if (ok) {
+                this.markTrackedView(viewData);
+            }
+        });
+    }
+
+    getViewDedupeKey(data) {
+        return 'localio_tv:' + [
+            this.userId || 'guest',
+            this.sessionId,
+            data.type,
+            data.product_id || '',
+            data.category_id || '',
+            data.business_id || ''
+        ].join(':');
+    }
+
+    isRecentlyTrackedView(data) {
+        try {
+            const raw = sessionStorage.getItem(this.getViewDedupeKey(data));
+            if (!raw) return false;
+            return (Date.now() - parseInt(raw, 10)) < 300000; // 5 minutes
+        } catch (e) {
+            return false;
+        }
+    }
+
+    markTrackedView(data) {
+        try {
+            sessionStorage.setItem(this.getViewDedupeKey(data), String(Date.now()));
+        } catch (e) {
+            // Ignore storage quota/privacy mode errors
+        }
     }
 
     trackClicks() {
@@ -76,8 +118,12 @@ class UserTracker {
                 if (lastClick && lastClick.target === target && lastClick.data === target.dataset.track
                     && now - lastClick.time < 500) return;
                 lastClick = { target, data: target.dataset.track, time: now };
-                const trackData = JSON.parse(target.dataset.track);
-                // console.log(trackData);
+                let trackData = {};
+                try {
+                    trackData = JSON.parse(target.dataset.track);
+                } catch (err) {
+                    return;
+                }
                 this.sendActivity({
                     type: 'click',
                     ...trackData,
@@ -102,9 +148,9 @@ class UserTracker {
         document.addEventListener('keypress', resetActivity);
         document.addEventListener('click', resetActivity);
 
-        // Check activity every 5 seconds
+        // Check activity every 5 seconds while tab is visible
         const interval = setInterval(() => {
-            if (isActive) {
+            if (!document.hidden && isActive) {
                 timeSpent += 5;
                 isActive = false; // Reset for next interval
             }
@@ -142,30 +188,34 @@ class UserTracker {
     sendActivity(data, synchronous = false) {
         const payload = {
             user_id: this.userId,
+            user_track_token: this.userTrackToken,
             session_id: this.sessionId,
             activity: data
         };
-        // console.log(payload);
         const csrfTokenEl = document.querySelector('meta[name="csrf-token"]');
         const csrfToken = csrfTokenEl ? csrfTokenEl.content : '';
         if (synchronous) {
             // For beforeunload events, use sendBeacon for reliability
             if (navigator.sendBeacon) {
-                navigator.sendBeacon('/api/track-activity', 
+                navigator.sendBeacon('/api/track-activity',
                     new Blob([JSON.stringify(payload)], {type: 'application/json'})
                 );
             }
-        } else {
-            fetch('/api/track-activity', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': csrfToken
-                },
-                body: JSON.stringify(payload)
-            }).catch(err => console.log('Tracking error:', err));
+            return Promise.resolve(false);
         }
+
+        return fetch('/api/track-activity', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': csrfToken
+            },
+            body: JSON.stringify(payload)
+        })
+        .then((res) => res.ok ? res.json() : null)
+        .then((json) => Boolean(json && json.status === 'success'))
+        .catch(() => false);
     }
 
     getPageType() {
@@ -176,15 +226,23 @@ class UserTracker {
     }
 
     getProductId() {
-        return document.querySelector('[data-product-id]')?.dataset.productId;
+        return document.querySelector('[data-product-id]')?.dataset.productId || null;
     }
 
     getCategoryId() {
-        return document.querySelector('[data-category-id]')?.dataset.categoryId;
+        // Ignore shared navigation/mega-menu items and FAQ filter tabs ("all", non-numeric slugs).
+        const el = Array.from(document.querySelectorAll('[data-category-id]')).find((node) => {
+            if (node.closest('.sidebar-menu-list, .category-sidebar-panel, .parent-category-item, .faq-cat-tab, header, nav')) {
+                return false;
+            }
+            const val = node.dataset.categoryId?.trim();
+            return Boolean(val) && /^\d+$/.test(val);
+        });
+        return el ? el.dataset.categoryId.trim() : null;
     }
 
     getBusinessId() {
-        return document.querySelector('[data-business-id]')?.dataset.businessId;
+        return document.querySelector('[data-business-id]')?.dataset.businessId || null;
     }
 }
 

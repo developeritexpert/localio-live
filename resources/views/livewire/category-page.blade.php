@@ -114,7 +114,7 @@
             $isFirstCategoryPage = $isFirstPage ?? (((int) ($products->currentPage() ?? ($page ?? 1))) === 1);
         @endphp
         <!-- section top-rated automaotive -->
-        <section class="top-rated-heading-sec cat_main_page_sec{{ $isFirstCategoryPage ? '' : ' is-subpage' }}">
+        <section class="top-rated-heading-sec cat_main_page_sec{{ $isFirstCategoryPage ? '' : ' is-subpage' }}" @if(!empty($category?->id)) data-category-id="{{ $category->id }}" @endif>
             <div class="container">
                 <div class="bread_row cat-main-bread-row row align-items-center mb-2 g-0">
                     <div class="col cat-breadcrumb-col pe-2">
@@ -1997,7 +1997,8 @@
         
 
         <!-- 5. Category Specific FAQ Section -->
-        @if(isset($faqs) && is_array($faqs) && count($faqs) > 0)
+        @include('partials.faq-rating-assets')
+    @if(isset($faqs) && is_array($faqs) && count($faqs) > 0)
         @php
             $catTrans = $category->translations instanceof \Illuminate\Database\Eloquent\Collection 
                 ? $category->translations->first() 
@@ -2056,8 +2057,9 @@
                                     </button>
                                 </h3>
                                 <div id="collapseFaq{{ $fIndex }}" class="accordion-collapse collapse {{ $fIndex === 0 ? 'show' : '' }}" role="region" aria-labelledby="headingFaq{{ $fIndex }}" data-bs-parent="#categoryFaqAccordion">
-                                    <div class="accordion-body rich-text-content category-faq-answer" style="background-color: #fff;">
-                                        {!! $faq['answer'] !!}
+                                    <div class="accordion-body rich-text-content" style="background-color: #fff;">
+                                        <div class="category-faq-answer">{!! $faq['answer'] !!}</div>
+                                        @include('partials.faq-rating', ['ratingKey' => \App\Services\FaqRatings::jsonKey('category', $category->id, (!empty($catTrans->faqs) ? $catTrans->lang_id : $currentLangId), $faq)])
                                     </div>
                                 </div>
                             </div>

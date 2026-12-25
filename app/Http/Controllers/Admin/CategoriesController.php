@@ -472,7 +472,7 @@ class CategoriesController extends Controller
             'description' => 'required|string|min:10',
             'top_rated_description' => 'nullable|string',
             'image' => 'nullable',
-            'category_icon' => 'nullable',
+            'category_icon' => 'nullable|mimes:svg,png,jpg,jpeg,webp|max:2048',
             'is_parent' => 'nullable',
             'parent_id' => $is_parent ? 'nullable' : 'required|exists:categories,id',
             'target_category_id' => 'nullable|exists:categories,id',
@@ -597,8 +597,21 @@ class CategoriesController extends Controller
             $category->image = $media->id;
         }
         if ($request->hasFile('category_icon')) {
-            $mediaIcon = $this->mediaservice->uploadMedia($request->file('category_icon'), 'category/icon');
-            $category->category_icon = $mediaIcon->id;  
+            $iconFile = $request->file('category_icon');
+            if (strtolower($iconFile->getClientOriginalExtension()) === 'svg') {
+                $rawSvg = @file_get_contents($iconFile->getRealPath());
+                $cleanSvg = is_string($rawSvg) ? \App\Services\SvgSanitizer::sanitize($rawSvg) : null;
+                if ($cleanSvg === null) {
+                    return redirect()->back()
+                        ->withErrors(['category_icon' => 'Invalid or unsafe SVG icon file.'])
+                        ->withInput();
+                }
+                file_put_contents($iconFile->getRealPath(), $cleanSvg);
+            }
+            $mediaIcon = $this->mediaservice->uploadMedia($iconFile, 'category/icon');
+            $category->category_icon = $mediaIcon->id;
+        } elseif ($request->boolean('remove_category_icon')) {
+            $category->category_icon = null;
         }       
         if ($request->hasFile('top_rated_image')) {
             $mediaTopRated = $this->mediaservice->uploadMedia($request->file('top_rated_image'), 'category/top-rated');

@@ -1,7 +1,65 @@
 @extends('user_layout.master')
 @push('styles')
 <style>
-    
+    .compare-builder-row .top-product-small-logo {
+        width: 30px;
+        height: 30px;
+        border-radius: 4px;
+        flex-shrink: 0;
+    }
+
+    .compare-builder-row .top-product-small-logo .business-initial-logo {
+        background-color: #D9E7FE;
+        color: #007BFF;
+        font-size: 16px;
+        font-weight: 700;
+        border-radius: 4px;
+        line-height: 1;
+    }
+
+    #compareSearchDropdown .compare-search-initial-logo {
+        width: 24px;
+        height: 24px;
+        border-radius: 3px;
+        background-color: #D9E7FE;
+        color: #007BFF;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1;
+        text-transform: uppercase;
+        flex-shrink: 0;
+    }
+
+    #selectedBusinessPill {
+        padding-right: 10px !important;
+    }
+
+    #btnRemoveSelectedBusiness {
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        background-color: #f1f5f9;
+        color: #64748b;
+        font-size: 12px;
+        line-height: 1;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: none;
+    }
+
+    #btnRemoveSelectedBusiness:hover,
+    #btnRemoveSelectedBusiness:focus-visible {
+        background-color: #e2e8f0;
+        color: #002347;
+    }
+
+    #btnRemoveSelectedBusiness i {
+        pointer-events: none;
+        line-height: 1;
+    }
 </style>
 @endpush
 
@@ -172,7 +230,7 @@
                     </div>
                     @endif
 
-                    <div class="d-flex align-items-center gap-3 flex-wrap flex-md-nowrap p-3 rounded-3" style="background-color: #f8fafc; border: 1px solid #e2e8f0; overflow: visible !important;">
+                    <div class="compare-builder-row d-flex align-items-center gap-3 flex-wrap flex-md-nowrap p-3 rounded-3" style="background-color: #f8fafc; border: 1px solid #e2e8f0; overflow: visible !important;">
                         <!-- Business A (Fixed) -->
                         <div class="d-flex align-items-center gap-2 px-3 py-2 bg-white rounded-pill-8 border" style="min-width: 170px; border-color: #cbd5e1 !important; flex-shrink: 0; height: 48px;">
                             <div class="top-product-small-logo" >
@@ -205,7 +263,7 @@
                                 <span id="selectedBusinessName" style="font-size: 14px; font-weight: 600; color: #1e3050; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"></span>
                             </div>
 
-                            <button type="button" id="btnRemoveSelectedBusiness" class="btn p-0 border-0 d-flex align-items-center justify-content-center" style="width: 0px; height: 0px; border-radius: 5px; background: #f1f5f9; color: #64748b; font-size: 12px; cursor: pointer; flex-shrink: 0;" title="Remove selection" onmouseover="this.style.background='#e2e8f0'; this.style.color='#002347';" onmouseout="this.style.background='#f1f5f9'; this.style.color='#64748b';">
+                            <button type="button" id="btnRemoveSelectedBusiness" class="btn p-0 border-0 d-flex align-items-center justify-content-center" title="Remove selection" aria-label="Remove selection">
                                 <i class="fas fa-times"></i>
                             </button>
                         </div>
@@ -321,31 +379,23 @@
                             <div>
                                 <p style="font-size: 16px !important; font-weight: 700 !important; margin: 0 0 4px 0; line-height: 1 !important;">{{ $bName }}</p>
                                 @if($business->should_show_rating)
-                                <div class="rating-group" style="display: flex; align-items: center; gap: 6px; font-size: 14px;">
-                                    <span>{{ formatRating($averageRating) }}</span>
-                                    <div class="rating-stars" style="display: flex; gap: 2px;">
-                                        @for ($i = 1; $i <= 5; $i++)
-                                            @if ($i <= floor($averageRating))
-                                                <i class="fas fa-star text-warning" style="font-size: 13px;"></i>
-                                            @elseif ($i - 0.5 <= $averageRating)
-                                                <i class="fas fa-star-half-alt text-warning" style="font-size: 13px;"></i>
-                                            @else
-                                                <i class="far fa-star text-warning" style="font-size: 13px;"></i>
-                                            @endif
-                                        @endfor
-                                    </div>
+                                <div class="rating-group" style="display: flex; align-items: center; gap: 5px; font-size: 14px; line-height: 1;">
+                                    <i class="fas fa-star text-warning" style="font-size: 13px; color: var(--color-primary-orange, #fb5c28) !important;"></i>
+                                    <span style="font-weight: 600; color: #002347;">{{ formatRating($averageRating) }}</span>
                                     @if($business->should_show_review_count)
-                                    <span>({{ number_format($totalReviews) }})</span>
+                                    <span style="color: #334155;">({{ number_format($totalReviews) }})</span>
                                     @endif
                                 </div>
                                 @endif
                             </div>
                         </div>
 
+                        @if($business->is_affiliate)
                         <a href="{{ $business->getTrackedUrl() }}" class="cta btn-orng justify-content-center" target="_blank" rel="sponsored" style="display: flex !important; width: fit-content; height: fit-content; align-items: center; padding: 8px 11px; white-space: nowrap;">
                             {{ static_text('visit_website') ?: 'Visit website' }}
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;margin-left:6px;flex-shrink:0;"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>
                         </a>
+                        @endif
                     </div>
 
                     @if($business->should_show_detailed_ratings && isset($criteria) && count($criteria) > 0)
@@ -618,7 +668,7 @@
 
             let html = '';
             matches.slice(0, 10).forEach(b => {
-                const iconHtml = b.icon ? `<img src="${b.icon}" width="24" height="24" style="border-radius:5px; object-fit:cover; flex-shrink:0;">` : `<div style="width:24px;height:24px;border-radius:5px;background:#002347;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0;">${b.name.charAt(0).toUpperCase()}</div>`;
+                const iconHtml = b.icon ? `<img src="${b.icon}" width="24" height="24" style="border-radius:3px; object-fit:contain; flex-shrink:0;">` : `<div class="compare-search-initial-logo">${b.name.charAt(0).toUpperCase()}</div>`;
                 html += `
                     <div class="search-preview-item" data-slug="${b.slug}" data-name="${b.name}" data-icon="${b.icon || ''}">
                         ${iconHtml}

@@ -81,8 +81,17 @@
 
 
     {{-- user Id session --}}
+    {{-- user Id session (HMAC-signed for /api/track-activity) --}}
+    @php
+        $trackUserId = auth()->id() ?? session('user_id');
+        $trackUserToken = $trackUserId
+            ? \App\Http\Controllers\ActivityController::signUserId((int) $trackUserId)
+            : null;
+    @endphp
     <script>
     window.userId = @json(session('user_id'));
+    window.userId = @json($trackUserId);
+    window.userTrackToken = @json($trackUserToken);
     </script>
 
 
@@ -1208,7 +1217,8 @@ window.addEventListener('load', function() {
     <script src="https://unpkg.com/aos@2.3.1/dist/aos.js" defer></script>
 
     <script src="{{ asset('front/js/script.js') }}?v=5" defer></script>
-    <script src="{{ asset('front/js/tracking.js') }}?v=6" defer></script>
+    <script src="{{ asset('front/js/tracking.js') }}?v=7" defer></script>
+    <script src="{{ asset('front/js/tracking.js') }}?v=8" defer></script>
 
     <script>
     document.addEventListener('DOMContentLoaded', function() {

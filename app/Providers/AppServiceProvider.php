@@ -80,6 +80,17 @@ class AppServiceProvider extends ServiceProvider
             $model::deleted($invalidateEditorial);
         }
 
+        $invalidateAffiliated = static function ($model, bool $force = false) {
+            if (!$force && !$model->wasRecentlyCreated && !$model->wasChanged(\App\Services\AffiliatedBusinessService::RANKING_ATTRIBUTES)) {
+                return;
+            }
+            $model->getConnection()->afterCommit(
+                static fn () => \App\Services\AffiliatedBusinessService::invalidate()
+            );
+        };
+        \App\Models\Business::saved(static fn ($model) => $invalidateAffiliated($model, false));
+        \App\Models\Business::deleted(static fn ($model) => $invalidateAffiliated($model, true));
+
         if ($this->app->runningInConsole()) {
             return;
         }

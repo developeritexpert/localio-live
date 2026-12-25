@@ -528,36 +528,50 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                         @php
                             $hasAggregatedPros = isset($aggregatedPros) && count($aggregatedPros) > 0;
                             $hasAggregatedCons = isset($aggregatedCons) && count($aggregatedCons) > 0;
+                            $isProsOnly = $hasAggregatedPros && !$hasAggregatedCons;
                         @endphp
 
                         @if($hasAggregatedPros || $hasAggregatedCons)
                         <div class="col-lg-12 mt-2 mb-4" id="section-pros-cons">
                             @php
                                 $bizName = $business->translations->first()->name ?? $business->name ?? 'Business';
-                                // Always show "pros and cons" title when pros exist (cons column will show empty if no cons)
-                                if ($hasAggregatedPros) {
-                                    $bizProsConsFallbackH2 = $bizName . ' pros and cons';
-                                } else {
-                                    $bizProsConsFallbackH2 = $bizName . ' cons';
-                                }
-
-                                $publishedReviewCount = $ratingCount ?? ($business->reviews ? $business->reviews->whereIn('status', ['published', 'active'])->count() : 0);
-                                $prosConsFieldKey = ($publishedReviewCount < 10) ? 'profile_pros_cons_under_10' : 'profile_pros_cons';
-                                $resolvedBizProsCons = \App\Services\ContentTemplateService::resolveBusinessSection(
-                                    $business,
-                                    $prosConsFieldKey,
-                                    getCurrentLanguageID()
-                                );
-                                if ($publishedReviewCount < 10 && empty($resolvedBizProsCons['headline'])) {
+                                if ($isProsOnly) {
+                                    $bizProsConsFallbackH2 = $bizName . ' pros';
                                     $resolvedBizProsCons = \App\Services\ContentTemplateService::resolveBusinessSection(
                                         $business,
-                                        'profile_pros_cons',
+                                        'profile_pros_only',
                                         getCurrentLanguageID()
                                     );
+                                    $finalBizProsConsH2 = !empty($resolvedBizProsCons['headline']) ? $resolvedBizProsCons['headline'] : $bizProsConsFallbackH2;
+                                    $finalBizProsConsUpper = !empty($resolvedBizProsCons['subtext'])
+                                        ? $resolvedBizProsCons['subtext']
+                                        : '<p>See the strengths mentioned most often about ' . e($bizName) . '. We bring the recurring pros together to show what stands out most.</p>';
+                                } else {
+                                    // Always show "pros and cons" title when pros exist (cons column will show empty if no cons)
+                                    if ($hasAggregatedPros) {
+                                        $bizProsConsFallbackH2 = $bizName . ' pros and cons';
+                                    } else {
+                                        $bizProsConsFallbackH2 = $bizName . ' cons';
+                                    }
+
+                                    $publishedReviewCount = $ratingCount ?? ($business->reviews ? $business->reviews->whereIn('status', ['published', 'active'])->count() : 0);
+                                    $prosConsFieldKey = ($publishedReviewCount < 10) ? 'profile_pros_cons_under_10' : 'profile_pros_cons';
+                                    $resolvedBizProsCons = \App\Services\ContentTemplateService::resolveBusinessSection(
+                                        $business,
+                                        $prosConsFieldKey,
+                                        getCurrentLanguageID()
+                                    );
+                                    if ($publishedReviewCount < 10 && empty($resolvedBizProsCons['headline'])) {
+                                        $resolvedBizProsCons = \App\Services\ContentTemplateService::resolveBusinessSection(
+                                            $business,
+                                            'profile_pros_cons',
+                                            getCurrentLanguageID()
+                                        );
+                                    }
+                                    $finalBizProsConsH2 = !empty($resolvedBizProsCons['headline']) ? $resolvedBizProsCons['headline'] : $bizProsConsFallbackH2;
+                                    // Always show "pros and cons" - both columns always rendered, no need to strip "cons" from title
+                                    $finalBizProsConsUpper = !empty($resolvedBizProsCons['subtext']) ? $resolvedBizProsCons['subtext'] : (!empty($business->pro_cons_intro) ? $business->pro_cons_intro : null);
                                 }
-                                $finalBizProsConsH2 = !empty($resolvedBizProsCons['headline']) ? $resolvedBizProsCons['headline'] : $bizProsConsFallbackH2;
-                                // Always show "pros and cons" - both columns always rendered, no need to strip "cons" from title
-                                $finalBizProsConsUpper = !empty($resolvedBizProsCons['subtext']) ? $resolvedBizProsCons['subtext'] : (!empty($business->pro_cons_intro) ? $business->pro_cons_intro : null);
                             @endphp
                             <div class="pros-cons-header mb-3">
                                 <h2 style="font-weight: 600; color: #1e3050; font-size: 24px; margin-bottom: {{ !empty($finalBizProsConsUpper) ? '8px' : '16px' }};">
@@ -570,6 +584,37 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 @endif
                             </div>
 
+                            @if($isProsOnly)
+                            @php
+                                $prosOnlyCount = count($aggregatedPros);
+                                $prosGridClass = $prosOnlyCount === 1
+                                    ? 'pros-only-grid pros-only-grid--1'
+                                    : ($prosOnlyCount === 2 ? 'pros-only-grid pros-only-grid--2' : 'pros-only-grid pros-only-grid--3');
+                            @endphp
+                            <div class="card card-bordered" style="border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid #eaeaea;">
+                                <div class="card-body" style="padding: 20px 24px;">
+                                    <p class="card-titles mb-3" style="font-weight: 500 !important; font-size:16px !important; line-height: 1.4;">{{ static_text('pros_label') ?: 'Pros' }}</p>
+                                    <ul class="list-unstyled mb-0 {{ $prosGridClass }}">
+                                        @foreach($aggregatedPros as $pro)
+                                        @php $proDesc = !empty($pro->description) ? $pro->description : 'Explanation and details regarding ' . $pro->text . '.'; @endphp
+                                        <li class="pros-only-item">
+                                            <span style="flex-shrink: 0; font-size: 18px; line-height: 1.3; color: rgb(33, 172, 33) !important;"><i class="fas fa-plus-circle"></i></span>
+                                            <span style="color: #202124; line-height: 1.45; min-width: 0;">{{ $pro->text }}
+                                                <span class="pro-con-info-btn ms-1" tabindex="0" role="button" aria-label="Explanation: {{ e($proDesc) }}">
+                                                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" class="pro-con-info-svg">
+                                                        <circle cx="8" cy="8" r="7" stroke="currentColor" stroke-width="1.4"/>
+                                                        <path d="M8 7V11.5M8 4.5V5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                                                    </svg>
+                                                    <span class="pro-con-tooltip">{{ $proDesc }}</span>
+                                                </span>
+                                                @if($hasUserRatings && isset($pro->review_count))<small class="badge font-weight-normal ms-1" style="background: #f7f9fb; color: #002347; font-weight: 500; font-size: 12px;">from {{ $pro->review_count }} {{ $pro->review_count == 1 ? 'review' : 'reviews' }}</small>@endif
+                                            </span>
+                                        </li>
+                                        @endforeach
+                                    </ul>
+                                </div>
+                            </div>
+                            @else
                             <div class="row g-4 d-none d-md-flex">
                                 {{-- Pros column: always shown as col-md-6 --}}
                                 <div class="col-md-6">
@@ -714,8 +759,37 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     </div>
                                 </div>
                             </div>
+                            @endif
                             @push('styles')
                             <style>
+                                .pros-only-grid {
+                                    display: grid;
+                                    grid-template-columns: minmax(0, 1fr);
+                                    row-gap: 12px;
+                                    column-gap: 24px;
+                                    margin: 0 !important;
+                                    padding: 0 !important;
+                                }
+                                .pros-only-item {
+                                    display: flex;
+                                    align-items: flex-start;
+                                    gap: 8px;
+                                    margin: 0;
+                                    padding: 0;
+                                    min-width: 0;
+                                }
+                                @media (min-width: 768px) {
+                                    .pros-only-grid--2,
+                                    .pros-only-grid--3 {
+                                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                                    }
+                                }
+                                @media (min-width: 992px) {
+                                    .pros-only-grid--3 {
+                                        grid-template-columns: repeat(3, minmax(0, 1fr));
+                                    }
+                                }
+
                                 #prosConsTab .nav-link.active {
                                     color: #1e3050 !important;
                                 }
@@ -2146,6 +2220,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                                     data-bs-parent="#businessFaqAccordion">
                                                                     <div class="accordion-body rich-text-content" style="background-color: #fff;">
                                                                         {!! $translation->answer !!}
+                                                                        @include('partials.faq-rating', ['ratingKey' => 'business:'.$faq->id.':'.$translation->lang_id])
                                                                     </div>
                                                                 </div>
                                                             </div>
@@ -2224,7 +2299,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                             <div class="comparison-box p-3 rounded-3 border h-100 d-flex flex-column justify-content-center"
                                                                 style="background-color: #fff !important; border-radius: 12px !important; border: 1px solid #e2e8f0 !important;">
 
-                                                                <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; column-gap: 10px; width: 100%;">
+                                                                <div class="comparison-box-grid">
 
                                                                     <div class="d-flex align-items-center gap-2" style="min-width: 0;">
                                                                         <div class="top-product-medium-logo flex-shrink-0">
@@ -2247,7 +2322,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                                         </div>
                                                                     </div>
 
-                                                                    <div class="px-2 vs_circle text-muted flex-shrink-0"
+                                                                    <div class="vs_circle text-muted flex-shrink-0"
                                                                         style="font-size: 16px; font-family: sans-serif;">
                                                                         vs
                                                                     </div>
@@ -3477,37 +3552,125 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                             transition: max-height 0.22s ease, opacity 0.2s ease, padding-bottom 0.22s ease, margin-bottom 0.22s ease, border-color 0.22s ease;
                                         }
                                         #stickySidebarNav:not(.is-stuck) .sticky-nav-links {
-                                            margin-top: 0;
+                                            margin-top: 0 !important;
                                         }
                                         #stickySidebarNav.is-stuck .sticky-nav-header {
                                             max-height: 220px;
                                             opacity: 1;
-                                            margin-bottom: 12px !important;
-                                            padding-bottom: 12px !important;
+                                            margin-bottom: 0 !important;
+                                            padding-bottom: 16px !important;
                                             border-bottom-color: #e4e4e4 !important;
                                             pointer-events: auto;
+                                        }
+                                        #stickySidebarNav .sticky-nav-logo {
+                                            display: flex;
+                                            align-items: center;
+                                            gap: 10px;
+                                            text-align: left;
+                                            margin-bottom: 0 !important;
+                                        }
+                                        #stickySidebarNav .sticky-nav-header .btn-orng {
+                                            margin-top: 12px !important;
+                                            margin-bottom: 0 !important;
+                                        }
+                                        #stickySidebarNav .sticky-nav-links {
+                                            margin: 16px 0 !important;
+                                        }
+                                        #stickySidebarNav .sticky-nav-footer {
+                                            margin-top: 0 !important;
+                                            padding-top: 16px !important;
+                                        }
+                                        #stickySidebarNav .sticky-nav-footer .btn-write-review-link {
+                                            border-radius: var(--radius-sm, 8px) !important;
+                                        }
+                                        .comparison-box-grid {
+                                            display: grid;
+                                            grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+                                            align-items: center;
+                                            column-gap: 10px;
+                                            width: 100%;
+                                        }
+                                        @media (min-width: 576px) {
+                                            .comparison-box-grid {
+                                                grid-template-columns: minmax(0, 0.85fr) auto minmax(0, 1.15fr) auto;
+                                            }
+                                        }
+                                        #stickySidebarNav .sticky-nav-logo .top-product-medium-logo {
+                                            width: 50px;
+                                            height: 50px;
+                                            border-radius: 6px;
+                                            flex-shrink: 0;
+                                        }
+                                        #stickySidebarNav .sticky-nav-logo .top-product-medium-logo .business-initial-logo {
+                                            background-color: #D9E7FE;
+                                            color: #007BFF;
+                                            font-size: 26px;
+                                            font-weight: 700;
+                                            border-radius: 6px;
+                                            line-height: 1;
+                                        }
+                                        #stickySidebarNav .sticky-wrap-mf {
+                                            flex: 1 1 0%;
+                                            min-width: 0;
+                                            text-align: left;
+                                        }
+                                        #stickySidebarNav .sticky-nav-title {
+                                            font-size: 22px !important;
+                                            font-weight: 700 !important;
+                                            color: #002347 !important;
+                                            line-height: 1.25 !important;
+                                            margin: 0 0 4px 0 !important;
+                                            text-align: left;
+                                        }
+                                        #stickySidebarNav .sticky-nav-rating {
+                                            display: flex;
+                                            align-items: center;
+                                            gap: 8px !important;
+                                            flex-wrap: wrap;
+                                            margin: 0;
+                                        }
+                                        #stickySidebarNav .sticky-nav-rating .sticky-rate-num {
+                                            font-size: 16px;
+                                            font-weight: 600;
+                                            color: #002347;
+                                            line-height: 1;
+                                        }
+                                        #stickySidebarNav .sticky-nav-rating .rating-star {
+                                            display: inline-flex;
+                                            align-items: center;
+                                            gap: 2px;
+                                            margin-bottom: 0;
+                                            line-height: 1;
+                                        }
+                                        #stickySidebarNav .sticky-nav-rating .rating-star i {
+                                            font-size: 18px !important;
+                                            line-height: 1;
+                                            color: var(--color-primary-orange, #fb5c28) !important;
+                                        }
+                                        #stickySidebarNav .sticky-nav-rating .sticky-rate-count {
+                                            font-size: 14px;
+                                            font-weight: 500;
+                                            color: #334155;
+                                            line-height: 1;
                                         }
                                     </style>
                                     @endpush
                                     <div class="main_feature_lg sticky-sidebar-nav-wrapper d-none d-lg-block">
                                         <div class="feture_box review-breakdown-box sticky-sidebar-nav-card" id="stickySidebarNav">
                                             <div class="sticky-nav-header text-center">
-                                                <div class="sticky-nav-logo mb-2 d-flex align-items-center" style="gap: 10px;">
+                                                <div class="sticky-nav-logo mb-2">
                                                     <div class="top-product-medium-logo">
                                                         <x-business-logo :business="$business" />
                                                     </div>
 
                                                     <div class="sticky-wrap-mf">
-                                                        <p class="sticky-nav-title mb-1"
-                                                            style="font-size: 17px; font-weight: 700; color: #002347;">
+                                                        <p class="sticky-nav-title">
                                                             {{ $business->translations->first()->name ?? '' }}
                                                         </p>
                                                         @if ($averageRating !== null)
-                                                        <div
-                                                            class="rating-group sticky-nav-rating">
-                                                            <span
-                                                                style="">{{ formatRating($averageRating) }}</span>
-                                                            <div class="rating-star" style="">
+                                                        <div class="rating-group sticky-nav-rating">
+                                                            <span class="sticky-rate-num">{{ formatRating($averageRating) }}</span>
+                                                            <div class="rating-star">
                                                                 @for ($i = 1; $i <= 5; $i++)
                                                                     @if ($i <=floor($averageRating))
                                                                     <i class="fas fa-star"></i>
@@ -3519,8 +3682,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                                         @endfor
                                                             </div>
                                                             @if ($hasUserRatings)
-                                                            <span class=""
-                                                                style="">({{ $ratingCount }})</span>
+                                                            <span class="sticky-rate-count">({{ $ratingCount }})</span>
                                                             @endif
                                                         </div>
                                                         @endif
@@ -3592,7 +3754,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                             </div>
 
 
-                                            <div class="sticky-nav-footer pt-3 mt-2 border-top text-center">
+                                            <div class="sticky-nav-footer border-top text-center">
                                                 @auth
                                                 <button type="button"
                                                     onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }} })"
@@ -4320,7 +4482,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
         });
 
         // Submit review via AJAX
-        $('#submitPopupReview').on('click', function(e) {
+        $('#submitPopupReview').on('click', async function(e) {
             e.preventDefault();
 
             const featureId = $('#popupFeatureId').val();
@@ -4333,6 +4495,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
             }
 
             $.ajax({
+                @if(request()->attributes->has('localio.edge'))
+                headers: {'X-CSRF-TOKEN': await window.localioEdgeToken()},
+                @endif
                 url: "{{ route('business.feature.review.store', app()->getLocale()) }}",
                 type: "POST",
                 dataType: "json",

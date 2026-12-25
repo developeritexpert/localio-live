@@ -33,13 +33,100 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
+        if (config('public_pages.disclosure') === true || \App\Services\PublicEdgePages::hasEnabledGroup()) {
+            // Keep Laravel's middleware priority and cache resolver for session locks.
+            $this->app->singleton(\Illuminate\Session\Middleware\StartSession::class,
+                static fn ($app) => new \App\Http\Middleware\DisclosureSession(
+                    $app->make(\Illuminate\Session\SessionManager::class),
+                    static fn () => $app->make(\Illuminate\Contracts\Cache\Factory::class)
+                ));
+            $this->app['events']->listen(RequestHandled::class, [PublicPageCachePolicy::class, 'finalizeDisclosure']);
+        }
+
+        if (\App\Services\PublicEdgePages::hasEnabledGroup()) {
+            $purge = new \App\Services\PublicEdgePurge();
+            $this->app['events']->listen(\Illuminate\Database\Events\QueryExecuted::class, fn ($event) => $purge->observe($event));
+            $this->app['events']->listen([
+                \Illuminate\Database\Events\TransactionCommitted::class,
+                \Illuminate\Database\Events\TransactionRolledBack::class,
+            ], fn ($event) => $purge->boundary($event));
+            $this->app->terminating(fn () => $purge->flush());
+
+            if (\App\Services\PublicEdgePages::isRouteBasedEnabled('business')
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('alternatives')
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('comparisons')
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('business_faqs')
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('reviews')
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('discussions')) {
+                foreach (['saved', 'deleted'] as $event) {
+                    \App\Models\Business::$event(static fn ($model) => $purge->queueBusiness((int) $model->id));
+                    \App\Models\BusinessTranslation::$event(static fn ($model) => $purge->queueBusiness(
+                        (int) $model->business_id,
+                        $model->getOriginal('slug'),
+                        $model->slug,
+                        $model->lang_id ? (int) $model->lang_id : null
+                    ));
+                    \App\Models\Review::$event(static function ($model) use ($purge) {
+                        if ($model->business_id) $purge->queueBusiness((int) $model->business_id);
+                    });
+                    \App\Models\BusinessFaq::$event(static function ($model) use ($purge) {
+                        if ($model->business_id) $purge->queueBusiness((int) $model->business_id);
+                    });
+                }
+            }
+
+            if (\App\Services\PublicEdgePages::isRouteBasedEnabled('category')
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('subcategory')) {
+                foreach (['saved', 'deleted'] as $event) {
+                    \App\Models\Category::$event(static fn ($model) => $purge->queueCategory((int) $model->id));
+                    \App\Models\CategoryTranslation::$event(static fn ($model) => $purge->queueCategory(
+                        (int) $model->category_id,
+                        $model->getOriginal('slug'),
+                        $model->slug,
+                        $model->lang_id ? (int) $model->lang_id : null
+                    ));
+                }
+            }
+        }
+
+        if (config('public_pages.disclosure') === true) {
+            foreach (['saved', 'deleted'] as $event) {
+                \App\Models\PolicyTranslation::$event(static function ($document) {
+                    if (in_array('affiliate-disclosure', [$document->key, $document->getOriginal('key')], true)) {
+                        $document->getConnection()->afterCommit([PublicPageCachePolicy::class, 'purgeDisclosure']);
+                    }
+                });
+            }
+        }
+
         if (config('public_pages.diagnostics') === true) {
-            $this->app['events']->listen(RequestHandled::class, static function (RequestHandled $event) {
-                if ($event->request->getPathInfo() === PublicPageCachePolicy::PILOT && random_int(1, 100) === 1) {
-                    logger()->info('Public page pilot', [
-                        'candidate' => PublicPageCachePolicy::candidateLocale($event->request) !== null,
-                        'blockers' => PublicPageCachePolicy::blockers($event->response),
+            $storagePath = $this->app->storagePath();
+            $this->app['events']->listen(RequestHandled::class, static function (RequestHandled $event) use ($storagePath) {
+                try {
+                    $request = $event->request;
+                    if ($request->getPathInfo() !== PublicPageCachePolicy::PILOT
+                        || !in_array($request->getRealMethod(), ['GET', 'HEAD'], true)
+                        || !PublicPageCachePolicy::shouldLogDiagnostic($storagePath)) {
+                        return;
+                    }
+
+                    $middleware = $request->attributes->get('localio.edge_diag');
+                    $finalize = PublicPageCachePolicy::diagnosePilotFinal($request, $event->response);
+                    $reasons = array_values(array_unique(array_merge(
+                        is_array($middleware) ? ($middleware['reasons'] ?? []) : ['diagnostic_middleware_missing'],
+                        $finalize['reasons']
+                    )));
+
+                    logger()->warning('Public page pilot diagnostic', [
+                        'candidate' => is_array($middleware) ? ($middleware['checks']['candidate_locale_ok'] ?? false) : false,
+                        'middleware_ran' => is_array($middleware),
+                        'blockers' => $finalize['blockers'],
+                        'reasons' => $reasons,
+                        'middleware' => is_array($middleware) ? $middleware['checks'] : null,
+                        'finalize' => $finalize['checks'],
                     ]);
+                } catch (\Throwable) {
+                    // Temporary diagnostics must never affect production responses.
                 }
             });
         }

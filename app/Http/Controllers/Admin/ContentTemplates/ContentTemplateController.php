@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin\ContentTemplates;
 
+use App\Http\Controllers\Admin\Concerns\WindowedPagination;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\Category;
@@ -15,62 +16,166 @@ use Illuminate\Http\Request;
 
 class ContentTemplateController extends Controller
 {
-    /**
-     * Category Content Templates management & overview.
-     */
-    public function categories(Request $request)
+    use WindowedPagination;
+
+    private function resolveTemplateLangContext(Request $request): array
     {
         $lang_id = (int) $request->get('lang_id', session('lang_id', 1));
-        $selectedLanguage = Language::find($lang_id);
+        $selectedLanguage = Language::select('id', 'name', 'lang_code')->find($lang_id);
         if (!$selectedLanguage) {
-            $selectedLanguage = Language::where('lang_code', 'en-us')->first() ?? Language::first();
-            $lang_id = $selectedLanguage ? $selectedLanguage->id : 1;
+            $selectedLanguage = Language::select('id', 'name', 'lang_code')->where('lang_code', 'en-us')->first()
+                ?? Language::select('id', 'name', 'lang_code')->first();
+            $lang_id = $selectedLanguage ? (int) $selectedLanguage->id : 1;
         }
 
-        $languages = Language::where('status', 1)->orderBy('name', 'asc')->get();
-        if ($languages->isEmpty()) {
-            $languages = Language::all();
-        }
-
-        ContentTemplateService::ensureTemplatesExistForLanguage('category', $lang_id);
-
-        $parentCategories = Category::whereNull('parent_id')
-            ->with([
-                'categoryTranslations' => fn($q) => $q->where('lang_id', $lang_id),
-                'subCategories' => function($q) use ($lang_id) {
-                    $q->with(['categoryTranslations' => fn($t) => $t->where('lang_id', $lang_id)]);
-                }
-            ])
-            ->orderBy('id', 'asc')
+        $languages = Language::select('id', 'name', 'lang_code')
+            ->where('status', 1)
+            ->orderBy('name', 'asc')
             ->get();
+        if ($languages->isEmpty()) {
+            $languages = Language::select('id', 'name', 'lang_code')->get();
+        }
 
-        // Load all category assignments for this language
-        $assignments = ContentTemplateAssignment::where('entity_type', 'category')
-            ->where('lang_id', $lang_id)
-            ->whereHas('template', fn($q) => $q->where('section_group', 'category'))
-            ->with('template')
-            ->get()
-            ->groupBy('entity_id');
+        return [$lang_id, $selectedLanguage, $languages, array_values(array_unique([$lang_id, 1]))];
+    }
 
-        // Load all templates for category section
-        $templates = ContentTemplate::where('section_group', 'category')
+    private function loadPaginatedCategoryTemplatesData(Request $request, string $sectionGroup): array
+    {
+        [$lang_id, $selectedLanguage, $languages, $langIds] = $this->resolveTemplateLangContext($request);
+        $perPage = $this->resolvePerPage($request);
+        $search = trim((string) $request->get('search', ''));
+
+        ContentTemplateService::ensureTemplatesExistForLanguage($sectionGroup, $lang_id);
+
+        $catTransCols = ['id', 'category_id', 'lang_id', 'name'];
+        $query = Category::select('id', 'parent_id')
+            ->withCount('subCategories as sub_categories_count')
+            ->with([
+                'categoryTranslations' => fn ($q) => $q->select($catTransCols)->whereIn('lang_id', $langIds),
+            ]);
+
+        if ($search !== '') {
+            // Search across both parents and subcategories directly so matches appear without expanding.
+            $like = '%' . $search . '%';
+            $query->where(function ($outer) use ($langIds, $like, $search) {
+                if (ctype_digit($search)) {
+                    $outer->where('categories.id', (int) $search);
+                }
+                $outer->orWhereHas('categoryTranslations', fn ($tq) => $tq->whereIn('lang_id', $langIds)->where('name', 'like', $like));
+            });
+        } else {
+            // Strictly paginate parent categories only; subcategories lazy-load on click.
+            $query->whereNull('parent_id');
+        }
+
+        $paged = $this->paginateWindowed($query, $perPage, $request);
+        $parentCategories = $paged['paginator'];
+
+        // Only load assignments for the rows actually visible on the current page.
+        $visibleCategoryIds = $parentCategories->getCollection()->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        $assignments = !empty($visibleCategoryIds)
+            ? ContentTemplateAssignment::where('entity_type', 'category')
+                ->whereIn('entity_id', $visibleCategoryIds)
+                ->where('lang_id', $lang_id)
+                ->whereHas('template', fn ($q) => $q->where('section_group', $sectionGroup))
+                ->with('template')
+                ->get()
+                ->groupBy('entity_id')
+            : collect();
+
+        $templates = ContentTemplate::where('section_group', $sectionGroup)
             ->where('lang_id', $lang_id)
             ->orderBy('field_key')
             ->orderBy('option_number')
             ->get()
             ->groupBy('field_key');
 
-        $fieldDefs = ContentTemplateService::CATEGORY_FIELDS;
+        return [
+            'parentCategories' => $parentCategories,
+            'paginationWindow' => $paged['window'],
+            'assignments' => $assignments,
+            'templates' => $templates,
+            'languages' => $languages,
+            'lang_id' => $lang_id,
+            'selectedLanguage' => $selectedLanguage,
+            'perPage' => $perPage,
+            'allowedPerPage' => self::ALLOWED_PER_PAGE,
+            'search' => $search,
+            'sectionGroup' => $sectionGroup,
+        ];
+    }
 
-        return view('Admin.content-templates.categories', compact(
-            'parentCategories',
-            'assignments',
-            'templates',
-            'fieldDefs',
-            'languages',
-            'lang_id',
-            'selectedLanguage'
-        ));
+    /**
+     * Lazy-load subcategories for a single parent category (20 per chunk, zero COUNT(*)).
+     */
+    public function categorySubcategories(Request $request, int $parentId)
+    {
+        $sectionGroup = (string) $request->get('section_group', 'category');
+        $fieldMap = [
+            'category' => ContentTemplateService::CATEGORY_FIELDS,
+            'category_faqs' => ContentTemplateService::CATEGORY_FAQ_FIELDS,
+            'category_discussions' => ContentTemplateService::CATEGORY_DISCUSSIONS_FIELDS,
+            'comparison' => ContentTemplateService::COMPARISON_FIELDS,
+        ];
+        abort_unless(isset($fieldMap[$sectionGroup]), 400);
+
+        $fieldDefs = $fieldMap[$sectionGroup];
+        [$lang_id, , , $langIds] = $this->resolveTemplateLangContext($request);
+        $catTransCols = ['id', 'category_id', 'lang_id', 'name'];
+
+        $parent = Category::select('id', 'parent_id')
+            ->with(['categoryTranslations' => fn ($q) => $q->select($catTransCols)->whereIn('lang_id', $langIds)])
+            ->findOrFail($parentId);
+
+        $pTrans = $parent->categoryTranslations->where('lang_id', $lang_id)->first()
+            ?? $parent->categoryTranslations->where('lang_id', 1)->first()
+            ?? $parent->categoryTranslations->first();
+        $parentName = $pTrans?->name ?? ('Category #' . $parent->id);
+
+        $page = max(1, (int) $request->get('page', 1));
+        $subs = Category::select('id', 'parent_id')
+            ->where('parent_id', $parentId)
+            ->with(['categoryTranslations' => fn ($q) => $q->select($catTransCols)->whereIn('lang_id', $langIds)])
+            ->orderBy('id', 'asc')
+            ->simplePaginate(20, ['*'], 'page', $page);
+
+        $subIds = $subs->getCollection()->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $assignments = !empty($subIds)
+            ? ContentTemplateAssignment::where('entity_type', 'category')
+                ->whereIn('entity_id', $subIds)
+                ->where('lang_id', $lang_id)
+                ->whereHas('template', fn ($q) => $q->where('section_group', $sectionGroup))
+                ->with('template')
+                ->get()
+                ->groupBy('entity_id')
+            : collect();
+
+        $html = view('Admin.content-templates.partials.category-sub-rows', [
+            'subCategories' => $subs,
+            'parentId' => $parentId,
+            'parentName' => $parentName,
+            'lang_id' => $lang_id,
+            'fieldDefs' => $fieldDefs,
+            'assignments' => $assignments,
+        ])->render();
+
+        return response()->json([
+            'html' => $html,
+            'has_more' => $subs->hasMorePages(),
+            'next_page' => $subs->hasMorePages() ? $page + 1 : null,
+        ]);
+    }
+
+    /**
+     * Category Content Templates management & overview.
+     */
+    public function categories(Request $request)
+    {
+        $data = $this->loadPaginatedCategoryTemplatesData($request, 'category');
+        $data['fieldDefs'] = ContentTemplateService::CATEGORY_FIELDS;
+
+        return view('Admin.content-templates.categories', $data);
     }
 
     /**
@@ -78,55 +183,10 @@ class ContentTemplateController extends Controller
      */
     public function categoriesFaqs(Request $request)
     {
-        $lang_id = (int) $request->get('lang_id', session('lang_id', 1));
-        $selectedLanguage = Language::find($lang_id);
-        if (!$selectedLanguage) {
-            $selectedLanguage = Language::where('lang_code', 'en-us')->first() ?? Language::first();
-            $lang_id = $selectedLanguage ? $selectedLanguage->id : 1;
-        }
+        $data = $this->loadPaginatedCategoryTemplatesData($request, 'category_faqs');
+        $data['fieldDefs'] = ContentTemplateService::CATEGORY_FAQ_FIELDS;
 
-        $languages = Language::where('status', 1)->orderBy('name', 'asc')->get();
-        if ($languages->isEmpty()) {
-            $languages = Language::all();
-        }
-
-        ContentTemplateService::ensureTemplatesExistForLanguage('category_faqs', $lang_id);
-
-        $parentCategories = Category::whereNull('parent_id')
-            ->with([
-                'categoryTranslations' => fn($q) => $q->where('lang_id', $lang_id),
-                'subCategories' => function($q) use ($lang_id) {
-                    $q->with(['categoryTranslations' => fn($t) => $t->where('lang_id', $lang_id)]);
-                }
-            ])
-            ->orderBy('id', 'asc')
-            ->get();
-
-        $assignments = ContentTemplateAssignment::where('entity_type', 'category')
-            ->where('lang_id', $lang_id)
-            ->whereHas('template', fn($q) => $q->where('section_group', 'category_faqs'))
-            ->with('template')
-            ->get()
-            ->groupBy('entity_id');
-
-        $templates = ContentTemplate::where('section_group', 'category_faqs')
-            ->where('lang_id', $lang_id)
-            ->orderBy('field_key')
-            ->orderBy('option_number')
-            ->get()
-            ->groupBy('field_key');
-
-        $fieldDefs = ContentTemplateService::CATEGORY_FAQ_FIELDS;
-
-        return view('Admin.content-templates.categories-faqs', compact(
-            'parentCategories',
-            'assignments',
-            'templates',
-            'fieldDefs',
-            'languages',
-            'lang_id',
-            'selectedLanguage'
-        ));
+        return view('Admin.content-templates.categories-faqs', $data);
     }
 
     /**
@@ -265,54 +325,12 @@ class ContentTemplateController extends Controller
 
     private function genericCategoryView(Request $request, $sectionGroup, $fieldDefs, $title)
     {
-        $lang_id = (int) $request->get('lang_id', session('lang_id', 1));
-        $selectedLanguage = Language::find($lang_id);
-        if (!$selectedLanguage) {
-            $selectedLanguage = Language::where('lang_code', 'en-us')->first() ?? Language::first();
-            $lang_id = $selectedLanguage ? $selectedLanguage->id : 1;
-        }
+        $data = $this->loadPaginatedCategoryTemplatesData($request, $sectionGroup);
+        $data['fieldDefs'] = $fieldDefs;
+        $data['title'] = $title;
+        $data['sectionGroup'] = $sectionGroup;
 
-        $languages = Language::where('status', 1)->orderBy('name', 'asc')->get();
-        if ($languages->isEmpty()) {
-            $languages = Language::all();
-        }
-
-        ContentTemplateService::ensureTemplatesExistForLanguage($sectionGroup, $lang_id);
-
-        $parentCategories = Category::whereNull('parent_id')
-            ->with([
-                'categoryTranslations' => fn($q) => $q->where('lang_id', $lang_id),
-                'subCategories' => function($q) use ($lang_id) {
-                    $q->with(['categoryTranslations' => fn($t) => $t->where('lang_id', $lang_id)]);
-                }
-            ])
-            ->orderBy('id', 'asc')
-            ->get();
-
-        $assignments = ContentTemplateAssignment::where('entity_type', 'category')
-            ->where('lang_id', $lang_id)
-            ->with('template')
-            ->get()
-            ->groupBy('entity_id');
-
-        $templates = ContentTemplate::where('section_group', $sectionGroup)
-            ->where('lang_id', $lang_id)
-            ->orderBy('field_key')
-            ->orderBy('option_number')
-            ->get()
-            ->groupBy('field_key');
-
-        return view('Admin.content-templates.generic-category', compact(
-            'parentCategories',
-            'assignments',
-            'templates',
-            'fieldDefs',
-            'languages',
-            'lang_id',
-            'selectedLanguage',
-            'title',
-            'sectionGroup'
-        ));
+        return view('Admin.content-templates.generic-category', $data);
     }
 
     private function genericBusinessView(Request $request, $sectionGroup, $fieldDefs, $title)

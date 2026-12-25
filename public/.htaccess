@@ -93,6 +93,11 @@
     ExpiresByType text/javascript "access plus 1 year"
 
     ExpiresDefault "access plus 2 days"
+
+    # Keep exact edge pilots private browser policy through internal rewrites.
+    <If "%{THE_REQUEST} =~ m#\s/en-us(?:/(?:affiliate-disclosure|gamehoster(?:/alternatives|/comparisons)?|web-hosting(?:/ddos-protection)?|game-server-hosting|categories|top-rated|privacy-policy|game-server-hosting-comparison/gamehoster-vs-greybull))?[?\s]#">
+        ExpiresActive Off
+    </If>
 </IfModule>
 
 <IfModule mod_headers.c>
