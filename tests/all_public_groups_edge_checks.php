@@ -1,0 +1,275 @@
+<?php
+
+// php tests/all_public_groups_edge_checks.php -- isolated local test, no .env, no external traffic.
+use App\Services\PublicEdgePages as Pages;
+use App\Services\PublicEdgePurge;
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+
+if (PHP_SAPI !== 'cli') exit;
+require __DIR__ . '/../vendor/autoload.php';
+
+function assertAll(bool $cond, string $label): void
+{
+    if (!$cond) {
+        fwrite(STDERR, "FAIL: {$label}\n");
+        exit(1);
+    }
+}
+
+$dir = sys_get_temp_dir() . '/all-edge-' . bin2hex(random_bytes(8));
+mkdir($dir, 0700);
+register_shutdown_function(fn () => (new Illuminate\Filesystem\Filesystem)->deleteDirectory($dir));
+
+$app = require __DIR__ . '/../bootstrap/app.php';
+$app->useEnvironmentPath($dir);
+$app->useStoragePath($dir);
+$app->afterBootstrapping(Illuminate\Foundation\Bootstrap\LoadConfiguration::class, function ($app) use ($dir) {
+    $app->instance('env', 'local');
+    // Every group must default to false.
+    foreach (Pages::ROUTE_BASED_GROUPS as $g) {
+        assertAll(config("public_pages.groups.{$g}.enabled") === false, "Group {$g} must default to false");
+    }
+    config([
+        'app.key' => 'base64:' . base64_encode(random_bytes(32)),
+        'app.debug' => false,
+        'logging.default' => 'null',
+        'public_pages.zone' => str_repeat('c', 32),
+        'public_pages.purge_token' => 'simulated-all-groups-token-123456',
+        'public_pages.ttl' => 300, // Verify 300s is supported
+        'database.default' => 'sqlite',
+        'database.connections.sqlite.database' => ':memory:',
+        'database.connections.sqlite.url' => null,
+        'session.driver' => 'file',
+        'session.files' => $dir,
+        'cache.default' => 'array',
+        'view.compiled' => $dir,
+    ]);
+});
+
+$kernel = $app->make(Kernel::class);
+$base = 'https://localio.com';
+$app->instance('request', Request::create($base));
+$kernel->bootstrap();
+Http::preventStrayRequests();
+Http::fake(['https://api.cloudflare.com/*' => Http::response(['success' => true], 200)]);
+
+assertAll(Pages::ttl() === 300, 'TTL 300 must be accepted');
+config(['public_pages.ttl' => 301]);
+assertAll(Pages::ttl() === null, 'TTL > 300 must be rejected');
+config(['public_pages.ttl' => 300]);
+
+$makeReq = static function (string $path, string $action, array $headers = []) use ($base): Request {
+    $req = Request::create($base . $path, 'GET', [], [], [], ['HTTP_ACCEPT' => 'text/html']);
+    foreach ($headers as $k => $v) $req->headers->set($k, $v);
+    $route = new Route('GET', '{locale}/{rest?}', ['controller' => 'Controller@' . $action, 'uses' => 'Controller@' . $action]);
+    $route->where('rest', '.*')->bind($req);
+    $req->setRouteResolver(fn () => $route);
+    return $req;
+};
+
+// Enable ALL 15 groups and verify route matching across multiple locales, 3-/4-/5-level URLs, pagination.
+foreach (Pages::ROUTE_BASED_GROUPS as $g) {
+    config(["public_pages.groups.{$g}" => ['enabled' => true, 'paths' => '']]);
+}
+
+$positiveCases = [
+    ['/en-us', 'home', 'home'],
+    ['/de-de', 'home', 'home'],
+    ['/en-us/top-rated', 'topRatedProduct', 'top'],
+    ['/en-us/top-rated/2', 'topRatedProduct', 'top'],
+    ['/en-us/top-rated/web-hosting', 'topRatedProduct', 'top'],
+    ['/en-us/top-rated/web-hosting/2', 'topRatedProduct', 'top'],
+    ['/en-us/categories', 'index', 'categories'],
+    ['/en-us/web-hosting', 'resolveSlug', 'business'], // polymorphic; safe() resolves category/subcategory
+    ['/en-us/web-hosting/2', 'categoryDetail', 'category'],
+    ['/en-us/web-hosting/free-ssl', 'handleBusinessSubPage', 'feature'],
+    ['/en-us/web-hosting/free-ssl/2', 'categoryFeaturePage', 'feature'],
+    ['/en-us/web-hosting/vps-hosting/ssd-storage', 'subCategoryFeatureDetail', 'feature'],
+    ['/en-us/web-hosting/vps-hosting/ssd-storage/2', 'subCategoryFeatureDetail', 'feature'],
+    ['/pt-br/hostgator/alternatives', 'handleBusinessSubPage', 'alternatives'],
+    ['/pt-br/hostgator/alternatives/2', 'businessAlternatives', 'alternatives'],
+    ['/it-it/hostgator/comparisons', 'allBusinessComparisons', 'comparisons'],
+    ['/en-us/web-hosting-comparison/hostgator-vs-bluehost', 'productComparisonSeo', 'pair'],
+    ['/en-us/privacy-policy', 'privacyPolicy', 'legal'],
+    ['/en-us/terms-of-service', 'termsCondtion', 'legal'],
+    ['/en-us/cookie-policy', 'cookiePolicy', 'legal'],
+    ['/en-us/community-guidelines', 'communityGuidelines', 'legal'],
+    ['/en-us/copyright-dmca-policy', 'copyrightDmcaPolicy', 'legal'],
+    ['/en-us/legal-notice', 'legalNotice', 'legal'],
+    ['/en-us/hostgator/faqs', 'handleBusinessSubPage', 'business_faqs'],
+    ['/en-us/hostgator/reviews', 'handleBusinessSubPage', 'reviews'],
+    ['/en-us/hostgator/discussions', 'handleBusinessSubPage', 'discussions'],
+    ['/en-us/about-localio', 'whoWeAre', 'static'],
+    ['/en-us/help-center', 'helpCenter', 'static'],
+    ['/en-us/blog', 'blog', 'static'],
+    ['/en-us/expert-guides', 'expertGuide', 'static'],
+    ['/en-us/expert-guides/hosting/best-shared', 'expertGuideArticle', 'static'],
+    ['/en-us/vendor-get-listed', 'vendorGetListed', 'static'],
+    ['/en-us/vendor-how-it-works', 'vendorHowItWork', 'static'],
+    ['/en-us/vendor-help', 'vendorHelp', 'static'],
+];
+
+foreach ($positiveCases as [$path, $action, $expected]) {
+    $actual = Pages::candidate($makeReq($path, $action));
+    assertAll($actual === $expected, "Expected {$expected} for {$path} ({$action}), got " . var_export($actual, true));
+}
+
+// Excluded / unsafe / malformed URLs MUST return null
+$negativeCases = [
+    ['/en-us/login', 'index'],
+    ['/en-us/sign-in', 'index'],
+    ['/en-us/register', 'index'],
+    ['/en-us/admin-dashboard', 'index'],
+    ['/en-us/user-dashboard', 'userAccount'],
+    ['/en-us/vendor-overview', 'dash'],
+    ['/en-us/go/hostgator', 'goBusiness'],
+    ['/en-us/site-search', 'index'],
+    ['/en-us/claim-business', 'index'],
+    ['/en-us/write-review', 'writeReviewPage'],
+    ['/en-us/refresh-csrf', 'index'],
+    ['/en-us/hostgator/pricing', 'businessPricing'],
+    ['/en-us/hostgator/plans-pricing', 'businessPricing'],
+    ['/en-us/top-rated/faqs', 'topRatedFaq'],
+    ['/en-us/top-rated/discussions', 'topRatedDiscussions'],
+    ['/en-us/affiliate-disclosure', 'affiliateDisclosure'], // pilot handled separately
+    ['/en-us/UPPERCASE', 'resolveSlug'],
+    ['/en-us/trailing/', 'resolveSlug'],
+    ['/en-us/has%20space', 'resolveSlug'],
+    ['/en-us/a/b/c/d/e/f', 'resolveSlug'],
+    ['/en-us/12345', 'resolveSlug'],
+];
+
+foreach ($negativeCases as [$path, $action]) {
+    assertAll(Pages::candidate($makeReq($path, $action)) === null, "Unsafe/excluded URL must NOT qualify: {$path}");
+}
+
+// Private headers & query string bypass
+assertAll(Pages::candidate($makeReq('/en-us/web-hosting/free-ssl', 'handleBusinessSubPage', ['Cookie' => 'laravel_session=1'])) === null, 'Cookie bypass on feature');
+assertAll(Pages::candidate($makeReq('/en-us/web-hosting/free-ssl', 'handleBusinessSubPage', ['Authorization' => 'Bearer x'])) === null, 'Auth bypass on feature');
+assertAll(Pages::candidate($makeReq('/en-us/web-hosting/free-ssl', 'handleBusinessSubPage', ['X-Forwarded-Host' => 'evil.test'])) === null, 'Bad XFH bypass on feature');
+
+// Targeted category purge + memoization across 117 locales
+DB::statement('create table languages (id integer primary key, lang_code text, status integer)');
+DB::statement('create table category_translations (id integer primary key, category_id integer, lang_id integer, slug text)');
+DB::table('languages')->insert([
+    ['id' => 1, 'lang_code' => 'en-us', 'status' => 1],
+    ['id' => 2, 'lang_code' => 'de-de', 'status' => 1],
+]);
+DB::table('category_translations')->insert([
+    ['id' => 1, 'category_id' => 7, 'lang_id' => 1, 'slug' => 'web-hosting'],
+    ['id' => 2, 'category_id' => 7, 'lang_id' => 2, 'slug' => 'webhosting'],
+]);
+
+$purge = new PublicEdgePurge();
+DB::flushQueryLog();
+DB::enableQueryLog();
+$purge->queueCategory(7);
+$purge->queueCategory(7);
+$catQ = count(array_filter(DB::getQueryLog(), fn ($q) => str_contains($q['query'], 'category_translations')));
+assertAll($catQ === 1, "category_translations must be memoized (1 query), got {$catQ}");
+$purge->flush();
+$files = Http::recorded()->last()[0]['files'];
+assertAll(in_array($base . '/en-us/web-hosting', $files, true) && in_array($base . '/de-de/webhosting', $files, true),
+    'Category purge must include both localized slugs');
+
+// Benchmark candidate() overhead (1,000 calls on 4-level feature route)
+$sampleReq = $makeReq('/en-us/web-hosting/vps-hosting/ssd-storage', 'subCategoryFeatureDetail');
+$t0 = hrtime(true);
+for ($i = 0; $i < 1000; $i++) {
+    Pages::candidate($sampleReq);
+}
+$elapsedMs = (hrtime(true) - $t0) / 1e6;
+
+// --- Actual response validation tests (safe()) ---
+$buildHtml = static function (string $path, array $widgets = []): string {
+    $snaps = '';
+    foreach ($widgets as $w) {
+        $snaps .= 'wire:snapshot="' . htmlspecialchars(json_encode($w), ENT_QUOTES) . '" ';
+    }
+    return '<link rel="canonical" href="https://localio.com' . $path . '">'
+        . '<meta name="csrf-token" content="">'
+        . 'window.userId = null; window.userId = null; window.userTrackToken = null; '
+        . 'data-csrf="" name="_token" value="" ' . $snaps;
+};
+$prepReq = static function (string $path, string $action, array $attrs = []) use ($makeReq): Request {
+    $r = $makeReq($path, $action);
+    $r->setLaravelSession(session()->driver());
+    $r->session()->put(['lang_id' => 1, 'lang_code' => 'en-us']);
+    app()->setLocale('en-us');
+    foreach ($attrs as $k => $v) $r->attributes->set($k, $v);
+    return $r;
+};
+$mkCat = static function (string $slug, ?int $parentId = null, int $status = 1, int $tStatus = 1, int $langId = 1) {
+    $c = new App\Models\Category();
+    $c->parent_id = $parentId;
+    $c->status = $status;
+    $c->target_category_id = null;
+    $c->setRelation('translations', (object) ['slug' => $slug, 'status' => $tStatus, 'lang_id' => $langId]);
+    return $c;
+};
+$mkFeat = static function (string $slug, string $status = 'active', int $langId = 1) {
+    $f = new App\Models\Feature();
+    $f->status = $status;
+    $f->setRelation('translations', collect([(object) ['slug' => $slug, 'name' => $slug, 'lang_id' => $langId]]));
+    return $f;
+};
+$mkBiz = static function (string $slug, int $status = 1, int $tStatus = 1, int $langId = 1) {
+    $b = new App\Models\Business();
+    $b->status = $status;
+    $b->setRelation('translations', collect([(object) ['slug' => $slug, 'status' => $tStatus, 'lang_id' => $langId]]));
+    return $b;
+};
+$mkRes = static function (string $path, string $viewName, array $data = [], array $widgets = []) use ($buildHtml): Illuminate\Http\Response {
+    $res = new Illuminate\Http\Response($buildHtml($path, $widgets), 200, ['Content-Type' => 'text/html']);
+    $res->original = view()->make($viewName, $data);
+    return $res;
+};
+
+// 1. Feature response validation MUST fail closed when edge.feature is missing/inactive/wrong slug/wrong hierarchy
+$fPath = '/en-us/web-hosting/free-ssl';
+$fView = 'User.category.category_detail';
+$fReqOk = $prepReq($fPath, 'handleBusinessSubPage', ['edge.category' => $mkCat('web-hosting'), 'edge.feature' => $mkFeat('free-ssl')]);
+assertAll(Pages::safe($fReqOk, $mkRes($fPath, $fView, ['category' => $mkCat('web-hosting')]), 'feature') === true, 'Valid feature passes safe()');
+$fReqNoFeat = $prepReq($fPath, 'handleBusinessSubPage', ['edge.category' => $mkCat('web-hosting')]);
+assertAll(Pages::safe($fReqNoFeat, $mkRes($fPath, $fView, ['category' => $mkCat('web-hosting')]), 'feature') === false, 'Missing edge.feature MUST fail closed');
+$fReqInactive = $prepReq($fPath, 'handleBusinessSubPage', ['edge.category' => $mkCat('web-hosting'), 'edge.feature' => $mkFeat('free-ssl', 'inactive')]);
+assertAll(Pages::safe($fReqInactive, $mkRes($fPath, $fView, ['category' => $mkCat('web-hosting')]), 'feature') === false, 'Inactive feature MUST fail closed');
+$fReqWrongLang = $prepReq($fPath, 'handleBusinessSubPage', ['edge.category' => $mkCat('web-hosting'), 'edge.feature' => $mkFeat('free-ssl', 'active', 2)]);
+assertAll(Pages::safe($fReqWrongLang, $mkRes($fPath, $fView, ['category' => $mkCat('web-hosting')]), 'feature') === false, 'Wrong-locale feature translation MUST fail closed');
+$subFPath = '/en-us/web-hosting/vps-hosting/ssd-storage/2';
+$subFReqBadParent = $prepReq($subFPath, 'subCategoryFeatureDetail', ['edge.category' => $mkCat('vps-hosting', null), 'edge.feature' => $mkFeat('ssd-storage')]);
+assertAll(Pages::safe($subFReqBadParent, $mkRes($subFPath, $fView, ['category' => $mkCat('vps-hosting', null)]), 'feature') === false, 'Subcategory feature with parent_id=null MUST fail closed');
+$subFReqOk = $prepReq($subFPath, 'subCategoryFeatureDetail', ['edge.category' => $mkCat('vps-hosting', 1), 'edge.feature' => $mkFeat('ssd-storage')]);
+assertAll(Pages::safe($subFReqOk, $mkRes($subFPath, $fView, ['category' => $mkCat('vps-hosting', 1)]), 'feature') === true, 'Valid 5-segment subcategory feature page passes safe()');
+
+// 2. Business FAQs, Reviews, Discussions explicit entity + translation validation
+$faqPath = '/en-us/hostgator/faqs';
+assertAll(Pages::safe($prepReq($faqPath, 'handleBusinessSubPage'), $mkRes($faqPath, 'User.product.business_faqs', ['business' => $mkBiz('hostgator')]), 'business_faqs') === true, 'Valid business FAQ passes');
+assertAll(Pages::safe($prepReq($faqPath, 'handleBusinessSubPage'), $mkRes($faqPath, 'User.product.business_faqs', []), 'business_faqs') === false, 'Missing business entity on FAQ fails closed');
+assertAll(Pages::safe($prepReq($faqPath, 'handleBusinessSubPage'), $mkRes($faqPath, 'User.product.business_faqs', ['business' => $mkBiz('hostgator', 0)]), 'business_faqs') === false, 'Unpublished business on FAQ fails closed');
+$revPath = '/en-us/hostgator/reviews';
+assertAll(Pages::safe($prepReq($revPath, 'handleBusinessSubPage'), $mkRes($revPath, 'User.review.user_review2', ['business' => $mkBiz('hostgator')]), 'reviews') === true, 'Valid business reviews passes');
+assertAll(Pages::safe($prepReq($revPath, 'handleBusinessSubPage'), $mkRes($revPath, 'User.review.user_review2', ['business' => $mkBiz('hostgator', 1, 0)]), 'reviews') === false, 'Unpublished translation on reviews fails closed');
+$discPath = '/en-us/web-hosting/discussions';
+assertAll(Pages::safe($prepReq($discPath, 'handleBusinessSubPage'), $mkRes($discPath, 'User.category.category_discussions', ['category' => $mkCat('web-hosting')]), 'discussions') === true, 'Valid category discussions passes');
+assertAll(Pages::safe($prepReq($discPath, 'handleBusinessSubPage'), $mkRes($discPath, 'User.category.category_discussions', ['category' => $mkCat('web-hosting', null, 1, 1, 2)]), 'discussions') === false, 'Wrong-locale category discussions fails closed');
+// User-specific interaction state in Livewire snapshot must block caching
+$dirtySnap = ['memo' => ['path' => 'en-us/hostgator/reviews', 'locale' => 'en-us', 'name' => 'wishlist'], 'data' => ['isInWishlist' => true]];
+assertAll(Pages::safe($prepReq($revPath, 'handleBusinessSubPage'), $mkRes($revPath, 'User.review.user_review2', ['business' => $mkBiz('hostgator')], [$dirtySnap]), 'reviews') === false, 'User-specific wishlist state MUST block caching');
+
+// 3. Polymorphic independent flag matrix (category/subcategory pagination & disabled group preserves normal session)
+DB::statement('create table categories (id integer primary key, parent_id integer)');
+DB::table('categories')->insert([['id' => 7, 'parent_id' => null], ['id' => 8, 'parent_id' => 7]]);
+DB::table('category_translations')->insert(['id' => 3, 'category_id' => 8, 'lang_id' => 1, 'slug' => 'vps-hosting']);
+config(['public_pages.groups.category.enabled' => false, 'public_pages.groups.subcategory.enabled' => true, 'public_pages.groups.business.enabled' => false]);
+assertAll(Pages::candidate($makeReq('/en-us/web-hosting', 'resolveSlug')) === null, 'Parent category stays null (normal session) when only subcategory enabled');
+assertAll(Pages::candidate($makeReq('/en-us/web-hosting/2', 'categoryDetail')) === null, 'Parent category pagination stays null when only subcategory enabled');
+assertAll(Pages::candidate($makeReq('/en-us/vps-hosting', 'resolveSlug')) === 'subcategory', 'Subcategory qualifies when subcategory enabled');
+assertAll(Pages::candidate($makeReq('/en-us/vps-hosting/2', 'categoryDetail')) === 'subcategory', 'Subcategory pagination qualifies when subcategory enabled');
+assertAll(Pages::candidate($makeReq('/en-us/some-biz', 'resolveSlug')) === null, 'Business stays null when business disabled');
+
+printf("PASS all 15 public groups + response safety + polymorphic matrix (1000x candidate() = %.2f ms / %.4f ms per req)\n", $elapsedMs, $elapsedMs / 1000);
