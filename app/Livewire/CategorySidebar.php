@@ -13,11 +13,13 @@ class CategorySidebar extends Component
     public $selectedCategoryId = null;
     public $subCategories = [];
     public $categoriesContents;
+    public $headerImage = null;
 
-    public function mount($categories, $categoriesContents = [])
+    public function mount($categories, $categoriesContents = [], $headerImage = null)
     {
         $this->categories = $categories;
         $this->categoriesContents = $categoriesContents;
+        $this->headerImage = $headerImage;
 
         $this->selectAllCategories();
     }
@@ -36,7 +38,8 @@ class CategorySidebar extends Component
             ->whereHas('translations', function ($q) use ($lang_id) {
                 $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
             })
-            ->with($this->boxTranslations($lang_id))
+            ->select('id', 'parent_id', 'category_icon')
+            ->with(array_merge($this->boxTranslations($lang_id), ['iconMedia:id,dir_path,file_name']))
             ->get();
 
         $this->subCategories = $this->withTopBusinesses($parents, $lang_id, $country_id);
@@ -58,7 +61,8 @@ class CategorySidebar extends Component
             ->whereHas('translations', function ($q) use ($lang_id) {
                 $q->where('lang_id', $lang_id)->whereNotNull('name')->where('name', '!=', '');
             })
-            ->with($this->boxTranslations($lang_id))
+            ->select('id', 'parent_id', 'category_icon')
+            ->with(array_merge($this->boxTranslations($lang_id), ['iconMedia:id,dir_path,file_name']))
             ->get();
 
         $this->subCategories = $this->withTopBusinesses($categories, $lang_id, $country_id);
@@ -164,6 +168,31 @@ class CategorySidebar extends Component
             }
         }
 
+        // Load published, localized subcategory shortcut pills for all boxes in ONE query.
+        $shortcutMap = [];
+        if ($children->isNotEmpty()) {
+            $childIds = $children->pluck('id')->all();
+            $childTrans = DB::table('category_translations')
+                ->whereIntegerInRaw('category_id', $childIds)
+                ->where('lang_id', $lang_id)
+                ->whereNotNull('name')
+                ->where('name', '!=', '')
+                ->whereNotNull('slug')
+                ->where('slug', '!=', '')
+                ->get(['category_id', 'name', 'slug'])
+                ->keyBy('category_id');
+
+            foreach ($children as $child) {
+                $tr = $childTrans->get($child->id);
+                if ($tr) {
+                    $shortcutMap[(int) $child->parent_id][] = [
+                        'name' => $tr->name,
+                        'slug' => $tr->slug,
+                    ];
+                }
+            }
+        }
+
         // Hydrate each winning business once, even when it appears in several boxes.
         $cards = Business::hydrate(array_values($selectedRows))->load([
             'translations' => fn ($q) => $q->select('id', 'business_id', 'lang_id', 'name', 'slug')
@@ -171,6 +200,7 @@ class CategorySidebar extends Component
         ])->keyBy('id');
         foreach ($categories as $category) {
             $category->top_businesses = $selections[$category->id]->map(fn ($id) => $cards[$id]);
+            $category->shortcut_subcategories = array_slice($shortcutMap[(int) $category->id] ?? [], 0, 6);
         }
 
         return $categories;

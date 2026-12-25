@@ -279,7 +279,7 @@
     </div>
 </section> --}}
 
-@livewire('category-sidebar', ['categories' => $categories, 'categoriesContents' => $categoriesContents])
+@livewire('category-sidebar', ['categories' => $categories, 'categoriesContents' => $categoriesContents, 'headerImage' => $headerImage])
 
 {{-- <section class="sfwr_sec light p_120">
     <div class="container">

@@ -507,6 +507,34 @@
                             </div>
                         </div>
 
+                        <!-- Category Icon (SVG / Image) for All Categories page & sidebar -->
+                        <div class="col-md-12 pointer-mutable-section">
+                            <div class="card card-bordered p-3 mb-3 bg-light" style="border-radius: 8px;">
+                                <div class="form-group mb-0">
+                                    <label class="form-label fw-bold" for="category_icon">Category Icon (SVG / Image) <span class="pointer-inactive-badge"><em class="icon ni ni-info-fill me-1"></em>Not Used (Inherited from Target)</span></label>
+                                    <div class="form-control-wrap">
+                                        <div class="form-file">
+                                            <input type="file" class="form-file-input" id="category_icon" name="category_icon" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp">
+                                            <label class="form-file-label" for="category_icon">Choose SVG or image icon</label>
+                                        </div>
+                                    </div>
+                                    <small class="text-muted d-block mt-1">Displayed next to this category on the All Categories page and sidebar. SVG files are automatically sanitized on upload. Max 2 MB.</small>
+                                    @if(!empty($category_icon_url))
+                                        <div class="d-flex align-items-center gap-3 mt-2">
+                                            <img src="{{ $category_icon_url }}" alt="Category Icon" style="width: 40px; height: 40px; object-fit: contain; background: #fff; padding: 5px; border: 1px solid #e2e8f0; border-radius: 6px;">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" name="remove_category_icon" value="1" id="remove_category_icon">
+                                                <label class="form-check-label text-danger small" for="remove_category_icon">Remove current icon</label>
+                                            </div>
+                                        </div>
+                                    @endif
+                                    @error('category_icon')
+                                        <div class="error text-danger mt-1">{{ $message }}</div>
+                                    @enderror
+                                </div>
+                            </div>
+                        </div>
+
                         <div class="col-md-12 pointer-mutable-section">
                             <div class="form-group">
                                 <label class="form-label" for="top_rated_image">Top-Rated SVG Graphic (300x100) <span class="pointer-inactive-badge"><em class="icon ni ni-info-fill me-1"></em>Not Used (Inherited from Target)</span></label>
