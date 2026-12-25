@@ -98,7 +98,9 @@ assertRouteEdge(Pages::candidate($makeReq('/en-us/top-rated/web-hosting/2', 'top
 assertRouteEdge(Pages::candidate($makeReq('/en-us/top-rated/2', 'topRatedProduct')) === 'top', 'top-rated page qualifies');
 assertRouteEdge(Pages::candidate($makeReq('/en-us/top-rated/wrong', 'resolveSlug')) === null, 'Wrong controller rejected for top');
 
-// Create category_translations table to verify polymorphic category vs business handling
+// Create categories + category_translations tables to verify polymorphic category vs business handling
+DB::statement('create table categories (id integer primary key, parent_id integer)');
+DB::statement('insert into categories values (10, null)');
 DB::statement('create table category_translations (id integer primary key, category_id integer, lang_id integer, slug text)');
 DB::statement('insert into category_translations values (1, 10, 1, "web-hosting")');
 

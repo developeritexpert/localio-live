@@ -53,8 +53,11 @@ class RouteServiceProvider extends ServiceProvider
             $this->app->terminating(fn () => $purge->flush());
 
             if (\App\Services\PublicEdgePages::isRouteBasedEnabled('business')
-                || \App\Services\PublicEdgePages::isRouteBasedEnabled('home')
-                || \App\Services\PublicEdgePages::isRouteBasedEnabled('top')) {
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('alternatives')
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('comparisons')
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('business_faqs')
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('reviews')
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('discussions')) {
                 foreach (['saved', 'deleted'] as $event) {
                     \App\Models\Business::$event(static fn ($model) => $purge->queueBusiness((int) $model->id));
                     \App\Models\BusinessTranslation::$event(static fn ($model) => $purge->queueBusiness(
@@ -69,6 +72,19 @@ class RouteServiceProvider extends ServiceProvider
                     \App\Models\BusinessFaq::$event(static function ($model) use ($purge) {
                         if ($model->business_id) $purge->queueBusiness((int) $model->business_id);
                     });
+                }
+            }
+
+            if (\App\Services\PublicEdgePages::isRouteBasedEnabled('category')
+                || \App\Services\PublicEdgePages::isRouteBasedEnabled('subcategory')) {
+                foreach (['saved', 'deleted'] as $event) {
+                    \App\Models\Category::$event(static fn ($model) => $purge->queueCategory((int) $model->id));
+                    \App\Models\CategoryTranslation::$event(static fn ($model) => $purge->queueCategory(
+                        (int) $model->category_id,
+                        $model->getOriginal('slug'),
+                        $model->slug,
+                        $model->lang_id ? (int) $model->lang_id : null
+                    ));
                 }
             }
         }

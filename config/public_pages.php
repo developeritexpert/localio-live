@@ -1,7 +1,11 @@
 <?php
 
 $groups = [];
-foreach (['business','category','subcategory','feature','categories','top','alternatives','comparisons','pair','home','legal'] as $type) {
+foreach ([
+    'business', 'category', 'subcategory', 'feature', 'categories',
+    'top', 'alternatives', 'comparisons', 'pair', 'home', 'legal',
+    'business_faqs', 'reviews', 'discussions', 'static',
+] as $type) {
     $key = 'PUBLIC_EDGE_'.strtoupper($type);
     $groups[$type] = ['enabled'=>env($key, false), 'paths'=>env($key.'_PATHS', '')];
 }

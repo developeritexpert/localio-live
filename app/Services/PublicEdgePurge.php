@@ -19,6 +19,51 @@ final class PublicEdgePurge
     // Per-request memoization to prevent duplicate locale & translation queries.
     private ?array $localesCache = null;
     private array $businessTranslationsCache = [];
+    private array $categoryTranslationsCache = [];
+
+    public function queueCategory(int $categoryId, ?string $oldSlug = null, ?string $newSlug = null, ?int $langId = null): void
+    {
+        if (!PublicEdgePages::isRouteBasedEnabled('category')
+            && !PublicEdgePages::isRouteBasedEnabled('subcategory')) {
+            return;
+        }
+
+        $locales = $this->activeLocales();
+        $paths = [];
+        $code = ($langId && isset($locales[$langId])) ? strtolower($locales[$langId]) : null;
+        if ($code) {
+            if ($oldSlug) $paths[] = '/' . $code . '/' . $oldSlug;
+            if ($newSlug) $paths[] = '/' . $code . '/' . $newSlug;
+            unset($this->categoryTranslationsCache[$categoryId]);
+        } else {
+            if (!array_key_exists($categoryId, $this->categoryTranslationsCache)) {
+                $rows = [];
+                try {
+                    $translations = \App\Models\CategoryTranslation::select('lang_id', 'slug')
+                        ->where('category_id', $categoryId)
+                        ->get();
+                    foreach ($translations as $tr) {
+                        if (isset($locales[$tr->lang_id]) && !empty($tr->slug)) {
+                            $rows[$tr->lang_id] = [
+                                'locale' => strtolower($locales[$tr->lang_id]),
+                                'slug' => $tr->slug,
+                            ];
+                        }
+                    }
+                } catch (\Throwable) {
+                    // Fail safely; TTL bounds staleness.
+                }
+                $this->categoryTranslationsCache[$categoryId] = $rows;
+            }
+            foreach ($this->categoryTranslationsCache[$categoryId] as $entry) {
+                $paths[] = '/' . $entry['locale'] . '/' . $entry['slug'];
+            }
+        }
+
+        if ($paths) {
+            $this->queueExact(array_values(array_unique($paths)));
+        }
+    }
 
     public function queueExact(array $paths): void
     {
