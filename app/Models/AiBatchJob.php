@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\UsesAiDatabase;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class AiBatchJob extends Model
 {
     use HasFactory;
+    use UsesAiDatabase;
 
     protected $fillable = [
         'provider',

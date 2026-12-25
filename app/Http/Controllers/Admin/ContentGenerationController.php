@@ -20,6 +20,7 @@ use App\Models\FeatureTransalte;
 use App\Models\CategoryFeatureContent;
 use App\Models\WebSetting;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -1345,6 +1346,8 @@ class ContentGenerationController extends Controller
         $params = array_merge(['business'], $fields);
 
         $states = array_fill_keys(app(BatchWorkQueue::class)->pendingCreationIds(), 'processing');
+        $queue = new AiContentQueue();
+        $queueTable = $queue->getConnection()->getQueryGrammar()->wrapTable($queue->getTable());
         $rows = DB::select("
             SELECT resource_id,
                    SUM(CASE WHEN completed_cnt > 0 THEN 1 ELSE 0 END) AS completed_fields,
@@ -1354,7 +1357,7 @@ class ContentGenerationController extends Controller
                        content_field,
                        SUM(status = 'completed') AS completed_cnt,
                        SUBSTRING_INDEX(GROUP_CONCAT(status ORDER BY COALESCE(updated_at, '1970-01-01') DESC, id DESC), ',', 1) AS latest_status
-                FROM ai_content_queue
+                FROM {$queueTable}
                 WHERE resource_type = ?
                   AND content_field IN ({$placeholders})
                 GROUP BY resource_id, content_field
@@ -1913,7 +1916,7 @@ class ContentGenerationController extends Controller
     public function uploadBulkSvgLogos(Request $request, ?AiBatchJob $job = null)
     {
         $request->validate([
-            'batch_id'    => 'nullable|exists:ai_batch_jobs,id',
+            'batch_id'    => ['nullable', Rule::exists(AiBatchJob::class, 'id')],
             'svg_files'   => 'nullable|array',
             'svg_files.*' => 'file|max:10240',
             'zip_file'    => 'nullable|file|mimes:zip|max:51200',

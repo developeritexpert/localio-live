@@ -38,7 +38,7 @@ $migration = require __DIR__.'/../database/migrations/2026_12_21_120000_create_b
 $migration->up();
 DB::unprepared(<<<'SQL'
 CREATE TABLE businesses (id INTEGER PRIMARY KEY, status INTEGER, category_id INTEGER, permanent_url TEXT,
- admin_business_url TEXT, is_affiliate INTEGER, affiliate_link TEXT, created_by INTEGER, active_all_countries INTEGER,
+ admin_business_url TEXT, is_affiliate INTEGER, affiliate_priority INTEGER DEFAULT 10, affiliate_link TEXT, created_by INTEGER, active_all_countries INTEGER,
  created_at TEXT, updated_at TEXT);
 CREATE TABLE business_translations (id INTEGER PRIMARY KEY, business_id INTEGER, lang_id INTEGER, name TEXT,
  slug TEXT, status INTEGER, glance_option_3 TEXT, glance_option_4 TEXT, short_description TEXT, created_at TEXT, updated_at TEXT);

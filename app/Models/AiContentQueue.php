@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\UsesAiDatabase;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class AiContentQueue extends Model
 {
     use HasFactory;
+    use UsesAiDatabase;
 
     protected $table = 'ai_content_queue';
 
