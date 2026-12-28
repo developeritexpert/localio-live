@@ -17,6 +17,8 @@ return [
 
     'default' => env('DB_CONNECTION', 'mysql'),
 
+    'ai_database' => env('AI_DB_DATABASE'),
+
     /*
     |--------------------------------------------------------------------------
     | Database Connections
