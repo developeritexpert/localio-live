@@ -34,6 +34,13 @@ return [
     |
     */
 
+    'prune' => [
+        'enabled' => env('FILE_CACHE_PRUNE_ENABLED', false),
+        'scan' => env('FILE_CACHE_PRUNE_SCAN', 3000),
+        'delete' => env('FILE_CACHE_PRUNE_DELETE', 1200),
+        'seconds' => env('FILE_CACHE_PRUNE_SECONDS', 2),
+    ],
+
     'stores' => [
 
         'apc' => [
