@@ -25,6 +25,13 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
+        if (config('cache.prune.enabled') === true) {
+            $schedule->command('cache:prune-files')
+                ->everyMinute()
+                ->withoutOverlapping(5)
+                ->appendOutputTo(storage_path('logs/file-cache-prune.log'));
+        }
+
         // Poll AI batch results every 30 minutes
         $schedule->call(function () {
             $controller = app(\App\Http\Controllers\Admin\ContentGenerationController::class);
