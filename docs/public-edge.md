@@ -45,7 +45,11 @@ Two consolidated Cache Rules. Replace overlapping eligibility rules after saving
    and http.request.uri.query eq ""
    and http.cookie eq ""
    and not http.request.headers.truncated
-   and (lower(http.request.headers["accept"][0]) eq "text/html" or starts_with(lower(http.request.headers["accept"][0]), "text/html,"))
+   and len(http.request.headers["accept"]) eq 1
+   and not (lower(http.request.headers["accept"][0]) contains "json")
+   and (http.request.headers["accept"][0] eq "*/*"
+        or lower(http.request.headers["accept"][0]) eq "text/html"
+        or starts_with(lower(http.request.headers["accept"][0]), "text/html,"))
    and not any(lower(http.request.headers.names[*])[*] in {"cookie" "authorization" "proxy-authorization" "range" "content-type" "x-livewire" "x-livewire-navigate" "x-requested-with" "x-inertia" "x-pjax" "x-original-url" "x-rewrite-url" "x-forwarded-host" "x-original-host" "x-forwarded-prefix" "x-http-method" "x-method-override" "x-http-method-override" "hx-request" "turbo-frame" "x-csrf-token" "x-xsrf-token"}))))
 ```
 

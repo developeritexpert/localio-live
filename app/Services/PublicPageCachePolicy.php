@@ -82,14 +82,25 @@ final class PublicPageCachePolicy
     public static function candidateLocale(Request $request): ?string
     {
         if (!$request->routeIs('affiliate-disclosure') || $request->route('locale') !== 'en-us'
-            || !self::anonymousHtmlRequest($request, self::PILOT) || $request->user()) {
+            || !self::anonymousHtmlRequest($request, self::PILOT, allowWildcard: true) || $request->user()) {
             return null;
         }
 
         return 'en-us';
     }
 
-    public static function anonymousHtmlRequest(Request $request, string $path): bool
+    private static function acceptsHtml(Request $request, bool $allowWildcard): bool
+    {
+        $values = $request->headers->all('Accept');
+        if ($allowWildcard && $values === ['*/*']) {
+            return true;
+        }
+
+        return count($values) === 1 && !str_contains(strtolower($values[0]), 'json')
+            && in_array('text/html', $request->getAcceptableContentTypes(), true);
+    }
+
+    public static function anonymousHtmlRequest(Request $request, string $path, bool $allowWildcard = false): bool
     {
         if ($request->getRealMethod() !== 'GET' || $request->getRequestUri() !== $path
             || $request->server->get('REQUEST_URI') !== $path || $request->server->get('QUERY_STRING', '') !== ''
@@ -97,7 +108,7 @@ final class PublicPageCachePolicy
             || !$request->isSecure() || $request->headers->get('host') !== 'localio.com'
             || $request->query->count() || $request->cookies->count()
             || $request->ajax() || $request->expectsJson() || $request->isJson()
-            || !in_array('text/html', $request->getAcceptableContentTypes(), true)) {
+            || !self::acceptsHtml($request, $allowWildcard)) {
             return false;
         }
 
@@ -258,7 +269,7 @@ final class PublicPageCachePolicy
             'not_ajax' => !$request->ajax(),
             'not_expects_json' => !$request->expectsJson(),
             'not_is_json' => !$request->isJson(),
-            'accept_html' => in_array('text/html', $request->getAcceptableContentTypes(), true),
+            'accept_html' => self::acceptsHtml($request, true),
             'forbidden_headers_absent' => $presentHeaders === [],
             'route_is_disclosure' => $request->routeIs('affiliate-disclosure'),
             'route_locale_is_en_us' => $request->route('locale') === 'en-us',
