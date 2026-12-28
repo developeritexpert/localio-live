@@ -274,8 +274,8 @@ final class PublicEdgePages
         $action = $request->route()?->getActionMethod();
         if (!$type || !$action || !self::ttl() || !PublicPageCachePolicy::hasPurgeCredentials()
             || !preg_match('~\A[A-Za-z0-9_.-]{20,256}\z~D', config('public_pages.purge_token'))
-            || !preg_match('~^text/html(?:,|$)~i', $request->headers->get('Accept', ''))
-            || !PublicPageCachePolicy::anonymousHtmlRequest($request, $path)
+            || !preg_match('~\A(?:text/html(?:,|\z)|\*/\*\z)~i', $request->headers->get('Accept', ''))
+            || !PublicPageCachePolicy::anonymousHtmlRequest($request, $path, allowWildcard: true)
             || !in_array($action, self::TYPES[$type][0], true)
             || $request->route('locale') !== $request->segment(1)
             || $request->getBaseUrl() !== '' || $request->user()) return null;
