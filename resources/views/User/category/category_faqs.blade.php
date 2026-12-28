@@ -229,7 +229,7 @@
                             </h1>
                         </div>
         <!-- Category Header Row -->
-        <div class="faq-header-sec row  justify-content-between " style="align-items:center;">
+        <div class="faq-header-sec row justify-content-between align-items-stretch">
             <div class="col-md-6 col-12">
                 <div class="top_head d-flex align-items-center gap-3 mt-2">
                     <div>
@@ -254,8 +254,8 @@
             </div>
             <div class="col-md-6 col-12 text-md-end mt-3 mt-md-0 cat_img_header">
                 @if(isset($category) && $category->top_rated_image && $category->topRatedImageMedia)
-                    <div class="cat-hero-img-wrap position-relative d-inline-block">
-                        <img src="{{ asset($category->topRatedImageMedia->dir_path . '/' . $category->topRatedImageMedia->file_name) }}" alt="{{ $category->name ?? '' }}" class="cat-hero-main-img" style="height: 100%;">
+                    <div class="cat-hero-img-wrap">
+                        <img src="{{ asset($category->topRatedImageMedia->dir_path . '/' . $category->topRatedImageMedia->file_name) }}" alt="{{ $category->name ?? '' }}" class="cat-hero-main-img">
                         @if(!empty($category->faq_overlay_image) && $category->faqOverlayMedia)
                             @php $pos = $category->faq_overlay_position ?? 'right'; @endphp
                             <img src="{{ asset($category->faqOverlayMedia->dir_path . '/' . $category->faqOverlayMedia->file_name) }}" alt="FAQ Overlay" class="cat-hero-overlay-img cat-hero-overlay-{{ $pos }}">

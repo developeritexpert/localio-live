@@ -52,3 +52,4 @@ yarn-error.log
 
 # AI policy temporary files
 .ai-policy/.policy.json.tmp
+*:Zone.Identifier
