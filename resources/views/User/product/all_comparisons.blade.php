@@ -597,7 +597,8 @@
                 }
                 $subName = $subTrans->name ?? $subcatItem->name ?? 'Subcategory';
                 $subSlug = $subTrans->slug ?? $subcatItem->slug ?? (string)$subcatItem->id;
-                $listingsCount = $subcatItem->listings_count ?? ($subcatItem->businesses_count ?? $subcatItem->businesses()->where('status', 1)->count());
+                // The Category accessor always supplies a count. Null coalescing calls it twice.
+                $listingsCount = $subcatItem->listings_count;
             @endphp
             <div class="col-lg-4 col-md-6 col-12">
                 <a href="{{ route('category.detail', ['locale' => app()->getLocale(), 'slug' => $subSlug]) }}" class="text-decoration-none d-block h-100">
