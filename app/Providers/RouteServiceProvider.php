@@ -43,6 +43,11 @@ class RouteServiceProvider extends ServiceProvider
             $this->app['events']->listen(RequestHandled::class, [PublicPageCachePolicy::class, 'finalizeDisclosure']);
         }
 
+        // Inspect final cookies after EncryptCookies, StartSession and the edge policy.
+        if (config('public_pages.siteground') === true) {
+            $this->app['events']->listen(RequestHandled::class, \App\Services\SiteGroundCache::class);
+        }
+
         if (\App\Services\PublicEdgePages::hasEnabledGroup()) {
             $purge = new \App\Services\PublicEdgePurge();
             $this->app['events']->listen(\Illuminate\Database\Events\QueryExecuted::class, fn ($event) => $purge->observe($event));
