@@ -91,7 +91,7 @@ class AppServiceProvider extends ServiceProvider
         \App\Models\Business::saved(static fn ($model) => $invalidateAffiliated($model, false));
         \App\Models\Business::deleted(static fn ($model) => $invalidateAffiliated($model, true));
 
-        if ($this->app->runningInConsole()) {
+        if ($this->app->runningInConsole() || $request->getPathInfo() === '/healthz') {
             return;
         }
 

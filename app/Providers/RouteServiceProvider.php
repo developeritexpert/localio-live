@@ -132,7 +132,20 @@ class RouteServiceProvider extends ServiceProvider
         }
 
         $this->routes(function () {
-            // This synthetic endpoint alone runs outside the web group.
+            // No web session, locale redirect or API throttle. Only echo a bounded probe ID.
+            Route::get('/healthz', static function (Request $request) {
+                $probe = $request->query('probe');
+                $body = is_string($probe) && preg_match('/\A[a-f0-9]{32}\z/', $probe)
+                    ? 'ok:'.$probe : 'ok';
+
+                return response($body, 200, [
+                    'Content-Type' => 'text/plain; charset=UTF-8',
+                    'Cache-Control' => 'no-store',
+                    'Cloudflare-CDN-Cache-Control' => 'no-store',
+                    'X-Robots-Tag' => 'noindex',
+                ]);
+            })->name('healthz');
+
             if ($path = PublicCacheProbeController::path()) {
                 Route::get($path, PublicCacheProbeController::class)->name('public-cache-probe');
             }
