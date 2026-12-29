@@ -154,10 +154,54 @@ jobs:
             "$DEPLOY_USER@$DEPLOY_HOST" \
             "cd '$DEPLOY_PATH' && php artisan optimize"
 
-      - name: Health check SiteGround
+      - name: Verify deployed Laravel HTTP kernel over SSH
+        id: internal
+        timeout-minutes: 2
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          RESULT=$(ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=15 -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd '$DEPLOY_PATH' && php" <<'PHP'
+          <?php
+          define('LARAVEL_START', microtime(true));
+          try {
+              require 'vendor/autoload.php';
+              $app = require 'bootstrap/app.php';
+              $kernel = $app->make(Illuminate\Contracts\Http\Kernel::class);
+              $probe = bin2hex(random_bytes(16));
+              $request = Illuminate\Http\Request::create('https://localio.com/healthz?probe='.$probe, 'GET');
+              $response = $kernel->handle($request);
+              $status = $response->getStatusCode();
+              $valid = $request->routeIs('healthz') && $status === 200
+                  && $response->getContent() === 'ok:'.$probe
+                  && explode(';', $response->headers->get('Content-Type', ''))[0] === 'text/plain';
+              $kernel->terminate($request, $response);
+              if (!$valid) {
+                  file_put_contents('php://stderr', "Invalid internal /healthz response (HTTP $status).\n");
+                  exit(1);
+              }
+              echo 'healthz verified';
+          } catch (Throwable $e) {
+              file_put_contents('php://stderr', "Laravel health check failed during boot or request handling.\n");
+              exit(1);
+          }
+          PHP
+          )
+          # A premature PHP exit can return zero without completing the check.
+          [[ "$RESULT" == 'healthz verified' ]] || { echo 'Missing or unexpected Laravel check output.'; exit 1; }
+          echo 'Internal /healthz passed (HTTP 200, exact probe response).'
+
+      - name: Check public HTTPS accessibility
+        if: ${{ !cancelled() && steps.internal.outcome != 'skipped' && steps.internal.outcome != '' }}
+        continue-on-error: true
         run: |
           CHECK=$(mktemp -d)
           trap 'rm -rf -- "$CHECK"' EXIT
+          REASON="Unexpected public response or connection failure"
           for i in {1..10}; do
             : > "$CHECK/headers"
             : > "$CHECK/body"
@@ -174,10 +218,15 @@ jobs:
             echo "Health check attempt $i: HTTP $STATUS"
 
             if [[ "$STATUS" == 200 ]] && printf 'ok:%s' "$PROBE" | cmp -s - "$CHECK/body"; then
-              echo "SiteGround health check passed (HTTP $STATUS)."
+              echo "Public health check passed (HTTP $STATUS)."
               exit 0
             fi
 
+            if grep -Eqi '^sg-captcha:[[:space:]]*challenge' "$CHECK/headers"; then
+              REASON="SiteGround CAPTCHA detected during public checks"
+            elif grep -Eqi '^cf-mitigated:[[:space:]]*challenge' "$CHECK/headers"; then
+              REASON="Cloudflare challenge detected during public checks"
+            fi
             echo "Effective URL: ${URL%%\?*}?probe=[redacted]"
             # Allowlist diagnostic headers and challenge text only. Never print raw cookies or scripts.
             python3 - "$CHECK" <<'PY'
@@ -198,5 +247,6 @@ jobs:
             sleep 3
           done
 
-          echo "SiteGround health check failed."
+          echo "::warning::Public HTTPS health check failed after 10 attempts. Last HTTP $STATUS. $REASON."
+          echo "⚠️ Public /healthz failed after 10 attempts (last HTTP $STATUS). $REASON." >> "$GITHUB_STEP_SUMMARY"
           exit 1
