@@ -229,6 +229,79 @@ $mkRes = static function (string $path, string $viewName, array $data = [], arra
     return $res;
 };
 
+// Only explicitly inventoried, purge-covered documents get the longer TTL.
+$legal = '/en-us/privacy-policy';
+$static = '/en-us/vendor-get-listed';
+config([
+    'public_pages.groups.legal.paths' => $legal,
+    'public_pages.groups.static.paths' => $static.',/en-us/vendor-help',
+    'public_pages.document_ttls.static' => '3600',
+    'public_pages.document_ttls.legal' => 900,
+]);
+assertAll(Pages::ttl('legal', '/de-de/privacy-policy') === 300, 'Unlisted locale stays short');
+assertAll(Pages::ttl('static', '/en-us/vendor-help') === 300, 'Unreviewed document stays short');
+foreach (Pages::ROUTE_BASED_GROUPS as $group) {
+    if (in_array($group, ['legal', 'static'], true)) continue;
+    assertAll(Pages::ttl($group, '/en-us/example') === 300, "$group must stay short");
+}
+foreach ([true, 0, -1, '3601', '300.5', null] as $bad) {
+    config(['public_pages.document_ttls.static' => $bad]);
+    assertAll(Pages::ttl('static', $static) === 300, 'Bad override falls back to base');
+}
+config(['public_pages.document_ttls.static' => 3600]);
+foreach ([[$legal, 'privacyPolicy', 'legal', 'User.terms_condition.legal_page', 900],
+          [$static, 'vendorGetListed', 'static', 'Vendor.vendor_get_listed', 3600]] as [$path, $action, $group, $view, $ttl]) {
+    $req = $prepReq($path, $action, ['localio.edge' => $group]);
+    $header = ['memo' => ['path' => $req->path(), 'locale' => 'en-us', 'name' => 'header-search-bar'], 'data' => []];
+    $res = $mkRes($path, $view, [], [$header, $header]);
+    $policy = new App\Services\PublicPageCachePolicy();
+    $policy->finalizeDisclosure(new Illuminate\Foundation\Http\Events\RequestHandled($req, $res));
+    assertAll($res->headers->get('Cloudflare-CDN-Cache-Control') === "public, max-age=$ttl, must-revalidate", "Shared expiry for $path");
+    assertAll($res->headers->hasCacheControlDirective('private') && $res->headers->hasCacheControlDirective('no-store'), 'Browser stays private');
+    // Model an edge consuming the CDN policy rather than the private browser header.
+    $edge = new Symfony\Component\HttpFoundation\Response('old', 200, [
+        'Cache-Control' => $res->headers->get('Cloudflare-CDN-Cache-Control'),
+        'Age' => (string) ($ttl - 1),
+    ]);
+    assertAll($edge->isFresh(), 'Fresh just before expiration');
+    $edge->headers->set('Age', (string) $ttl);
+    assertAll(!$edge->isFresh(), 'Expired at the advertised TTL');
+    $req->headers->set('Cookie', 'cf_clearance=example');
+    $policy->finalizeDisclosure(new Illuminate\Foundation\Http\Events\RequestHandled($req, $res));
+    assertAll($res->headers->get('Cloudflare-CDN-Cache-Control') === 'no-store', 'Cookie blocks long TTL');
+}
+
+DB::statement('create table policy_translataion (title text)');
+DB::statement('create table get_listed (title text)');
+foreach (['policy_translataion', 'get_listed'] as $table) DB::table($table)->insert(['title' => 'old']);
+$documents = new PublicEdgePurge();
+DB::listen(fn ($event) => $documents->observe($event));
+foreach (['policy_translataion' => $legal, 'get_listed' => $static] as $table => $path) {
+    $before = count(Http::recorded());
+    DB::beginTransaction();
+    DB::table($table)->update(['title' => 'draft']);
+    DB::rollBack();
+    $documents->boundary(new Illuminate\Database\Events\TransactionRolledBack(DB::connection()));
+    $documents->flush();
+    assertAll(count(Http::recorded()) === $before, 'Rollback must not purge');
+
+    DB::beginTransaction();
+    DB::table($table)->update(['title' => 'published']);
+    DB::commit();
+    $documents->boundary(new Illuminate\Database\Events\TransactionCommitted(DB::connection()));
+    $documents->flush();
+    $files = Http::recorded()->last()[0]['files'];
+    assertAll(count(Http::recorded()) === $before + 1 && in_array($base.$path, $files, true), "Committed $table purges $path");
+    assertAll(!in_array($base.($path === $legal ? $static : $legal), $files, true), 'Unrelated group preserved');
+}
+$documents->queueExact(array_map(fn ($i) => "/en-us/example-$i", range(1, 95)));
+DB::table('get_listed')->update(['title' => 'updated']);
+$before = count(Http::recorded());
+$documents->flush();
+$batches = Http::recorded()->slice($before);
+assertAll($batches->count() === 3 && in_array($base.$static, $batches->first()[0]['files'], true), 'Long TTL survives the 90 URL limit');
+config(['public_pages.groups.legal.paths' => '', 'public_pages.groups.static.paths' => '']);
+
 // 1. Feature response validation MUST fail closed when edge.feature is missing/inactive/wrong slug/wrong hierarchy
 $fPath = '/en-us/web-hosting/free-ssl';
 $fView = 'User.category.category_detail';

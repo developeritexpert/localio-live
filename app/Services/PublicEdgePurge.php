@@ -170,6 +170,7 @@ final class PublicEdgePurge
             in_array($table, ['affiliate_clicks','business_review_invitations','review_reports','review_moderation_logs'], true) => [],
             (bool) preg_match('/^(web_setting|entity_section|terms_|categor|subcategor|language|country|countries|translation|static_|setting|site_|menu|navigation|footer|header|page_|promotion|banner)/', $table) => ['*'],
             str_starts_with($table, 'polic') => ['legal'],
+            $table === 'get_listed' => ['static'],
             str_contains($table, 'faq'), str_contains($table, 'discussion') =>
                 ['business','category','subcategory','feature','home','alternatives','comparisons','pair','top','categories'],
             (bool) preg_match('/^(filter|pro_cons|business|review|rating|feature|pricing|price|affiliate|product|comparison|alternative|market|home|top_|plan|currency|currencies|service|vendor|users$)/', $table) => ['listings'],
@@ -182,7 +183,7 @@ final class PublicEdgePurge
 
         // Do NOT expand route-based Home / Top Rated across all 117 active locales on every
         // DML write; targeted Business Detail URLs are queued via model observers, and
-        // non-allowlisted listing/home pages expire within PUBLIC_EDGE_TTL (60s).
+        // non-allowlisted listing/home pages expire within PUBLIC_EDGE_TTL.
         foreach ($paths as $path => $group) {
             if ($groups === ['*'] || in_array($group, $groups, true)
                 || ($groups === ['listings'] && !in_array($group, ['legal','disclosure'], true))) {
@@ -224,14 +225,24 @@ final class PublicEdgePurge
 
     public function flush(): void
     {
-        // Always prioritize targeted Business Detail URLs (pendingExact) BEFORE
-        // general listing URLs (pending) so they are never displaced by MAX_URLS_PER_FLUSH.
+        // Targeted slugs precede ordinary inventory purges.
         $urls = [];
         foreach (['pendingExact', 'pending'] as $bag) {
             foreach ($this->{$bag} as $name => $levels) {
                 $urls += $levels[0] ?? [];
                 unset($this->{$bag}[$name][0]);
             }
+        }
+        // Reserve space only on overflow for long-lived documents affected by
+        // this write. Keep exact slug purges ahead of other general entries.
+        if (count($urls) > self::MAX_URLS_PER_FLUSH) {
+            $documents = [];
+            foreach (PublicEdgePages::inventory() as $path => $type) {
+                if (isset($urls[$path]) && PublicEdgePages::ttl($type, $path) > 300) {
+                    $documents[$path] = true;
+                }
+            }
+            $urls = $documents + $urls;
         }
         if ($urls) self::send(array_keys($urls));
     }
