@@ -112,6 +112,11 @@ class CategoryPage extends Component
             abort(404);
         }
 
+        // Reuse the listing's resolved category and parent without lazy loading them in the policy.
+        if ($this->feature_slug && request()->attributes->get('localio.edge') === 'feature') {
+            request()->attributes->set('edge.listingCategory', $this->category);
+        }
+
         $this->availableCriteria = $this->category->getEffectiveRatingCriteria();
 
         // Clear comparison session if switching to a different category

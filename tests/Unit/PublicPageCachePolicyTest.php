@@ -101,11 +101,16 @@ final class PublicPageCachePolicyTest extends TestCase
         $business->setRelation('translations', collect([(object) ['lang_id' => 1, 'slug' => 'gamehoster', 'status' => 1]]));
         $view = $this->createMock(\Illuminate\View\View::class);
         $view->method('name')->willReturn($top ? 'User.product.top_rated_product' : 'User.product.business_faqs');
-        $view->method('getData')->willReturn(compact('business'));
+        $business->id = 3;
+        $faq = (new \App\Models\BusinessFaq)->forceFill(['id' => 9, 'business_id' => 3, 'status' => 1]);
+        $faq->setRelation('translations', collect([(object) [
+            'business_faq_id' => 9, 'lang_id' => 1, 'question' => 'Question', 'answer' => 'Answer',
+        ]]));
+        $view->method('getData')->willReturn(['business' => $business, 'allFaqs' => collect([$faq])]);
         $snapshot = htmlspecialchars(json_encode(['data' => $state, 'memo' => [
             'name' => $widget, 'path' => $request->path(), 'locale' => 'en-us',
         ]]), ENT_QUOTES);
-        $response = new Response('<link rel="canonical" href="https://localio.com'.$path.'"><div wire:snapshot="'.$snapshot.'"></div>');
+        $response = new Response('<link rel="canonical" href="https://localio.com'.$path.'"><div data-faq-id="9" wire:snapshot="'.$snapshot.'"></div>');
         $response->original = $view;
 
         return PublicEdgePages::safe($request, $response, $type);
