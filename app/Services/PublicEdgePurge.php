@@ -172,7 +172,7 @@ final class PublicEdgePurge
             str_starts_with($table, 'polic') => ['legal'],
             $table === 'get_listed' => ['static'],
             str_contains($table, 'faq'), str_contains($table, 'discussion') =>
-                ['business','category','subcategory','feature','home','alternatives','comparisons','pair','top','categories'],
+                ['business','business_faqs','category','subcategory','feature','home','alternatives','comparisons','pair','top','categories'],
             (bool) preg_match('/^(filter|pro_cons|business|review|rating|feature|pricing|price|affiliate|product|comparison|alternative|market|home|top_|plan|currency|currencies|service|vendor|users$)/', $table) => ['listings'],
             default => [],
         };

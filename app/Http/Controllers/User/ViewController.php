@@ -222,6 +222,11 @@ class ViewController extends Controller
         $match = $preferred(BusinessTranslation::where('slug', $slug))->first();
         abort_unless($match && (int) $match->status === 1, 404, 'Business not found');
 
+        if (request()->attributes->get('localio.edge') === 'business_faqs'
+            && (int) $match->lang_id === (int) $fallbackId && (int) $fallbackId !== $langId) {
+            request()->attributes->set('edge.fallbackBusinessTranslation', $match);
+        }
+
         // Breadcrumbs and the shared navigation use the first published translation.
         return Business::whereKey($match->business_id)->frontendVisible($langId)
             ->with(['translations' => fn ($query) => $preferred($query)

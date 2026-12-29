@@ -200,6 +200,10 @@ class CategoryController extends Controller
                    $matchedFeat = \App\Models\Feature::findBySlug($feature_slug, $category?->id, $lang_id);
 
                    if ($matchedFeat) {
+                       if (request()->attributes->get('localio.edge') === 'feature') {
+                           request()->attributes->set('edge.feature', $matchedFeat);
+                           request()->attributes->set('edge.categoryTranslation', $catTrans);
+                       }
                        $resolvedFeatMeta = \App\Services\MetaTagService::resolveFeatureMeta($matchedFeat, $category, $lang_id);
                        $metaTitle = $resolvedFeatMeta['title'];
                        $metaDescription = $resolvedFeatMeta['description'];
