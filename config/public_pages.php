@@ -15,6 +15,11 @@ return [
     // Bypass preparation and synthetic validation only. Real HTML stays private.
     'siteground' => env('SITEGROUND_PUBLIC_HTML_CACHE', false),
     'ttl' => env('PUBLIC_EDGE_TTL', 60),
+    // Optional overrides for reviewed, explicitly inventoried documents only.
+    'document_ttls' => [
+        'static' => env('PUBLIC_EDGE_STATIC_TTL'),
+        'legal' => env('PUBLIC_EDGE_LEGAL_TTL'),
+    ],
     'disclosure' => env('PUBLIC_DISCLOSURE_EDGE', false),
     'zone' => env('LOCALIO_CF_ZONE_ID'),
     'purge_token' => env('LOCALIO_CF_PURGE_TOKEN'),

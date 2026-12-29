@@ -260,11 +260,27 @@ final class PublicEdgePages
         return $paths;
     }
 
-    public static function ttl(): ?int
+    public static function ttl(?string $type = null, ?string $path = null): ?int
     {
         $ttl = filter_var(config('public_pages.ttl'), FILTER_VALIDATE_INT,
             ['options' => ['min_range' => 1, 'max_range' => 300]]);
-        return $ttl === false || is_bool(config('public_pages.ttl')) ? null : $ttl;
+        if ($ttl === false || is_bool(config('public_pages.ttl'))) return null;
+
+        // Only exact inventory entries receive generic write invalidation. Never
+        // infer coverage from the initial business/category slug classification.
+        $slug = match ($type) {
+            'static' => 'vendor-get-listed',
+            'legal' => 'privacy-policy',
+            default => null,
+        };
+        if (!$slug || !$path || !str_ends_with($path, '/'.$slug)
+            || (self::inventory()[$path] ?? null) !== $type) return $ttl;
+
+        $override = config("public_pages.document_ttls.$type");
+        if (!is_int($override) && !is_string($override)) return $ttl;
+        $seconds = filter_var($override, FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1, 'max_range' => 3600]]);
+        return $seconds === false ? $ttl : $seconds;
     }
 
     public static function candidate(Request $request): ?string

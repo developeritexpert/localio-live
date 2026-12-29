@@ -60,7 +60,7 @@ final class PublicPageCachePolicy
             return;
         }
 
-        $headers->set('Cloudflare-CDN-Cache-Control', 'public, max-age='.($disclosure ? 60 : PublicEdgePages::ttl()).', must-revalidate');
+        $headers->set('Cloudflare-CDN-Cache-Control', 'public, max-age='.($disclosure ? 60 : PublicEdgePages::ttl($type, $request->getPathInfo())).', must-revalidate');
     }
 
     public static function hasPurgeCredentials(): bool
