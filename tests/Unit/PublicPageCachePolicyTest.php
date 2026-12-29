@@ -51,6 +51,66 @@ final class PublicPageCachePolicyTest extends TestCase
         return $request;
     }
 
+    public function test_continuation_requires_the_initial_guest_ranking(): void
+    {
+        $state = [
+            'langId' => 1, 'perPage' => 4, 'nextPage' => 2, 'startRank' => 5,
+            'cursor' => 'public-ranking', 'categorySlug' => null, 'selectedCategoryId' => '',
+            'selectedSubcategoryId' => '', 'searchTerm' => '', 'selectedRatings' => [[], ['s' => 'arr']],
+            'selectedOptions' => [[], ['s' => 'arr']], 'minPrice' => 0, 'maxPrice' => 699,
+            'isPriceFilterActive' => false, 'sortBy' => 'highest_rated', 'seenIds' => [[1,2,3,4], ['s' => 'arr']],
+            'chunkIds' => [[], ['s' => 'arr']], 'localeCode' => 'en-us', 'loaded' => false,
+            'hasMore' => false, 'nextCursor' => null,
+        ];
+        self::assertTrue($this->guestWidget('top', 'top-rated-more', $state));
+        foreach (['loaded' => true, 'localeCode' => 'de-de', 'searchTerm' => 'private',
+            'selectedRatings' => [[5]], 'userId' => 9, 'nextPage' => 3] as $key => $value) {
+            self::assertFalse($this->guestWidget('top', 'top-rated-more', [$key => $value] + $state));
+        }
+        self::assertFalse($this->guestWidget('top', 'unknown-widget', $state));
+        self::assertFalse($this->guestWidget('business_faqs', 'top-rated-more', $state));
+    }
+
+    public function test_faq_requires_a_pristine_guest_review_form(): void
+    {
+        $state = ['show' => false, 'step' => 1, 'proSearch' => '', 'conSearch' => '', 'proLimit' => 30, 'conLimit' => 30]
+            + array_fill_keys(['businessId', 'businessName', 'businessIcon', 'recommend', 'title2', 'comment', 'reviewId'], null)
+            + array_fill_keys(['criteria', 'criteriaRatings', 'categoryIds', 'selectedPros', 'selectedCons'], [[], ['s' => 'arr']]);
+        self::assertTrue($this->guestWidget('business_faqs', 'add-review', $state));
+        foreach (['show' => true, 'comment' => 'draft', 'reviewId' => 1, 'selectedPros' => [[5]],
+            'proSearch' => 'private', 'extra' => 'unexpected'] as $key => $value) {
+            self::assertFalse($this->guestWidget('business_faqs', 'add-review', [$key => $value] + $state));
+        }
+        self::assertFalse($this->guestWidget('top', 'add-review', $state));
+    }
+
+    private function guestWidget(string $type, string $widget, array $state): bool
+    {
+        config(["public_pages.groups.$type.enabled" => true]);
+        $top = $type === 'top';
+        $path = $top ? '/en-us/top-rated' : '/en-us/gamehoster/faqs';
+        $request = Request::create('https://localio.com'.$path, 'GET', [], [], [], ['HTTP_ACCEPT' => '*/*']);
+        $controller = $top ? 'Controller@topRatedProduct' : 'Controller@handleBusinessSubPage';
+        $route = new Route('GET', '{locale}'.substr($path, 6), ['controller' => $controller, 'uses' => $controller]);
+        $route->bind($request);
+        $request->setRouteResolver(fn () => $route);
+        $request->setLaravelSession(new Store('test', new ArraySessionHandler(10)));
+        $request->session()->put(['lang_id' => 1, 'lang_code' => 'en-us']);
+        $business = new \App\Models\Business();
+        $business->status = 1;
+        $business->setRelation('translations', collect([(object) ['lang_id' => 1, 'slug' => 'gamehoster', 'status' => 1]]));
+        $view = $this->createMock(\Illuminate\View\View::class);
+        $view->method('name')->willReturn($top ? 'User.product.top_rated_product' : 'User.product.business_faqs');
+        $view->method('getData')->willReturn(compact('business'));
+        $snapshot = htmlspecialchars(json_encode(['data' => $state, 'memo' => [
+            'name' => $widget, 'path' => $request->path(), 'locale' => 'en-us',
+        ]]), ENT_QUOTES);
+        $response = new Response('<link rel="canonical" href="https://localio.com'.$path.'"><div wire:snapshot="'.$snapshot.'"></div>');
+        $response->original = $view;
+
+        return PublicEdgePages::safe($request, $response, $type);
+    }
+
     public function test_only_bare_wildcard_adds_eligibility(): void
     {
         foreach (['*/*', 'text/html', 'text/html,application/xhtml+xml,*/*;q=0.8'] as $accept) {

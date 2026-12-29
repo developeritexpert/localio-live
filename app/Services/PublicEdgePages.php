@@ -460,9 +460,39 @@ final class PublicEdgePages
             $snapshot = json_decode(html_entity_decode($encoded, ENT_QUOTES, 'UTF-8'), true, 64);
             $memo = $snapshot['memo'] ?? [];
             $state = $snapshot['data'] ?? [];
-            if (!in_array($memo['name'] ?? '', $allowedWidgets, true)
-                || !empty($memo['errors']) || ($memo['locale'] ?? '') !== $request->segment(1)
+            if (!empty($memo['errors']) || ($memo['locale'] ?? '') !== $request->segment(1)
                 || ($memo['path'] ?? '') !== $request->path() || !is_array($state)) return false;
+            $widget = $memo['name'] ?? '';
+            if ($widget === 'top-rated-more' && $effectiveType === 'top') {
+                // Only the initial, unfiltered continuation for the locale's ranking.
+                $fields = ['langId', 'perPage', 'nextPage', 'startRank', 'cursor', 'categorySlug',
+                    'selectedCategoryId', 'selectedSubcategoryId', 'searchTerm', 'selectedRatings', 'selectedOptions',
+                    'minPrice', 'maxPrice', 'isPriceFilterActive', 'sortBy', 'seenIds', 'chunkIds', 'localeCode',
+                    'loaded', 'hasMore', 'nextCursor'];
+                if (count($state) !== count($fields) || array_diff_key($state, array_flip($fields))
+                    || $state['hasMore'] !== false || $state['nextCursor'] !== null || $state['minPrice'] !== 0
+                    || $request->segment(3) !== null || ($state['langId'] ?? null) !== (int) $lang
+                    || ($state['localeCode'] ?? null) !== $request->segment(1)
+                    || ($state['loaded'] ?? null) !== false || ($state['nextPage'] ?? null) !== 2
+                    || ($state['searchTerm'] ?? null) !== '' || ($state['categorySlug'] ?? null) !== null
+                    || ($state['selectedCategoryId'] ?? null) !== '' || ($state['selectedSubcategoryId'] ?? null) !== ''
+                    || ($state['sortBy'] ?? null) !== 'highest_rated' || ($state['isPriceFilterActive'] ?? null) !== false
+                    || ($state['selectedRatings'][0] ?? null) !== [] || ($state['selectedOptions'][0] ?? null) !== []
+                    || ($state['chunkIds'][0] ?? null) !== []) return false;
+            } elseif ($widget === 'add-review' && $effectiveType === 'business_faqs' && $viewName === 'User.product.business_faqs') {
+                // Reject even a closed modal if any draft or selection survived.
+                if (count($state) !== 18 || ($state['show'] ?? null) !== false || ($state['step'] ?? null) !== 1
+                    || ($state['proLimit'] ?? null) !== 30 || ($state['conLimit'] ?? null) !== 30) return false;
+                foreach (['businessId', 'businessName', 'businessIcon', 'recommend', 'title2', 'comment', 'reviewId'] as $field) {
+                    if (!array_key_exists($field, $state) || $state[$field] !== null) return false;
+                }
+                foreach (['criteria', 'criteriaRatings', 'categoryIds', 'selectedPros', 'selectedCons'] as $field) {
+                    if (($state[$field][0] ?? null) !== []) return false;
+                }
+                if (($state['proSearch'] ?? null) !== '' || ($state['conSearch'] ?? null) !== '') return false;
+            } elseif (!in_array($widget, $allowedWidgets, true)) {
+                return false;
+            }
             foreach (['isInWishlist', 'isInCompare', 'reviewId', 'show', 'query', 'searched', 'userId', 'user_id', 'token'] as $key) {
                 if (!empty($state[$key])) return false;
             }

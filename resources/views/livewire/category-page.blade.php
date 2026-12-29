@@ -171,18 +171,17 @@
                             </h1>
 
                             @if($isFirstCategoryPage)
-                            <p class="size-16 txt-gry">Last updated {{ now()->subDay()->format('F j, Y') }}</p>
-                    <div class="host-parra row ">
+                    <div class="host-parra row align-items-stretch">
                         <div class="col-md-6 text-start">
-                            
+                            <p class="size-16 txt-gry">Last updated {{ now()->subDay()->format('F j, Y') }}</p>
                             <div class="category-description-text">
                                 {!! \App\Services\ContentTemplateService::resolveCategoryIntro($category, $currentLangId) !!}
                             </div>
                         </div>
                         <div class="col-md-6 mt-4 mt-md-0 text-end cat_img_header">
                             @if(isset($category) && $category->top_rated_image && $category->topRatedImageMedia)
-                                <div class="cat-hero-img-wrap position-relative d-inline-block">
-                                    <img src="{{ asset($category->topRatedImageMedia->dir_path . '/' . $category->topRatedImageMedia->file_name) }}" alt="{{ $category->name ?? '' }}" class="cat-hero-main-img" style="height: 100%;">
+                                <div class="cat-hero-img-wrap">
+                                    <img src="{{ asset($category->topRatedImageMedia->dir_path . '/' . $category->topRatedImageMedia->file_name) }}" alt="{{ $category->name ?? '' }}" class="cat-hero-main-img">
                                     @if(!empty($category->category_overlay_image) && $category->categoryOverlayMedia)
                                         @php $pos = $category->category_overlay_position ?? 'right'; @endphp
                                         <img src="{{ asset($category->categoryOverlayMedia->dir_path . '/' . $category->categoryOverlayMedia->file_name) }}" alt="Category Overlay" class="cat-hero-overlay-img cat-hero-overlay-{{ $pos }}">
