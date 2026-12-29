@@ -19,11 +19,12 @@
             <h5 class="card-title mb-0 text-white"><em class="icon ni ni-code"></em> JSON FAQ Upload <span class="badge bg-white text-primary ms-2">Bulk add FAQs easily</span></h5>
             <em class="icon ni ni-chevron-down"></em>
         </div>
-        <div id="jsonUploadBlock" class="collapse show" wire:ignore.self>
+        <div id="jsonUploadBlock" class="collapse show" wire:ignore.self
+             x-data="{ reading: false, fileError: '' }">
             <div class="card-inner bg-light">
                 <div class="alert alert-info py-2 px-3 mb-3 d-flex align-items-center">
                     <em class="icon ni ni-info me-2 text-info"></em>
-                    <small>How to use: Paste a JSON array containing FAQ objects below. New categories will be automatically added if they don't already exist.</small>
+                    <small>Choose a UTF-8 .json file or paste an array of up to 500 FAQs (256 KiB). Each entry needs a question and answer. The optional category groups FAQs on this page. Existing questions and answers are kept.</small>
                 </div>
                 
                 <button type="button" class="btn btn-sm btn-outline-primary bg-white mb-2" onclick="copyFAQJsonTemplate()">
@@ -32,15 +33,39 @@
                 <small class="ms-2 text-muted">Copies an example JSON array format to clipboard</small>
 
                 <div class="form-group mt-2">
-                    <label class="form-label">Paste FAQ JSON Array below:</label>
-                    <textarea class="form-control" wire:model="json_data" rows="5" placeholder='[{"category": "General", "question": "Question 1?", "answer": "Answer 1"}, {"category": "Pricing", "question": "Question 2?", "answer": "Answer 2"}]'></textarea>
+                    <label class="form-label" for="faq-json-file">Choose a JSON file to preview</label>
+                    <input id="faq-json-file" type="file" class="form-control mb-2" accept=".json,application/json"
+                           x-bind:disabled="reading" x-on:change="async () => {
+                               const file = $event.target.files[0];
+                               if (!file) return;
+                               $event.target.value = '';
+                               fileError = '';
+                               reading = true;
+                               try {
+                                   if (!file.name.toLowerCase().endsWith('.json')) {
+                                       fileError = 'Choose a file ending in .json.';
+                                   } else if (!file.size || file.size > {{ \App\Services\CategoryFaqImport::MAX_BYTES }}) {
+                                       fileError = 'Choose a non-empty JSON file up to 256 KiB.';
+                                   } else {
+                                       const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+                                       $wire.$set('json_data', text, false);
+                                   }
+                               } catch {
+                                   fileError = 'Unable to read the file. Check that it contains UTF-8 text.';
+                               } finally {
+                                   reading = false;
+                               }
+                           }">
+                    <div role="alert" class="text-danger mb-2" x-text="fileError"></div>
+                    <label class="form-label" for="faq-json-data">Review or paste FAQ JSON</label>
+                    <textarea id="faq-json-data" class="form-control" x-bind:readonly="reading" x-on:input="fileError = ''" wire:model="json_data" rows="5" placeholder='[{"category": "General", "question": "Question 1?", "answer": "Answer 1"}, {"category": "Pricing", "question": "Question 2?", "answer": "Answer 2"}]'></textarea>
                 </div>
                 
                 <div class="d-flex mt-3 gap-2">
-                    <button class="btn btn-primary btn-localio" wire:click="uploadJsonFaqs" wire:loading.attr="disabled">
-                        <em class="icon ni ni-upload-cloud"></em> Upload JSON FAQs
+                    <button type="button" class="btn btn-primary btn-localio" wire:click="uploadJsonFaqs" wire:loading.attr="disabled" x-bind:disabled="reading || !!fileError">
+                        <em class="icon ni ni-upload-cloud"></em> Import FAQs
                     </button>
-                    <button class="btn btn-outline-light bg-white" wire:click="$set('json_data', '')">Clear</button>
+                    <button type="button" class="btn btn-outline-light bg-white" x-bind:disabled="reading" x-on:click="fileError = ''; $wire.$set('json_data', '', false)">Clear</button>
                 </div>
             </div>
         </div>
