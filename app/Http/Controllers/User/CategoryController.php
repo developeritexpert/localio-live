@@ -152,6 +152,9 @@ class CategoryController extends Controller
                ?? $category->categoryTranslations()->first();
        }
 
+       if (request()->attributes->has('localio.edge')) {
+           request()->attributes->set('edge.categoryTranslation', $catTrans);
+       }
        $resolvedMeta = MetaTagService::resolveCategoryMeta($category, $lang_id);
        $metaTitle = $resolvedMeta['title'];
        $metaDescription = $resolvedMeta['description'];

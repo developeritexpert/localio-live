@@ -63,10 +63,17 @@ DB::transaction(function () {
     for ($i=0;$i<50;$i++) DB::table('businesses')->update(['status'=>$i%2]);
 });
 $app->terminate();
-verifyEdge(count(Http::recorded())===2, 'bulk dedup');
+verifyEdge(count(Http::recorded())===3, 'bulk dedup');
+verifyEdge(Http::recorded()[1][0]['tags'] === ['localio-business'], 'unscoped status change');
+verifyEdge(Http::recorded()[2][0]['files'] === [$base.'/en-us/gamehoster'], 'existing URL purge');
 foreach ([429,500,'timeout'] as $failure) {
+    $before = count(Http::recorded());
     DB::table('businesses')->update(['status'=>1]);
     $app->terminate();
+    if ($failure !== 'timeout') {
+        verifyEdge(count(Http::recorded()) === $before + 2, 'one tag and one URL purge, no retries');
+        verifyEdge(Http::recorded()[$before][1]->status() === $failure, 'tag purge failure status');
+    }
     verifyEdge(DB::table('businesses')->value('status')===1,'edit survives');
 }
 $cases = [
@@ -130,8 +137,9 @@ $request->setLaravelSession(session()->driver());
 $request->session()->put(['lang_id'=>1,'lang_code'=>'en-us']);
 app()->setLocale('en-us');
 $request->attributes->set('localio.edge','business');
-$translation=(object)['lang_id'=>1,'slug'=>'gamehoster','status'=>1];
+$translation=(object)['id'=>15,'lang_id'=>1,'slug'=>'gamehoster','status'=>1];
 $business = new App\Models\Business();
+$business->id = 31;
 $business->status = 1;
 $business->setRelation('translations',collect([$translation]));
 $view = view('User.product.product_detail',compact('business'));
@@ -143,9 +151,28 @@ $eligible = function ($extra='', $headers=[]) use ($request,$view,$html) {
     $response = new Illuminate\Http\Response($html.$extra,200,$headers+['Content-Type'=>'text/html']);
     $response->original = $view;
     (new Policy)->finalizeDisclosure(new Illuminate\Foundation\Http\Events\RequestHandled($request,$response));
-    return str_starts_with($response->headers->get('Cloudflare-CDN-Cache-Control',''),'public');
+    $public = str_starts_with($response->headers->get('Cloudflare-CDN-Cache-Control',''),'public');
+    if ($public) {
+        verifyEdge(in_array('localio-business-31', explode(',', $response->headers->get('Cache-Tag', '')), true), 'final business tag');
+        verifyEdge($response->headers->hasCacheControlDirective('private'), 'browser stays private');
+    } else {
+        verifyEdge(!$response->headers->has('Cache-Tag'), 'no private tags');
+    }
+    return $public;
 };
 verifyEdge($eligible(),'public response');
+verifyEdge(!$eligible('', ['Cache-Control'=>'private, no-store']), 'controller no-store');
+verifyEdge(!$eligible('', ['Cloudflare-CDN-Cache-Control'=>'no-store']), 'CDN veto');
+$request->attributes->set('edge.cacheVeto',true);
+$browser = ['Pragma'=>'no-cache', 'Expires'=>'Fri, 01 Jan 1990 00:00:00 GMT',
+    'Cache-Control'=>'no-cache, must-revalidate, no-store, max-age=0, private'];
+$hook = Livewire\Features\SupportDisablingBackButtonCache\SupportDisablingBackButtonCache::class;
+$hook::$disableBackButtonCache = true;
+verifyEdge(!$eligible('', $browser), 'browser middleware must not erase a controller veto');
+$request->attributes->remove('edge.cacheVeto');
+verifyEdge($eligible('', $browser), 'Livewire browser policy');
+$hook::$disableBackButtonCache = false;
+verifyEdge(!$eligible('', $browser), 'matching private headers without Livewire');
 $business->status=0;
 verifyEdge(!$eligible(),'restricted business');
 $business->status=1;

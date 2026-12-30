@@ -87,6 +87,9 @@ class ProductController extends Controller
 
         if ($business->translations->isEmpty()) {
             $business->load(['translations' => fn($q) => $q->orderByRaw('CASE WHEN lang_id = 1 THEN 0 ELSE 1 END')]);
+            if ($request->attributes->get('localio.edge') === 'business') {
+                $request->attributes->set('edge.fallbackBusinessTranslation', $business->translations->first());
+            }
         }
         if ($business->category && !$business->category->translation) {
             $business->category->load(['translation' => fn($q) => $q->orderByRaw('CASE WHEN lang_id = 1 THEN 0 ELSE 1 END')]);

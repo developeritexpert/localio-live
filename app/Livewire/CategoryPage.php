@@ -113,7 +113,7 @@ class CategoryPage extends Component
         }
 
         // Reuse the listing's resolved category and parent without lazy loading them in the policy.
-        if ($this->feature_slug && request()->attributes->get('localio.edge') === 'feature') {
+        if (request()->attributes->has('localio.edge')) {
             request()->attributes->set('edge.listingCategory', $this->category);
         }
 
@@ -560,6 +560,11 @@ class CategoryPage extends Component
         $byId = $cards->get()->keyBy('id');
         $paginated = $ids->map(fn($id) => $byId->get($id))->filter()->values();
 
+        if (request()->attributes->has('localio.edge') && $ids->count() === $paginated->count()) {
+            // Distinguish a successful empty query from missing cards or an uninitialized component.
+            request()->attributes->set('edge.cards', $paginated);
+            request()->attributes->set('edge.listingIds', $targetCategoryIds ?? [$subcatId, $parentId]);
+        }
         return $this->memoizedProducts = $paginator->setCollection($paginated);
     }
 

@@ -32,10 +32,16 @@ final class PublicPageCachePolicy
 
         $response = $event->response;
         $headers = $response->headers;
+        $livewireBrowserPolicy = \Livewire\Features\SupportDisablingBackButtonCache\SupportDisablingBackButtonCache::$disableBackButtonCache
+            && $headers->get('Pragma') === 'no-cache' && $headers->get('Expires') === 'Fri, 01 Jan 1990 00:00:00 GMT'
+            && $headers->get('Cache-Control') === 'max-age=0, must-revalidate, no-cache, no-store, private';
+        $veto = $request->attributes->get('edge.cacheVeto') || $headers->has('Cloudflare-CDN-Cache-Control')
+            || $headers->has('CDN-Cache-Control') || $headers->has('Surrogate-Control')
+            || (!$livewireBrowserPolicy && $headers->get('Cache-Control') !== 'no-cache, private');
         $headers->set('Cloudflare-CDN-Cache-Control', 'no-store');
         $headers->set('Cache-Control', 'private, no-store, no-cache, max-age=0, must-revalidate');
         $type = $request->attributes->get('localio.edge');
-        if (!$type
+        if ($veto || !$type
             || $response->getStatusCode() !== 200 || !$response instanceof \Illuminate\Http\Response
             || !str_starts_with(strtolower($headers->get('Content-Type', '')), 'text/html')
             || $headers->has('Set-Cookie') || $headers->getCookies()
@@ -60,6 +66,9 @@ final class PublicPageCachePolicy
             return;
         }
 
+        if ($tags = $request->attributes->get('edge.tags')) {
+            $headers->set('Cache-Tag', implode(',', $tags), false);
+        }
         $headers->set('Cloudflare-CDN-Cache-Control', 'public, max-age='.($disclosure ? 60 : PublicEdgePages::ttl($type, $request->getPathInfo())).', must-revalidate');
     }
 

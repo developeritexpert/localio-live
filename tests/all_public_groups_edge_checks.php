@@ -205,22 +205,28 @@ $prepReq = static function (string $path, string $action, array $attrs = []) use
 };
 $mkCat = static function (string $slug, ?int $parentId = null, int $status = 1, int $tStatus = 1, int $langId = 1) {
     $c = new App\Models\Category();
+    $c->id = $parentId ? 2 : 1;
     $c->parent_id = $parentId;
     $c->status = $status;
     $c->target_category_id = null;
-    $c->setRelation('translations', (object) ['slug' => $slug, 'status' => $tStatus, 'lang_id' => $langId]);
+    $c->setRelation('translations', (new App\Models\CategoryTranslation)->forceFill([
+        'id' => $c->id, 'name' => $slug, 'slug' => $slug, 'status' => $tStatus, 'lang_id' => $langId,
+    ]));
     return $c;
 };
 $mkFeat = static function (string $slug, string $status = 'active', int $langId = 1) {
     $f = new App\Models\Feature();
+    $f->id = 3;
+    $f->category_id = 1;
     $f->status = $status;
     $f->setRelation('translations', collect([(object) ['slug' => $slug, 'name' => $slug, 'lang_id' => $langId]]));
     return $f;
 };
 $mkBiz = static function (string $slug, int $status = 1, int $tStatus = 1, int $langId = 1) {
     $b = new App\Models\Business();
+    $b->id = 4;
     $b->status = $status;
-    $b->setRelation('translations', collect([(object) ['slug' => $slug, 'status' => $tStatus, 'lang_id' => $langId]]));
+    $b->setRelation('translations', collect([(object) ['id' => 4, 'name' => $slug, 'slug' => $slug, 'status' => $tStatus, 'lang_id' => $langId]]));
     return $b;
 };
 $mkRes = static function (string $path, string $viewName, array $data = [], array $widgets = []) use ($buildHtml): Illuminate\Http\Response {
@@ -305,23 +311,40 @@ config(['public_pages.groups.legal.paths' => '', 'public_pages.groups.static.pat
 // 1. Feature response validation MUST fail closed when edge.feature is missing/inactive/wrong slug/wrong hierarchy
 $fPath = '/en-us/web-hosting/free-ssl';
 $fView = 'User.category.category_detail';
-$fReqOk = $prepReq($fPath, 'handleBusinessSubPage', ['edge.category' => $mkCat('web-hosting'), 'edge.feature' => $mkFeat('free-ssl')]);
-assertAll(Pages::safe($fReqOk, $mkRes($fPath, $fView, ['category' => $mkCat('web-hosting')]), 'feature') === true, 'Valid feature passes safe()');
-$fReqNoFeat = $prepReq($fPath, 'handleBusinessSubPage', ['edge.category' => $mkCat('web-hosting')]);
-assertAll(Pages::safe($fReqNoFeat, $mkRes($fPath, $fView, ['category' => $mkCat('web-hosting')]), 'feature') === false, 'Missing edge.feature MUST fail closed');
-$fReqInactive = $prepReq($fPath, 'handleBusinessSubPage', ['edge.category' => $mkCat('web-hosting'), 'edge.feature' => $mkFeat('free-ssl', 'inactive')]);
-assertAll(Pages::safe($fReqInactive, $mkRes($fPath, $fView, ['category' => $mkCat('web-hosting')]), 'feature') === false, 'Inactive feature MUST fail closed');
-$fReqWrongLang = $prepReq($fPath, 'handleBusinessSubPage', ['edge.category' => $mkCat('web-hosting'), 'edge.feature' => $mkFeat('free-ssl', 'active', 2)]);
-assertAll(Pages::safe($fReqWrongLang, $mkRes($fPath, $fView, ['category' => $mkCat('web-hosting')]), 'feature') === false, 'Wrong-locale feature translation MUST fail closed');
+$featureResponse = static function ($path, $category, $feature, $page = 1) use ($mkRes, $prepReq, $mkBiz, $fView) {
+    $child = $page === 2;
+    $request = $prepReq($path, $child ? 'subCategoryFeatureDetail' : 'handleBusinessSubPage', [
+        'edge.listingCategory' => $category, 'edge.feature' => $feature, 'edge.cards' => collect([$mkBiz('example')]),
+    ]);
+    $state = [
+        'page' => $page, 'category' => [null, ['key' => $category->id]], 'locked_feature_id' => 3,
+        'slug' => $child ? 'vps-hosting' : 'web-hosting', 'parent_slug' => $child ? 'web-hosting' : null,
+        'feature_slug' => $child ? 'ssd-storage' : 'free-ssl', 'locale' => 'en-us', 'lang_id' => 1,
+        'noMatchingProducts' => false, 'searchTerm' => '', 'isPriceFilterActive' => false, 'sortBy' => 'highest_rated',
+    ] + array_fill_keys(['selectedOptions', 'defaultOptions', 'selectedFeatures', 'selectedRatings',
+        'selectedCriteriaRatings', 'selectedSubCategories', 'optionRanges'], [[]]);
+    $snap = ['memo' => ['path' => ltrim($path, '/'), 'locale' => 'en-us', 'name' => 'category-page'], 'data' => $state];
+    return Pages::safe($request, $mkRes($path, $fView, compact('category', 'page'), [$snap]), 'feature');
+};
+$parent = $mkCat('web-hosting');
+assertAll($featureResponse($fPath, $parent, $mkFeat('free-ssl')), 'Valid feature passes safe()');
+assertAll(!$featureResponse($fPath, $parent, null), 'Missing feature');
+assertAll(!$featureResponse($fPath, $parent, $mkFeat('free-ssl', 'inactive')), 'Inactive feature');
+assertAll(!$featureResponse($fPath, $parent, $mkFeat('free-ssl', 'active', 2)), 'Wrong feature language');
 $subFPath = '/en-us/web-hosting/vps-hosting/ssd-storage/2';
-$subFReqBadParent = $prepReq($subFPath, 'subCategoryFeatureDetail', ['edge.category' => $mkCat('vps-hosting', null), 'edge.feature' => $mkFeat('ssd-storage')]);
-assertAll(Pages::safe($subFReqBadParent, $mkRes($subFPath, $fView, ['category' => $mkCat('vps-hosting', null)]), 'feature') === false, 'Subcategory feature with parent_id=null MUST fail closed');
-$subFReqOk = $prepReq($subFPath, 'subCategoryFeatureDetail', ['edge.category' => $mkCat('vps-hosting', 1), 'edge.feature' => $mkFeat('ssd-storage')]);
-assertAll(Pages::safe($subFReqOk, $mkRes($subFPath, $fView, ['category' => $mkCat('vps-hosting', 1)]), 'feature') === true, 'Valid 5-segment subcategory feature page passes safe()');
+assertAll(!$featureResponse($subFPath, $mkCat('vps-hosting'), $mkFeat('ssd-storage'), 2), 'Missing parent');
+$sub = $mkCat('vps-hosting', 1)->setRelation('parent', $parent);
+assertAll($featureResponse($subFPath, $sub, $mkFeat('ssd-storage'), 2), 'Valid paginated subcategory feature');
 
 // 2. Business FAQs, Reviews, Discussions explicit entity + translation validation
 $faqPath = '/en-us/hostgator/faqs';
-assertAll(Pages::safe($prepReq($faqPath, 'handleBusinessSubPage'), $mkRes($faqPath, 'User.product.business_faqs', ['business' => $mkBiz('hostgator')]), 'business_faqs') === true, 'Valid business FAQ passes');
+$faq = (new App\Models\BusinessFaq)->forceFill(['id' => 9, 'business_id' => 4, 'status' => 1]);
+$faq->setRelation('translations', collect([(object) ['id' => 90, 'business_faq_id' => 9, 'lang_id' => 1, 'question' => 'Q', 'answer' => 'A']]));
+$faqResponse = $mkRes($faqPath, 'User.product.business_faqs', ['business' => $mkBiz('hostgator'), 'allFaqs' => collect([$faq])]);
+$faqView = $faqResponse->original;
+$faqResponse->setContent($faqResponse->getContent().'<div data-faq-id="9"></div>');
+$faqResponse->original = $faqView;
+assertAll(Pages::safe($prepReq($faqPath, 'handleBusinessSubPage'), $faqResponse, 'business_faqs'), 'Valid business FAQ passes');
 assertAll(Pages::safe($prepReq($faqPath, 'handleBusinessSubPage'), $mkRes($faqPath, 'User.product.business_faqs', []), 'business_faqs') === false, 'Missing business entity on FAQ fails closed');
 assertAll(Pages::safe($prepReq($faqPath, 'handleBusinessSubPage'), $mkRes($faqPath, 'User.product.business_faqs', ['business' => $mkBiz('hostgator', 0)]), 'business_faqs') === false, 'Unpublished business on FAQ fails closed');
 $revPath = '/en-us/hostgator/reviews';
