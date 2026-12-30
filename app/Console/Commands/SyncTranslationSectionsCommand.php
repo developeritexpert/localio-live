@@ -18,6 +18,7 @@ class SyncTranslationSectionsCommand extends Command
      */
     protected $signature = 'translations:sync-page-sections 
                             {--type=all : Entity type to sync: all, category, feature, business, template}
+                            {--missing-only : Prepare missing category sections without replacing existing rows}
                             {--limit= : Limit number of entities to process}';
 
     /**
@@ -37,20 +38,24 @@ class SyncTranslationSectionsCommand extends Command
 
         $this->info("Starting page sections synchronization (type: {$type})...");
 
-        $categoryKeys = [
-            'compare_top_rated',
-            'top_10',
-            'pros_cons',
-            'popular_comparisons',
-            'compare_tool',
-            'explore_subcategories',
-            'category_page_faqs',
-            'category_faq_search',
-            'explore_link',
-            'faq_h1',
-            'faq_header_intro',
-            'category_discussions_empty_headline',
-        ];
+        $categoryKeys = ContentTemplateService::CATEGORY_SECTION_KEYS;
+        if ($this->option('missing-only')) {
+            if (!in_array($type, ['category', 'categories'], true)) {
+                $this->error('Use --type=category with --missing-only.');
+                return self::FAILURE;
+            }
+            $added = 0;
+            $query = \App\Services\CategorySectionBatch::categories()->select('categories.id');
+            $remaining = $limit ?? PHP_INT_MAX;
+            $query->chunkById(20, function ($rows) use (&$added, &$remaining) {
+                $ids = $rows->take(max(0, $remaining))->pluck('id')->all();
+                $added += ContentTemplateService::prepareCategorySources($ids);
+                $remaining -= count($ids);
+                return $remaining > 0;
+            }, 'categories.id', 'id');
+            $this->info("Added {$added} missing English category sections.");
+            return self::SUCCESS;
+        }
 
         $featureKeys = [
             'feature_h1',

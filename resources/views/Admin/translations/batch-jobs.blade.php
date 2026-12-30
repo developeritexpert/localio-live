@@ -40,6 +40,10 @@
             </div>
         @endif
 
+        @if($errors->any())
+            <div class="alert alert-danger" role="alert">{{ $errors->first() }}</div>
+        @endif
+
         <!-- Batch Jobs Table -->
         <div class="card card-bordered card-preview">
             <div class="table-responsive">

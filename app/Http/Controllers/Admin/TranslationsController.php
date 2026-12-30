@@ -11,6 +11,8 @@ use App\Models\Feature;
 use App\Models\ContentTemplate;
 use App\Models\EntitySectionTranslation;
 use App\Services\ContentTemplateService;
+use App\Services\CategorySectionBatch;
+use Illuminate\Validation\ValidationException;
 use App\Models\Country;
 use App\Models\Language;
 use App\Models\Review;
@@ -423,64 +425,123 @@ class TranslationsController extends Controller
     // =========================================================================
     // 4. TEMPLATES TRANSLATION MATRIX
     // =========================================================================
+    private function categoryCodes(?array $languages = null): array
+    {
+        // A base language ID is not a BCP 47 ID. Never guess a site language for a regional code.
+        $map = Language::where('status', 1)->get(['id', 'lang_code'])
+            ->groupBy(fn ($l) => strtolower($l->lang_code))
+            ->filter(fn ($rows) => $rows->count() === 1)
+            ->map(fn ($rows) => $rows->first()->id);
+        $codes = [];
+        foreach ($languages ?? $this->getMatrixLanguages() as $language) {
+            $code = strtolower($language['code']);
+            $id = $map[$code] ?? null;
+            if ($id > 1 && $code !== 'en-us') $codes[$id] = $language['code'];
+        }
+        return $codes;
+    }
+
+    public function prepareCategory(Request $request)
+    {
+        $id = $request->validate(['category_id' => 'required|integer|min:1'])['category_id'];
+        if (!CategorySectionBatch::categories()->where('categories.id', $id)->exists()) {
+            return back()->with('error', 'Active category with English content required.');
+        }
+        try {
+            $added = ContentTemplateService::prepareCategorySources([$id]);
+        } catch (\Illuminate\Database\QueryException $e) {
+            report($e);
+            return back()->with('error', 'Unable to prepare English sections. Please retry.');
+        }
+        return redirect()->route('translations.templates', ['category_id' => $id])
+            ->with($added ? 'success' : 'warning', $added ? "Prepared $added English sections." : 'No additional English sections available.');
+    }
+
+    public function submitCategoryBatch(Request $request)
+    {
+        $data = $request->validate([
+            'sections' => 'required|array|min:1|max:25', 'sections.*' => 'integer|min:1|distinct',
+            'target_locales' => 'required|array|min:1|max:200', 'target_locales.*' => 'string|distinct|max:32',
+        ]);
+        $targets = array_flip($this->categoryCodes());
+        if (array_diff($data['target_locales'], array_keys($targets))) {
+            return back()->with('error', 'Select only supported active target languages. English (US) is the source.');
+        }
+        try {
+            $count = CategorySectionBatch::create($data['sections'], array_values(array_intersect_key(
+                $targets, array_flip($data['target_locales']))));
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (\Illuminate\Database\QueryException $e) {
+            report($e);
+            return back()->with('error', 'No job was created. Refresh the selection and retry.');
+        }
+        if (!$count) return back()->with('warning', 'No missing translations. Existing text and pending jobs were kept.');
+        return redirect()->route('translations.batch-jobs', ['type' => CategorySectionBatch::TYPE])
+            ->with('success', "Queued $count missing category translations. Download the waiting JSON jobs and upload each completed result.");
+    }
+
     public function templates(Request $request)
     {
         $languages = $this->getMatrixLanguages();
-        $langCodeToIdMap = $this->getLangCodeToIdMap();
-
         $activeTab = $request->query('tab', 'categories');
         if (!in_array($activeTab, ['categories', 'businesses', 'features', 'global_templates'], true)) {
             $activeTab = 'categories';
         }
 
-        $search = trim((string)$request->query('search'));
+        $search = $request->query('search');
         $sectionGroup = $request->query('section_group');
         $selectedCategoryId = $request->query('category_id');
 
-        // Auto-seed/sync reference rows if current tab table is empty
-        $checkCount = EntitySectionTranslation::where('lang_id', 1)
-            ->where('entity_type', $activeTab === 'global_templates' ? 'template' : ($activeTab === 'categories' ? 'category' : ($activeTab === 'businesses' ? 'business' : 'feature')))
-            ->count();
-        if ($checkCount === 0) {
-            \Artisan::call('translations:sync-page-sections', [
-                '--type' => ($activeTab === 'global_templates' ? 'template' : $activeTab),
-                '--limit' => 25
-            ]);
-        }
-
-        // Query EntitySectionTranslation for lang_id = 1 (source of truth in English)
-        $query = EntitySectionTranslation::where('lang_id', 1);
-
+        $allCategories = collect();
+        $targets = [];
         if ($activeTab === 'categories') {
-            $query->where('entity_type', 'category');
-            if (!empty($selectedCategoryId)) {
-                $query->where('entity_id', $selectedCategoryId);
+            $request->validate(['search' => 'nullable|string|max:150', 'category_id' => 'nullable|integer',
+                'section_group' => 'nullable|string|max:64']);
+            $targets = $this->categoryCodes($languages);
+            $langCodeToIdMap = array_flip(array_map('strtolower', $targets)) + ['en-us' => 1];
+            $languages = array_filter($languages, fn ($l) => strtolower($l['code']) === 'en-us'
+                || in_array($l['code'], $targets, true));
+            $allCategories = CategorySectionBatch::categories()->orderBy('en.name')
+                ->get(['categories.id','categories.parent_id','en.name']);
+            // Keep unprepared entities visible even on a partially seeded installation.
+            $query = CategorySectionBatch::categories()->leftJoin('entity_section_translations as src', function ($join) {
+                $join->on('src.entity_id', '=', 'categories.id')->where('src.entity_type', 'category')->where('src.lang_id', 1);
+            })->select('src.*', 'categories.id as entity_id', 'categories.parent_id', 'en.name', 'en.slug');
+            if ($selectedCategoryId) $query->where('categories.id', $selectedCategoryId);
+            $query->orderByRaw('CASE WHEN src.id IS NULL THEN 1 ELSE 0 END')
+                ->orderBy('en.name')->orderBy('categories.id')->orderBy('src.id');
+        } else {
+            $langCodeToIdMap = $this->getLangCodeToIdMap();
+            $type = ['global_templates'=>'template', 'businesses'=>'business', 'features'=>'feature'][$activeTab];
+            $query = EntitySectionTranslation::where('lang_id', 1)->where('entity_type', $type)->orderBy('id');
+            if (!(clone $query)->exists()) {
+                \Artisan::call('translations:sync-page-sections', [
+                    '--type' => $activeTab === 'global_templates' ? 'template' : $activeTab, '--limit' => 25,
+                ]);
             }
-        } elseif ($activeTab === 'businesses') {
-            $query->where('entity_type', 'business');
-        } elseif ($activeTab === 'features') {
-            $query->where('entity_type', 'feature');
-        } elseif ($activeTab === 'global_templates') {
-            $query->where('entity_type', 'template');
         }
 
+        $search = trim((string) $search);
         if (!empty($sectionGroup)) {
-            $query->where('section_group', $sectionGroup);
+            $query->where($activeTab === 'categories' ? 'src.section_group' : 'section_group', $sectionGroup);
         }
 
-        if (!empty($search)) {
-            $query->where(function ($q) use ($search) {
-                $q->where('field_key', 'like', "%{$search}%")
+        if ($search !== '') {
+            $query->where(function ($q) use ($search, $activeTab) {
+                if ($activeTab === 'categories') $q->where('en.name', 'like', "%{$search}%");
+                $q->orWhere('field_key', 'like', "%{$search}%")
                   ->orWhere('source_headline', 'like', "%{$search}%")
                   ->orWhere('source_subtext', 'like', "%{$search}%");
             });
         }
 
-        $items = $query->orderBy('id', 'asc')->paginate(25)->withQueryString();
+        $items = $query->paginate(25)->withQueryString();
 
         // Preload target language translations for items on current page
         $lookupKeys = [];
         foreach ($items as $item) {
+            if (!$item->id) continue;
             $lookupKeys[] = [
                 'entity_type' => $item->entity_type,
                 'entity_id'   => $item->entity_id,
@@ -500,18 +561,18 @@ class TranslationsController extends Controller
                         });
                     }
                 });
-            $targetRows = $targetQuery->get();
+            if ($activeTab === 'categories') $targetQuery->whereIn('lang_id', array_keys($targets));
+            $targetRows = $targetQuery->get(['id','entity_type','entity_id','field_key','lang_id','status','batch_id',
+                DB::raw("CASE WHEN COALESCE(translated_headline,'') <> '' OR COALESCE(translated_subtext,'') <> '' THEN 1 ELSE 0 END AS has_text")])
+                ->keyBy(fn ($r) => "$r->entity_type:$r->entity_id:$r->field_key:$r->lang_id");
         }
 
         // Preload entity names for display
-        $categoryIds = $items->where('entity_type', 'category')->pluck('entity_id')->unique()->filter()->values();
-        $categoriesMap = Category::whereIn('id', $categoryIds)->with('translations')->get()->keyBy('id');
-
         $businessIds = $items->where('entity_type', 'business')->pluck('entity_id')->unique()->filter()->values();
-        $businessesMap = Business::whereIn('id', $businessIds)->with('translations')->get()->keyBy('id');
+        $businessesMap = $businessIds->isEmpty() ? collect() : Business::whereIn('id', $businessIds)->with('translations')->get()->keyBy('id');
 
         $featureIds = $items->where('entity_type', 'feature')->pluck('entity_id')->unique()->filter()->values();
-        $featuresMap = Feature::whereIn('id', $featureIds)->with('translations')->get()->keyBy('id');
+        $featuresMap = $featureIds->isEmpty() ? collect() : Feature::whereIn('id', $featureIds)->with('translations')->get()->keyBy('id');
 
         $matrix = [];
         foreach ($items as $item) {
@@ -519,10 +580,16 @@ class TranslationsController extends Controller
             $pageUrl = '#';
             $pageType = 'Template';
 
-            if ($item->entity_type === 'category') {
-                $cat = $categoriesMap->get($item->entity_id);
-                $catName = $cat?->translations?->first()?->name ?? $cat?->name ?? ('Category #' . $item->entity_id);
-                $catSlug = $cat?->translations?->first()?->slug ?? $cat?->slug ?? $cat?->id;
+            if ($activeTab === 'categories') {
+                $item->entity_type = 'category';
+                $cat = $item;
+                $catName = $cat->name;
+                $catSlug = $cat->slug;
+                if (!$item->id) {
+                    $matrix[] = ['prepare' => true, 'entity_id' => $item->entity_id,
+                        'entity_title' => ($cat->parent_id ? 'Subcategory: ' : 'Category: ').$catName];
+                    continue;
+                }
                 if ($cat && $cat->parent_id) {
                     $entityTitle = "Subcategory: {$catName}";
                     $pageType = 'Subcategory Page';
@@ -596,17 +663,13 @@ class TranslationsController extends Controller
                     continue;
                 }
 
-                $matchingTrans = $targetRows->first(function ($r) use ($item, $matchedId) {
-                    return $r->entity_type === $item->entity_type
-                        && (int)$r->entity_id === (int)$item->entity_id
-                        && $r->field_key === $item->field_key
-                        && (int)$r->lang_id === (int)$matchedId;
-                });
-
+                $matchingTrans = $targetRows->get("$item->entity_type:$item->entity_id:$item->field_key:$matchedId");
                 if ($matchingTrans) {
-                    if ($matchingTrans->status === EntitySectionTranslation::STATUS_OUTDATED) {
+                    if ($activeTab === 'categories' && $matchingTrans->status === 'batched') {
+                        $status = 'batched';
+                    } elseif ($matchingTrans->status === EntitySectionTranslation::STATUS_OUTDATED) {
                         $status = 'outdated';
-                    } elseif (!empty($matchingTrans->translated_headline) || !empty($matchingTrans->translated_subtext)) {
+                    } elseif ($matchingTrans->has_text) {
                         $status = 'full';
                     } else {
                         $status = 'missing';
@@ -619,6 +682,7 @@ class TranslationsController extends Controller
 
                 $locales[$lang['code']] = [
                     'status' => $status,
+                    'batch_id' => $matchingTrans?->batch_id,
                     'row_id' => $rowId,
                     'lang_id'=> $matchedId,
                 ];
@@ -640,8 +704,10 @@ class TranslationsController extends Controller
             ];
         }
 
-        $allCategories = Category::onlyParents()->with('translations')->get();
-        $sectionGroups = EntitySectionTranslation::select('section_group')->distinct()->whereNotNull('section_group')->pluck('section_group');
+
+        $sectionGroups = EntitySectionTranslation::select('section_group')->distinct()->whereNotNull('section_group')
+            ->when($activeTab === 'categories', fn ($q) => $q->where('entity_type', 'category')->where('lang_id', 1))
+            ->pluck('section_group');
 
         return view('Admin.translations.templates', compact(
             'items',
@@ -651,7 +717,7 @@ class TranslationsController extends Controller
             'search',
             'sectionGroup',
             'selectedCategoryId',
-            'allCategories',
+            'targets', 'allCategories',
             'sectionGroups'
         ));
     }
@@ -719,6 +785,11 @@ class TranslationsController extends Controller
             ->where('lang_id', 1)
             ->first();
 
+        if ($entityType === 'category' && (!$enRow || !isset($this->categoryCodes()[$langId])
+            || EntitySectionTranslation::where('entity_type', 'category')->where('entity_id', $entityId)
+                ->where('field_key', $fieldKey)->where('lang_id', $langId)->where('status', 'batched')->exists())) {
+            return response()->json(['success' => false, 'message' => 'Section unavailable or already in a translation job.'], 422);
+        }
         $currentHash = $enRow?->source_hash ?? EntitySectionTranslation::computeHash(
             $request->input('source_headline'),
             $request->input('source_subtext')
@@ -742,6 +813,7 @@ class TranslationsController extends Controller
             ]
         );
 
+        if ($entityType === 'category') event('translation.category-sections.completed', [[$entityId]]);
         return response()->json([
             'success' => true,
             'message' => 'Translation saved successfully!',
@@ -763,7 +835,8 @@ class TranslationsController extends Controller
             return redirect()->back()->with('error', "Locale {$targetLocale} not supported.");
         }
 
-        $enItems = EntitySectionTranslation::where('lang_id', 1)->get();
+        if ($tab === 'categories') return back()->with('warning', 'Select category rows and create a JSON batch.');
+        $enItems = EntitySectionTranslation::where('lang_id', 1)->where('entity_type', '!=', 'category')->get();
         $exportData = [];
 
         foreach ($enItems as $en) {
@@ -827,12 +900,52 @@ class TranslationsController extends Controller
         }
 
         $targetLocale = $data['target_locale'] ?? 'de-DE';
+        if (($data['type'] ?? null) === CategorySectionBatch::TYPE) {
+            return back()->with('error', 'Upload category job results in Batch Jobs.');
+        }
         $strings = $data['strings'] ?? $data;
+        if (!is_array($strings) || !is_string($targetLocale)) return back()->with('error', 'Invalid sections or locale.');
+        $categoryItems = array_filter($strings, fn ($item) => ($item['entity_type'] ?? null) === 'category');
+        if ($categoryItems) {
+            $categoryLanguage = array_search($targetLocale, $this->categoryCodes(), true);
+            if (!$categoryLanguage || !isset($data['target_locale']) || count($categoryItems) > 25) {
+                return back()->with('error', 'Legacy category imports require an active target locale and at most 25 sections. Use Batch Jobs for larger selections.');
+            }
+            $english = EntitySectionTranslation::where('entity_type', 'category')->where('lang_id', 1)
+                ->whereIn('entity_id', array_map('intval', array_column($categoryItems, 'entity_id')))
+                ->whereIn('field_key', array_filter(array_column($categoryItems, 'field_key'), 'is_string'))
+                ->get()->keyBy(fn ($row) => $row->entity_id.':'.$row->field_key);
+            $inserts = [];
+            foreach ($categoryItems as $entry) {
+                $key = $entry['field_key'] ?? null;
+                $en = is_string($key) ? $english->get((int) ($entry['entity_id'] ?? 0).':'.$key) : null;
+                $head = $entry['translated_headline'] ?? $entry['headline'] ?? '';
+                $body = $entry['translated_subtext'] ?? $entry['subtext'] ?? '';
+                if (!$en || !is_string($head) || !is_string($body)
+                    || strlen($head) > 32000 || strlen($body) > 32000 || strip_tags($head) !== $head || strip_tags($body) !== $body
+                    || filled($head) !== filled($en->source_headline) || filled($body) !== filled($en->source_subtext)
+                    || ($entry['english_headline'] ?? '') !== (string) $en->source_headline
+                    || ($entry['english_subtext'] ?? '') !== (string) $en->source_subtext) {
+                    return back()->with('error', 'Incomplete or outdated category section. Download a current batch.');
+                }
+                $inserts[] = ['entity_type'=>'category', 'entity_id'=>$en->entity_id, 'field_key'=>$key,
+                    'lang_id'=>$categoryLanguage, 'section_group'=>$en->section_group,
+                    'source_headline'=>$en->source_headline, 'source_subtext'=>$en->source_subtext,
+                    'source_hash'=>$en->source_hash, 'translated_headline'=>$head, 'translated_subtext'=>$body,
+                    'status'=>'completed', 'created_at'=>now(), 'updated_at'=>now()];
+            }
+            $added = EntitySectionTranslation::insertOrIgnore($inserts);
+            if ($added) event('translation.category-sections.completed', [array_unique(array_column($inserts, 'entity_id'))]);
+            $strings = array_diff_key($strings, $categoryItems);
+        }
 
         $langCodeToIdMap = $this->getLangCodeToIdMap();
         $targetLangId = $langCodeToIdMap[strtolower($targetLocale)] ?? 1;
 
-        $updated = 0;
+        if ($categoryItems && !$strings && !$added) {
+            return back()->with('warning', 'No changes made. Existing and queued category translations were retained.');
+        }
+        $updated = $added ?? 0;
         foreach ($strings as $item) {
             $entityType = $item['entity_type'] ?? null;
             $entityId   = isset($item['entity_id']) ? (int)$item['entity_id'] : 0;
@@ -870,7 +983,7 @@ class TranslationsController extends Controller
             }
         }
 
-        return redirect()->back()->with('success', "Successfully imported {$updated} translated page sections for locale {$targetLocale}.");
+        return redirect()->back()->with('success', "Successfully imported {$updated} translated page sections for locale ".e($targetLocale).'.');
     }
 
     // =========================================================================
@@ -888,7 +1001,7 @@ class TranslationsController extends Controller
             $query->where('status', $request->status);
         }
 
-        $batches = $query->orderBy('id', 'desc')->paginate(20);
+        $batches = $query->orderBy('id', 'desc')->paginate(20)->withQueryString();
 
         return view('Admin.translations.batch-jobs', compact('batches'));
     }
@@ -898,7 +1011,10 @@ class TranslationsController extends Controller
      */
     public function downloadBatchJson(TranslationBatch $batch)
     {
-        if ($batch->type === 'business_translation') {
+        if ($batch->type === CategorySectionBatch::TYPE) {
+            $payload = CategorySectionBatch::payload($batch, $this->categoryCodes());
+            $filename = "localio_category_sections_{$batch->id}.json";
+        } elseif ($batch->type === 'business_translation') {
             $payload = BusinessTranslationService::buildBusinessBatchPayload($batch);
             $filename = "localio_business_translation_batch_{$batch->id}_" . date('Y-m-d_His') . ".json";
         } else {
@@ -940,10 +1056,17 @@ class TranslationsController extends Controller
         }
 
         $batchId = $batch?->id ?: ($request->input('batch_id') ?: ($data['batch_id'] ?? null));
+        if ($batchId && (!is_scalar($batchId) || !ctype_digit((string) $batchId))) {
+            return back()->with('error', 'Invalid batch ID.');
+        }
         $targetBatch = $batchId ? TranslationBatch::find($batchId) : null;
+        if ($batchId && !$targetBatch) return back()->with('error', 'This batch no longer exists.');
+        if (($data['type'] ?? null) === CategorySectionBatch::TYPE && $targetBatch?->type !== CategorySectionBatch::TYPE) {
+            return back()->with('error', 'Select the matching category job.');
+        }
 
         if (!$targetBatch) {
-            $targetBatch = TranslationBatch::whereIn('status', ['waiting', 'submitted', 'in_progress'])
+            $targetBatch = TranslationBatch::where('type', '!=', CategorySectionBatch::TYPE)->whereIn('status', ['waiting', 'submitted', 'in_progress'])
                 ->orderByDesc('id')
                 ->first();
         }
@@ -955,6 +1078,21 @@ class TranslationsController extends Controller
         $items = $data['translations'] ?? ($data['results'] ?? ($data['items'] ?? $data));
         if (!is_array($items)) {
             return redirect()->back()->with('error', 'Could not find translation items array in JSON payload.');
+        }
+
+        if ($targetBatch->type === CategorySectionBatch::TYPE) {
+            if (($data['batch_id'] ?? null) !== $targetBatch->id || !array_is_list($items) || count($items) > 25) {
+                return back()->with('error', 'Return the downloaded batch ID and its complete translations list.');
+            }
+            try {
+                $count = CategorySectionBatch::complete($targetBatch->id, $items, $this->categoryCodes());
+            } catch (ValidationException $e) {
+                return back()->with('error', $e->getMessage());
+            } catch (\Illuminate\Database\QueryException $e) {
+                report($e);
+                return back()->with('error', 'Could not save this batch. No partial results were applied.');
+            }
+            return redirect()->route('translations.batch-jobs')->with('success', "Saved $count category translations.");
         }
 
         if ($targetBatch->type === 'business_translation') {
@@ -1101,6 +1239,10 @@ class TranslationsController extends Controller
      */
     public function deleteBatchJob(TranslationBatch $batch)
     {
+        if ($batch->type === CategorySectionBatch::TYPE) {
+            CategorySectionBatch::remove($batch->id);
+            return back()->with('success', 'Category job removed. Saved translations were retained.');
+        }
         ReviewTranslation::where('batch_id', $batch->id)
             ->where('status', ReviewTranslation::STATUS_BATCHED)
             ->update([

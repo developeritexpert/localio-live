@@ -58,6 +58,12 @@ class RouteServiceProvider extends ServiceProvider
             $this->app->terminating(fn () => $purge->flush());
 
             if (config('public_pages.tag_purge') === true) {
+                $this->app['events']->listen('translation.category-sections.completed', static function (array $ids) use ($purge) {
+                    foreach ($ids as $id) {
+                        $purge->queueModel((new \App\Models\Category())->newFromBuilder(['id' => $id]));
+                    }
+                });
+
                 foreach ([
                     \App\Models\Business::class, \App\Models\BusinessTranslation::class,
                     \App\Models\Category::class, \App\Models\CategoryTranslation::class,

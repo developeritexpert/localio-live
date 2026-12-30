@@ -15,9 +15,11 @@
                     </p>
                 </div>
                 <div class="nk-block-head-content d-flex flex-wrap gap-2">
+                    @if($activeTab !== 'categories')
                     <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#exportJsonModal">
                         <em class="icon ni ni-download me-1"></em> Export JSON
                     </button>
+                    @endif
                     <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#importJsonModal">
                         <em class="icon ni ni-upload me-1"></em> Import JSON
                     </button>
@@ -41,6 +43,9 @@
             </div>
         @endif
 
+        @if(session('warning') || $errors->any())
+            <div class="alert alert-warning" role="alert">{{ session('warning') ?: $errors->first() }}</div>
+        @endif
         {{-- Entity / Page Type Tabs --}}
         <ul class="nav nav-tabs nav-tabs-mb-icon nav-tabs-card mb-3">
             <li class="nav-item">
@@ -108,7 +113,7 @@
                             <option value="">All Categories</option>
                             @foreach($allCategories as $c)
                                 <option value="{{ $c->id }}" {{ (isset($selectedCategoryId) && $selectedCategoryId == $c->id) ? 'selected' : '' }}>
-                                    {{ $c->translations->first()?->name ?? $c->name }}
+                                    {{ $c->parent_id ? 'Subcategory' : 'Category' }} · {{ $c->name }} (#{{ $c->id }})
                                 </option>
                             @endforeach
                         </select>
@@ -133,12 +138,19 @@
             </div>
         </div>
 
+        @if($activeTab === 'categories')
+            @include('Admin.translations.category-selection')
+        @endif
+
         <!-- Matrix Table -->
         <div class="card card-bordered card-preview">
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
                     <thead class="table-light fs-12px text-muted">
                         <tr>
+                            @if($activeTab === 'categories')
+                                <th><input type="checkbox" class="form-check-input" id="category-page" aria-label="Select all prepared sections on this page"></th>
+                            @endif
                             <th style="min-width: 380px;">Page / Entity & Real English Frontend Text</th>
                             <th style="min-width: 140px;">Section Key</th>
                             @foreach($languages as $lang)
@@ -151,10 +163,27 @@
                     <tbody>
                         @forelse($matrix as $row)
                             <tr>
+                                @if(!empty($row['prepare']))
+                                    <td></td>
+                                    <td colspan="{{ count($languages) + 2 }}">
+                                        <form action="{{ route('translations.templates.prepare-category') }}" method="POST" class="d-flex gap-3 align-items-center">
+                                            @csrf
+                                            <input type="hidden" name="category_id" value="{{ $row['entity_id'] }}">
+                                            <strong>{{ $row['entity_title'] }} #{{ $row['entity_id'] }}</strong>
+                                            <button class="btn btn-sm btn-outline-primary">Prepare English sections</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                @continue
+                                @endif
+                                @if($activeTab === 'categories')
+                                    <td><input type="checkbox" class="form-check-input category-row" value="{{ $row['id'] }}"
+                                        aria-label="Select {{ $row['entity_title'] }} {{ $row['field_key'] }}"></td>
+                                @endif
                                 {{-- Left column: Entity / Page context + Full English resolved text --}}
                                 <td>
                                     <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
-                                        <span class="badge bg-primary fs-11px">{{ $row['entity_title'] }}</span>
+                                        <span class="badge bg-primary fs-11px">{{ $row['entity_title'] }}@if($activeTab === 'categories') #{{ $row['entity_id'] }}@endif</span>
                                         <span class="badge bg-light text-secondary fs-11px">{{ $row['page_type'] }}</span>
                                         @if($row['page_url'] !== '#')
                                             <a href="{{ $row['page_url'] }}" target="_blank" class="small text-primary text-decoration-none">
@@ -167,7 +196,7 @@
                                     </div>
                                     @if(!empty($row['source_subtext']))
                                         <div class="text-muted fs-11px" style="max-height: 48px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">
-                                            {!! strip_tags($row['source_subtext']) !!}
+                                            {{ strip_tags($row['source_subtext']) }}
                                         </div>
                                     @endif
                                 </td>
@@ -190,6 +219,9 @@
                                             <span class="badge bg-success-dim text-success" title="English Source Text">
                                                 <em class="icon ni ni-check"></em>
                                             </span>
+                                        @elseif($status === 'batched')
+                                            <a class="badge bg-warning text-dark" title="Waiting for result"
+                                               href="{{ route('translations.batch-jobs', ['type'=>'category_translation']) }}">Queued #{{ $loc['batch_id'] }}</a>
                                         @elseif($status === 'full')
                                             <button type="button" class="btn btn-trigger btn-icon text-success" 
                                                     title="Translated ({{ $lang['code'] }}). Click to view/edit."
@@ -214,7 +246,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="{{ count($languages) + 2 }}" class="text-center py-4 text-muted">
+                                <td colspan="{{ count($languages) + ($activeTab === 'categories' ? 3 : 2) }}" class="text-center py-4 text-muted">
                                     No page content sections found matching your search.
                                 </td>
                             </tr>

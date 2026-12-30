@@ -17,6 +17,70 @@ class ContentTemplateService
      * Request-level in-memory cache for entity assignments to prevent N+1 queries during page renders.
      */
     public static array $entityAssignmentsCache = [];
+    public const CATEGORY_SECTION_KEYS = [
+            'compare_top_rated',
+            'top_10',
+            'pros_cons',
+            'popular_comparisons',
+            'compare_tool',
+            'explore_subcategories',
+            'category_page_faqs',
+            'category_faq_search',
+            'explore_link',
+            'faq_h1',
+            'faq_header_intro',
+            'category_discussions_empty_headline',
+        ];
+
+    private static ?array $categoryDefaults = null;
+    private static ?array $categoryContext = null;
+
+    // Resolve a bounded set with the same assignments and fallback rules as the frontend.
+    public static function prepareCategorySources(array $ids): int
+    {
+        $existing = EntitySectionTranslation::where('entity_type', 'category')->where('lang_id', 1)
+            ->whereIn('entity_id', $ids)->whereIn('field_key', self::CATEGORY_SECTION_KEYS)
+            ->get(['entity_id', 'field_key'])->groupBy('entity_id');
+        $ids = array_filter($ids, fn ($id) => count($existing[$id] ?? []) < count(self::CATEGORY_SECTION_KEYS));
+        if (!$ids) return 0;
+
+        $categories = Category::whereKey($ids)->where('status', 1)
+            ->with(['categoryTranslations' => fn ($q) => $q->where('lang_id', 1)])->get();
+        $assignments = ContentTemplateAssignment::where('entity_type', 'category')->where('lang_id', 1)
+            ->whereIn('entity_id', $ids)->whereIn('field_key', self::CATEGORY_SECTION_KEYS)
+            ->with('template')->get()->groupBy('entity_id');
+        $previous = self::$entityAssignmentsCache;
+        $rows = [];
+        try {
+            self::$categoryContext = MetaTagService::getGlobalContext(1);
+            self::$categoryDefaults = [];
+            foreach ($categories as $category) {
+                if (!$category->categoryTranslations->first()) continue;
+                $id = $category->id;
+                self::$entityAssignmentsCache["category:$id:1"] = ($assignments[$id] ?? collect())->keyBy('field_key');
+                foreach (array_diff(self::CATEGORY_SECTION_KEYS, ($existing[$id] ?? collect())->pluck('field_key')->all()) as $key) {
+                    $source = self::resolveCategorySection($category, $key);
+                    $head = $source['headline'] ?? '';
+                    $body = $source['subtext'] ?? '';
+                    if (blank($head) && blank($body)) continue;
+                    $rows[] = [
+                        'entity_type' => 'category', 'entity_id' => $id, 'lang_id' => 1,
+                        'field_key' => $key, 'section_group' => 'category',
+                        'source_headline' => $head, 'source_subtext' => $body,
+                        'translated_headline' => $head, 'translated_subtext' => $body,
+                        'source_hash' => EntitySectionTranslation::computeHash($head, $body),
+                        'status' => 'completed', 'created_at' => now(), 'updated_at' => now(),
+                    ];
+                }
+            }
+        } finally {
+            self::$entityAssignmentsCache = $previous;
+            self::$categoryDefaults = self::$categoryContext = null;
+        }
+        $count = 0;
+        foreach (array_chunk($rows, 50) as $chunk) $count += EntitySectionTranslation::insertOrIgnore($chunk);
+        return $count;
+    }
     /**
      * Field definitions categorized by subsection.
      */
@@ -1179,6 +1243,13 @@ class ContentTemplateService
             if (!$sectionGroup || $assignment->template->section_group === $sectionGroup) {
                 return $assignment->template;
             }
+        }
+
+        if (self::$categoryDefaults !== null && $entityType === 'category' && $langId === 1) {
+            if (!array_key_exists($fieldKey, self::$categoryDefaults)) {
+                self::$categoryDefaults[$fieldKey] = self::defaultTemplate($fieldKey, 1, $sectionGroup);
+            }
+            return self::$categoryDefaults[$fieldKey];
         }
 
         // Only the unassigned default is independent of the entity and visitor.
@@ -3286,7 +3357,7 @@ class ContentTemplateService
 
         // Global tags
         $currentYear = date('Y');
-        $context = MetaTagService::getGlobalContext($langId);
+        $context = self::$categoryContext ?? MetaTagService::getGlobalContext($langId);
         $c1 = $context['country1'];
         $c2 = $context['country2'];
 
