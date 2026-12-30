@@ -303,6 +303,8 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
     Route::get('/admin-dashboard/translations/templates', [TranslationsController::class, 'templates'])->name('translations.templates');
     Route::get('/admin-dashboard/translations/get-section-translation', [TranslationsController::class, 'getSectionTranslation'])->name('translations.get-section-translation');
     Route::post('/admin-dashboard/translations/save-section-translation', [TranslationsController::class, 'saveSectionTranslation'])->name('translations.save-section-translation');
+    Route::post('/admin-dashboard/translations/templates/prepare-category', [TranslationsController::class, 'prepareCategory'])->name('translations.templates.prepare-category');
+    Route::post('/admin-dashboard/translations/templates/submit-category', [TranslationsController::class, 'submitCategoryBatch'])->name('translations.templates.submit-category');
     Route::get('/admin-dashboard/translations/templates/export-json', [TranslationsController::class, 'exportTemplatesJson'])->name('translations.templates.export-json');
     Route::post('/admin-dashboard/translations/templates/import-json', [TranslationsController::class, 'importTemplatesJson'])->name('translations.templates.import-json');
     Route::get('/admin-dashboard/translations/batch-jobs', [TranslationsController::class, 'batchJobs'])->name('translations.batch-jobs');
