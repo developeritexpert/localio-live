@@ -18,7 +18,7 @@ final class PublicHeaderData
             return self::build($language);
         }
 
-        $key = "layout_head_v3_{$language}";
+        $key = "layout_head_v4_{$language}";
         $data = Cache::get($key);
         if ($data !== null) {
             return $data;
@@ -37,7 +37,8 @@ final class PublicHeaderData
     public static function forget(int $language): void
     {
         Cache::forget("layout_head_v2_{$language}");
-        $key = "layout_head_v3_{$language}";
+        Cache::forget("layout_head_v3_{$language}");
+        $key = "layout_head_v4_{$language}";
         // Serialize invalidation with publication so an older build cannot
         // overwrite the invalidation after an editor commits.
         Cache::lock($key.':build', 30)->block(31, static fn () => Cache::forget($key));
@@ -96,6 +97,17 @@ final class PublicHeaderData
                 'desktopTranslation' => $target ?? $own,
             ];
         }
+
+        foreach ($sidebarCategories as $parent) {
+            usort($parent->subCategories, static function ($a, $b) {
+                $nameA = $a->translation->name ?? $a->desktopTranslation->name ?? '';
+                $nameB = $b->translation->name ?? $b->desktopTranslation->name ?? '';
+                return strnatcasecmp($nameA, $nameB);
+            });
+        }
+        uasort($sidebarCategories, static function ($a, $b) {
+            return strnatcasecmp($a->translation->name ?? '', $b->translation->name ?? '');
+        });
 
         return compact('favicon', 'categories', 'sidebarCategories', 'rawMetaTitle', 'rawMetaDescription');
     }
