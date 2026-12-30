@@ -8098,7 +8098,13 @@ a.underline:hover {
 .top_rate_pg .auto-choice-lft .filter-section .form-check {
     display: flex;
     gap: 6px;
-    align-items: center
+    align-items: center;
+    flex-shrink: 0
+}
+
+.filter-section .custom-scrollbar>.form-check,
+.filter-section .custom-scrollbar>.form-check .form-check-input {
+    flex-shrink: 0
 }
 
 .reviw_sec_new .review-cntnt-btm .review-card:hover {
