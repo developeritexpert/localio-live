@@ -2440,7 +2440,9 @@ document.addEventListener('DOMContentLoaded', function () {
     <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/slick-carousel@1.8.1/slick/slick.min.js"></script>
 
     <script src="{{ asset('front/js/script.js') }}?{{ time() }}"></script>
-    <script src="{{ asset('front/js/tracking.js') }}?{{ time() }}"></script>
+    @if(config('activity.driver', 'redis') !== 'off')
+        <script src="{{ asset('front/js/tracking.js') }}?{{ time() }}"></script>
+    @endif
     <script>
         window.livewireDebug = true;
     </script>

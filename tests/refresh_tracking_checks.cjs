@@ -4,7 +4,11 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-const csrf = read('resources/views/partials/prevent_page_expired.blade.php').split('<script>')[1].split('</script>')[0];
+const csrf = read('resources/views/partials/prevent_page_expired.blade.php').split('<script>')[1].split('</script>')[0]
+    // Supply the non-edge URL normally rendered by Blade.
+    .replace(/@if\(request\(\)->attributes->.*$/gm, 'if (false) {')
+    .replace(/@endif/g, '}')
+    .replace(/@json\(request\(\).*?'\/refresh-csrf'\)/, "'/refresh-csrf'");
 const tracking = read('public/front/js/tracking.js');
 let now = 0, release, expired;
 const events = {}, timers = new Map(), calls = [], activities = [], forms = [{}, {}];
@@ -70,6 +74,84 @@ async function check() {
     now += 600;
     click();
     assert.deepEqual(activities, ['view', 'click', 'click']);
+    await checkActivity();
     console.log('CSRF scheduling, visibility, concurrent refresh, token propagation and tracking checks passed');
 }
 check().catch(error => { console.error(error); process.exitCode=1; });
+
+async function checkActivity() {
+    const storage = new Map([['session_id', 'guest-session']]);
+    const posts = [];
+    const settle = () => new Promise(setImmediate);
+    let reply = {status: 'success', recorded: true};
+    function openTab(id, userId = null, prerendering = false) {
+        const listeners = {};
+        const on = (type, handler) => (listeners[type] ??= []).push(handler);
+        const fire = (type, e) => (listeners[type] ?? []).forEach(f => f(e));
+        const tab = {
+            userId, location: env.location, Date: env.Date, requestIdleCallback: fn => fn(),
+            localStorage: {getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v)},
+            document: {
+                readyState: 'complete', prerendering, hidden: prerendering, addEventListener: on,
+                querySelector: k => k === '[data-business-id]' && id ? {dataset: {businessId: String(id)}} : null,
+                querySelectorAll: () => []
+            },
+            addEventListener: on, setInterval() {}, clearInterval() {}, Blob,
+            navigator: {sendBeacon(url, body) { posts.push('beacon'); return true; }},
+            fetch: async (url, options) => {
+                assert.equal(url, '/api/track-activity');
+                posts.push(JSON.parse(options.body).activity.type);
+                return {ok: true, json: () => reply};
+            }
+        };
+        tab.window = tab;
+        vm.createContext(tab);
+        vm.runInContext(tracking, tab);
+        vm.runInContext(tracking, tab);
+        return fire;
+    }
+
+    openTab(null);
+    const activate = openTab(20, null, true);
+    assert.equal(posts.length, 0);
+    activate('prerenderingchange');
+    await settle();
+    const second = openTab(20);
+    const clickBusiness = id => second('click', {target: {closest: () => ({
+        dataset: {track: JSON.stringify({business_id: id})}, tagName: 'A'
+    })}});
+    clickBusiness(20);
+    await settle();
+    now += 1200;
+    clickBusiness(20);
+    clickBusiness(21);
+    await settle();
+    assert.deepEqual(posts, ['view', 'click', 'click']);
+    openTab(20, 8);
+    await settle();
+    storage.set('session_id', 'new-session');
+    openTab(20);
+    await settle();
+    assert.equal(posts.length, 5);
+    now += 300000;
+    openTab(20);
+    await settle();
+    assert.equal(posts.length, 6);
+    for (const result of [{status: 'error'}, {status: 'success', recorded: false}, {status: 'success'}]) {
+        reply = result;
+        const before = posts.length;
+        openTab(22);
+        await settle();
+        openTab(22);
+        await settle();
+        assert.equal(posts.length, before + 2);
+    }
+    reply = {status: 'success', recorded: true};
+    for (let i = 100; i < 140; i++) {
+        openTab(i);
+        await settle();
+    }
+    assert.equal(JSON.parse(storage.get('localio:activity:v1')).length, 32);
+    second('beforeunload');
+    assert.equal(posts.at(-1), 'beacon');
+}

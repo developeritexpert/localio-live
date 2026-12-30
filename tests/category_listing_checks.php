@@ -97,7 +97,9 @@ $app['session']->put('lang_id', 2);
 same(static_text('label'), 'Edited');
 echo "Translation cache checks passed\n";
 
-// Verify a DNS outage does not cause one Redis retry per visitor.
+// Simulate separate PHP requests with the installed client and a shared file-store substitute.
+$app['config']['database.redis.client'] = 'predis';
+App\Services\InterestTracker::resetBackoffState();
 $store = new Illuminate\Cache\Repository(new Illuminate\Cache\ArrayStore());
 Illuminate\Support\Facades\Cache::swap(new class($store) {
     public function __construct(private $store) {}
@@ -122,11 +124,14 @@ $redis = new class {
 };
 Illuminate\Support\Facades\Redis::swap($redis);
 $conn->statement('CREATE TABLE user_activities (id INTEGER PRIMARY KEY, user_id INTEGER, session_id TEXT, activity_type TEXT, product_id INTEGER, category_id INTEGER, business_id INTEGER, duration INTEGER, metadata TEXT, created_at TEXT, updated_at TEXT)');
-$track = fn () => (new App\Services\InterestTracker())->trackActivity(null, 'session', ['type' => 'view', 'business_id' => 1]);
+$track = function () {
+    App\Services\InterestTracker::resetBackoffState();
+    return (new App\Services\InterestTracker())->trackActivity(null, 'session', ['type' => 'view', 'business_id' => 1]);
+};
 same($track(), false);
 same($track(), false);
 same($redis->calls, 1);
-Illuminate\Support\Carbon::setTestNow(now()->addSeconds(31));
+Illuminate\Support\Carbon::setTestNow(now()->addSeconds(61));
 $track();
 $track();
 same($redis->calls, 3);

@@ -162,6 +162,24 @@ class InterestTracker
             return;
         }
 
+        $activity = [
+            'user_id' => $userId,
+            'session_id' => $sessionId,
+            'activity_type' => $activityData['type'],
+            'product_id' => $activityData['product_id'] ?? null,
+            'category_id' => $activityData['category_id'] ?? null,
+            'business_id' => $activityData['business_id'] ?? null,
+            'duration' => $activityData['duration'] ?? 0,
+            'timestamp' => now()->timestamp,
+            'metadata' => $activityData['metadata'] ?? []
+        ];
+
+        $driver = config('activity.driver', 'redis');
+        if ($driver === 'mysql') {
+            return (new MysqlActivityRecorder())->record($activity, $userId ? $this->calculateScores($activity) : []);
+        }
+        if ($driver !== 'redis') return false;
+
         // Keep backoff independent of Redis so unavailable Redis never causes per-request connection storms.
         if (!self::canUseRedis()) {
             return false;
@@ -181,18 +199,6 @@ class InterestTracker
         }
 
         $key = "user_activity:{$userId}:{$sessionId}";
-
-        $activity = [
-            'user_id' => $userId,
-            'session_id' => $sessionId,
-            'activity_type' => $activityData['type'],
-            'product_id' => $activityData['product_id'] ?? null,
-            'category_id' => $activityData['category_id'] ?? null,
-            'business_id' => $activityData['business_id'] ?? null,
-            'duration' => $activityData['duration'] ?? 0,
-            'timestamp' => now()->timestamp,
-            'metadata' => $activityData['metadata'] ?? []
-        ];
 
         try {
             // Store in Redis for temporary tracking
@@ -341,7 +347,7 @@ class InterestTracker
     {
         if (!$userId) return [];
 
-        if (self::canUseRedis()) {
+        if (config('activity.driver', 'redis') === 'redis' && self::canUseRedis()) {
             try {
                 $redis = $this->redis();
                 self::flushPendingRedisDeletes($redis);
@@ -398,7 +404,7 @@ class InterestTracker
             return ['No user specified', ['user_id' => $userId]];
         }
 
-        if (self::canUseRedis()) {
+        if (config('activity.driver', 'redis') === 'redis' && self::canUseRedis()) {
             try {
                 $redis = $this->redis();
                 $patterns = [
@@ -426,7 +432,7 @@ class InterestTracker
     public function deleteSpecificDeal($userId, $dealId, $interestType)
     {
         $key = "user_interest:{$userId}:{$interestType}:{$dealId}";
-        if (self::canUseRedis()) {
+        if (config('activity.driver', 'redis') === 'redis' && self::canUseRedis()) {
             try {
                 $redis = $this->redis();
                 $redis->del($key);
@@ -437,7 +443,7 @@ class InterestTracker
                 self::tripRedisBackoff($error);
                 self::queuePendingRedisDelete($key);
             }
-        } else {
+        } elseif (config('activity.driver', 'redis') === 'redis') {
             // Queue tombstone so the deleted interest cannot reappear when Redis recovers.
             self::queuePendingRedisDelete($key);
         }
