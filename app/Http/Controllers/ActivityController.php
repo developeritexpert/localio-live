@@ -30,8 +30,17 @@ class ActivityController extends Controller
         return hash_hmac('sha256', 'localio:track:' . $userId, (string) config('app.key'));
     }
 
+    private function trackingResponse(array $body, int $status = 200)
+    {
+        return response()->json($body, $status, ['Cache-Control' => 'private, no-store']);
+    }
+
     public function track(Request $request)
     {
+        if (config('activity.driver') === 'off') {
+            return $this->trackingResponse(['status' => 'error', 'message' => 'Activity recording is disabled.'], 503);
+        }
+
         try {
             $validated = $request->validate([
                 'user_id' => 'nullable|integer|min:1',
@@ -54,7 +63,7 @@ class ActivityController extends Controller
                 $token = (string) ($validated['user_track_token'] ?? '');
                 $expected = self::signUserId((int) $requestedUserId);
                 if ($token === '' || !hash_equals($expected, $token)) {
-                    return response()->json([
+                    return $this->trackingResponse([
                         'status' => 'error',
                         'message' => 'Unauthorized tracking user identity.',
                     ], 403);
@@ -99,21 +108,21 @@ class ActivityController extends Controller
             );
 
             if ($tracked === false) {
-                return response()->json(['status' => 'error', 'message' => 'Tracking temporarily unavailable.']);
+                return $this->trackingResponse(['status' => 'error', 'message' => 'Tracking temporarily unavailable.']);
             }
 
-            return response()->json(['status' => 'success']);
+            return $this->trackingResponse(['status' => 'success', 'recorded' => $tracked === true]);
         } catch (\Illuminate\Validation\ValidationException $e) {
-            return response()->json([
+            return $this->trackingResponse([
                 'status' => 'error',
                 'message' => 'Invalid tracking payload.',
             ], 422);
         } catch (\Throwable $th) {
             \Log::error('Activity tracking failed', [
                 'exception' => get_class($th),
-                'message' => $th->getMessage(),
+                'driver' => config('activity.driver', 'redis'),
             ]);
-            return response()->json(['status' => 'error', 'message' => 'Tracking temporarily unavailable.']);
+            return $this->trackingResponse(['status' => 'error', 'message' => 'Tracking temporarily unavailable.']);
         }
     }
 

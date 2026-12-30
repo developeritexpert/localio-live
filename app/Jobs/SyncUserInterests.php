@@ -28,7 +28,7 @@ class SyncUserInterests implements ShouldQueue
      */
     public function handle()
     {
-        if (!InterestTracker::canUseRedis()) {
+        if (config('activity.driver', 'redis') !== 'redis' || !InterestTracker::canUseRedis()) {
             return;
         }
 

@@ -64,47 +64,19 @@ class UserTracker {
             }
         };
 
-        // Match server-side 5-minute duplicate signature to avoid redundant PHP requests on reloads/back-nav.
-        if (this.isRecentlyTrackedView(viewData)) {
-            this.hasTrackedView = true;
-            return;
-        }
-
         this.hasTrackedView = true;
-        // Only cache the 5-minute dedupe entry if the server actually accepted the event.
-        this.sendActivity(viewData).then((ok) => {
-            if (ok) {
-                this.markTrackedView(viewData);
-            }
-        });
+        this.sendActivity(viewData);
     }
 
-    getViewDedupeKey(data) {
-        return 'localio_tv:' + [
-            this.userId || 'guest',
-            this.sessionId,
-            data.type,
-            data.product_id || '',
-            data.category_id || '',
-            data.business_id || ''
-        ].join(':');
-    }
-
-    isRecentlyTrackedView(data) {
+    // Mirror InterestTracker's Redis signature. Preserve numeric vs string IDs.
+    // No URL, click text, authentication token or other metadata is stored.
+    recentEvents(now) {
         try {
-            const raw = sessionStorage.getItem(this.getViewDedupeKey(data));
-            if (!raw) return false;
-            return (Date.now() - parseInt(raw, 10)) < 300000; // 5 minutes
-        } catch (e) {
-            return false;
-        }
-    }
-
-    markTrackedView(data) {
-        try {
-            sessionStorage.setItem(this.getViewDedupeKey(data), String(Date.now()));
-        } catch (e) {
-            // Ignore storage quota/privacy mode errors
+            const entries = JSON.parse(localStorage.getItem('localio:activity:v1') || '[]');
+            return entries.filter(entry => Number.isFinite(entry.at)
+                && now >= entry.at && now - entry.at < 300000);
+        } catch {
+            return [];
         }
     }
 
@@ -204,6 +176,15 @@ class UserTracker {
             return Promise.resolve(false);
         }
 
+        // Only suppress acknowledged views/clicks. An unload beacon has no acknowledgement.
+        const key = JSON.stringify([this.userId, this.sessionId, data.type,
+            data.product_id ?? null, data.category_id ?? null, data.business_id ?? null]);
+        const sentAt = Date.now();
+        const dedupe = data.type === 'view' || data.type === 'click';
+        if (dedupe && this.recentEvents(sentAt).some(entry => entry.key === key)) {
+            return Promise.resolve(false);
+        }
+
         return fetch('/api/track-activity', {
             method: 'POST',
             headers: {
@@ -214,7 +195,19 @@ class UserTracker {
             body: JSON.stringify(payload)
         })
         .then((res) => res.ok ? res.json() : null)
-        .then((json) => Boolean(json && json.status === 'success'))
+        .then(json => {
+            if (!dedupe || json?.status !== 'success' || json.recorded !== true) return false;
+            // Start at dispatch, never at acknowledgement or a Redis duplicate hit.
+            // Read again to include events accepted in other tabs while fetch was pending.
+            const entries = this.recentEvents(Date.now());
+            entries.push({ key, at: sentAt });
+            try {
+                localStorage.setItem('localio:activity:v1', JSON.stringify(entries.slice(-32)));
+            } catch {
+                // Storage unavailable: leave duplicate prevention to Redis.
+            }
+            return true;
+        })
         .catch(() => false);
     }
 
@@ -256,6 +249,8 @@ function scheduleTracker() {
     }
 }
 
-if (document.readyState === 'complete') scheduleTracker();
+// A speculative prerender may be discarded without ever becoming a visit.
+if (document.prerendering) document.addEventListener('prerenderingchange', scheduleTracker, { once: true });
+else if (document.readyState === 'complete') scheduleTracker();
 else window.addEventListener('load', scheduleTracker, { once: true });
 })();
