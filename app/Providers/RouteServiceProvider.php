@@ -57,6 +57,25 @@ class RouteServiceProvider extends ServiceProvider
             ], fn ($event) => $purge->boundary($event));
             $this->app->terminating(fn () => $purge->flush());
 
+            if (config('public_pages.tag_purge') === true) {
+                foreach ([
+                    \App\Models\Business::class, \App\Models\BusinessTranslation::class,
+                    \App\Models\Category::class, \App\Models\CategoryTranslation::class,
+                    \App\Models\Feature::class, \App\Models\FeatureTransalte::class,
+                    \App\Models\BusinessFaq::class, \App\Models\BusinessFaqTranslation::class,
+                ] as $model) {
+                    $model::deleted([$purge, 'queueModel']);
+                    $model::saved(static function ($item) use ($purge) {
+                        if ($item->wasRecentlyCreated
+                            || (str_ends_with($item->getTable(), '_translations') && array_diff(array_keys($item->getChanges()), ['updated_at']))
+                            || $item->wasChanged([
+                            'status', 'slug', 'comparison_slug', 'target_category_id', 'parent_id',
+                            'business_id', 'category_id', 'feature_id', 'lang_id', 'name', 'faqs', 'question', 'answer',
+                        ])) $purge->queueModel($item);
+                    });
+                }
+            }
+
             if (\App\Services\PublicEdgePages::isRouteBasedEnabled('business')
                 || \App\Services\PublicEdgePages::isRouteBasedEnabled('alternatives')
                 || \App\Services\PublicEdgePages::isRouteBasedEnabled('comparisons')

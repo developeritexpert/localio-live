@@ -419,8 +419,11 @@ final class PublicEdgePages
         if ($type !== self::candidate($request)) return false;
 
         $data = $view->getData();
-        // Only inventoried URLs participate in translation-write purges, including new locales.
-        $tracked = (self::inventory()[$request->getPathInfo()] ?? null) === $effectiveType;
+        $tagged = config('public_pages.tag_purge') === true;
+        $tracked = $tagged || (self::inventory()[$request->getPathInfo()] ?? null) === $effectiveType;
+        $listingPage = in_array($effectiveType, ['category', 'subcategory', 'feature'], true);
+        $listing = $request->attributes->get('edge.listingCategory');
+        $cards = $request->attributes->get('edge.cards');
         $hasPublishedBusiness = static function ($business) use ($lang, $request): bool {
             return $business
                 && (int) $business->status === 1
@@ -435,7 +438,8 @@ final class PublicEdgePages
                 return false;
             }
             $tr = $category->translations;
-            $fallback = $tracked && $effectiveType === 'feature' && (int) $tr?->lang_id === 1;
+            $fallback = $tracked && in_array($effectiveType, ['category', 'subcategory', 'feature'], true)
+                && (int) $tr?->lang_id === 1;
             if (!$tr || ($effectiveType === 'feature' && blank($tr->name)) || (int) $tr->status !== 1 || (!$fallback && (int) $tr->lang_id !== (int) $lang)) {
                 return false;
             }
@@ -460,13 +464,40 @@ final class PublicEdgePages
             }
         }
         if (in_array($effectiveType, ['business', 'alternatives', 'comparisons', 'reviews'], true)) {
-            if (!$hasPublishedBusiness($data['business'] ?? null)) return false;
+            $business = $data['business'] ?? null;
+            if (!$hasPublishedBusiness($business)) {
+                $match = $request->attributes->get('edge.fallbackBusinessTranslation');
+                if (!$tagged || $effectiveType !== 'business' || !$match || !$business
+                    || !$business->relationLoaded('translations') || $business->translations->first() !== $match
+                    || $business->translations->where('lang_id', 1)->count() !== 1
+                    || $business->translations->contains('lang_id', $lang)
+                    || (int) $match->lang_id !== 1 || (int) $match->status !== 1 || (int) $business->status !== 1
+                    || (int) $match->business_id !== (int) $business->id || blank($match->name)
+                    || $match->slug !== $request->segment(2)) return false;
+            }
         }
         if (in_array($effectiveType, ['business_faqs', 'discussions'], true)) {
             $isCategoryOwned = in_array($viewName, ['User.category.category_faqs', 'User.category.category_discussions'], true);
             if ($isCategoryOwned) {
                 $cat = $data['category'] ?? $request->attributes->get('edge.category');
-                if (!$hasPublishedCategory($cat, $request->segment(2))) return false;
+                if ($effectiveType === 'business_faqs' && $tagged) {
+                    $translation = $data['categoryTranslation'] ?? null;
+                    if (!$cat || !$translation || (int) $cat->status !== 1 || $cat->target_category_id
+                        || (int) $translation->category_id !== (int) $cat->id || (int) $translation->status !== 1
+                        || !in_array((int) $translation->lang_id, [(int) $lang, 1], true)
+                        || $translation->slug !== $request->segment(2) || empty($data['faqs'])) return false;
+                    if ($cat->parent_id) {
+                        $parent = $data['parentCategory'] ?? null;
+                        $label = $data['parentTrans'] ?? null;
+                        if (!$parent || !$label || (int) $parent->id !== (int) $cat->parent_id
+                            || (int) $parent->status !== 1 || $parent->target_category_id
+                            || (int) $label->category_id !== (int) $parent->id || (int) $label->status !== 1
+                            || !in_array((int) $label->lang_id, [(int) $lang, 1], true)) return false;
+                    }
+                    foreach ($data['faqs'] as $faq) {
+                        if (blank($faq['question'] ?? null) || blank(strip_tags($faq['answer'] ?? ''))) return false;
+                    }
+                } elseif (!$hasPublishedCategory($cat, $request->segment(2))) return false;
             } else {
                 $business = $data['business'] ?? null;
                 if ($effectiveType === 'business_faqs' && (!$business
@@ -483,8 +514,16 @@ final class PublicEdgePages
         }
         if (in_array($effectiveType, ['category', 'subcategory'], true)) {
             $category = $data['category'] ?? $request->attributes->get('edge.category');
-            if (!$hasPublishedCategory($category, $request->segment(2))
-                || (bool) $category->parent_id !== ($effectiveType === 'subcategory')) return false;
+            if ($tagged) {
+                $translation = $request->attributes->get('edge.categoryTranslation');
+                if (!$listing || !$category || !$category->is($listing) || !$translation
+                    || !$hasPublishedCategory($listing, $request->segment(2))
+                    || !$translation->is($listing->translations) || (int) $translation->status !== 1
+                    || blank($translation->name) || $translation->slug !== $request->segment(2)) return false;
+                if ($listing->parent_id && (!$listing->relationLoaded('parent')
+                    || !$hasPublishedCategory($listing->parent))) return false;
+            } elseif (!$hasPublishedCategory($category, $request->segment(2))) return false;
+            if ((bool) $category->parent_id !== ($effectiveType === 'subcategory')) return false;
         }
         if ($effectiveType === 'feature') {
             $category = $data['category'] ?? $request->attributes->get('edge.category');
@@ -496,7 +535,6 @@ final class PublicEdgePages
             $expectedFeatSlug = $isSubcatFeature ? $seg4 : $seg3;
 
             if (!$expectedCatSlug || !$expectedFeatSlug || ctype_digit($expectedFeatSlug)) return false;
-            $listing = $request->attributes->get('edge.listingCategory');
             if (!$category || !$listing || !$category->is($listing)
                 || !$hasPublishedCategory($listing, $expectedCatSlug)) return false;
             $translation = $request->attributes->get('edge.categoryTranslation')
@@ -517,7 +555,16 @@ final class PublicEdgePages
                 ?? ($tracked ? $feature->translations->firstWhere('lang_id', 1) : null);
             if (!$label || blank($label->name)
                 || ($label->slug ?: \Illuminate\Support\Str::slug($label->name)) !== $expectedFeatSlug) return false;
-            $verifiedListing = false;
+        }
+        $verifyListing = $effectiveType === 'feature' || ($listingPage && $tagged);
+        $verifiedListing = false;
+        if ($verifyListing && $tagged) {
+            if (!$cards || $cards->count() > 10) return false;
+            foreach ($cards as $card) {
+                $entry = $card->relationLoaded('translations') ? $card->translations->first() : null;
+                if (!$entry || (int) $card->status !== 1 || (int) $entry->status !== 1 || blank($entry->name)
+                    || !in_array((int) $entry->lang_id, [(int) $lang, 1], true)) return false;
+            }
         }
 
         $html = $response->getContent();
@@ -534,12 +581,15 @@ final class PublicEdgePages
             if (!empty($memo['errors']) || ($memo['locale'] ?? '') !== $request->segment(1)
                 || ($memo['path'] ?? '') !== $request->path() || !is_array($state)) return false;
             $widget = $memo['name'] ?? '';
-            if ($widget === 'category-page' && $effectiveType === 'feature') {
-                if ($verifiedListing || ($state['noMatchingProducts'] ?? null) !== false
-                    || ($state['locked_feature_id'] ?? null) !== $feature->id
+            if ($widget === 'category-page' && $verifyListing) {
+                $empty = $tagged && $cards->isEmpty();
+                if ($verifiedListing || ($state['noMatchingProducts'] ?? null) !== $empty
+                    || ($empty && (($state['page'] ?? null) !== 1 || ($state['hasMoreProducts'] ?? null) !== false
+                        || $request->segment($effectiveType === 'feature' ? ($isSubcatFeature ? 5 : 4) : 3) !== null))
+                    || ($state['locked_feature_id'] ?? null) !== ($feature->id ?? null)
                     || ($state['category'][1]['key'] ?? null) !== $listing->id
-                    || ($state['feature_slug'] ?? null) !== $expectedFeatSlug
-                    || ($state['slug'] ?? null) !== $expectedCatSlug
+                    || ($state['feature_slug'] ?? null) !== ($expectedFeatSlug ?? null)
+                    || ($state['slug'] ?? null) !== ($expectedCatSlug ?? $request->segment(2))
                     || ($state['locale'] ?? null) !== $request->segment(1)
                     || ($state['lang_id'] ?? null) !== (int) $lang
                     || ($state['searchTerm'] ?? null) !== '' || ($state['isPriceFilterActive'] ?? null) !== false
@@ -547,7 +597,7 @@ final class PublicEdgePages
                     || !is_array($state['selectedOptions'][0] ?? null)
                     || array_map('strval', $state['selectedOptions'][0]) !== array_map('strval', $state['defaultOptions'][0] ?? [])
                     || ($state['page'] ?? null) !== (int) ($data['page'] ?? 1)
-                    || ($state['parent_slug'] ?? null) !== ($isSubcatFeature ? $request->segment(2) : null)) return false;
+                    || ($state['parent_slug'] ?? null) !== (!empty($isSubcatFeature) ? $request->segment(2) : null)) return false;
                 foreach (['selectedFeatures', 'selectedRatings', 'selectedCriteriaRatings', 'selectedSubCategories', 'optionRanges'] as $field) {
                     if (($state[$field][0] ?? null) !== []) return false;
                 }
@@ -589,6 +639,13 @@ final class PublicEdgePages
                 if (isset($state[$key]) && ($state[$key][0] ?? null) !== []) return false;
             }
         }
-        return $effectiveType !== 'feature' || $verifiedListing;
+        if ($verifyListing && !$verifiedListing) return false;
+        if ($tagged && ($listingPage || in_array($effectiveType, ['business', 'business_faqs', 'pair'], true))) {
+            $tags = PublicEdgeTags::forPage($data, $listing, $cards, $feature ?? null,
+                $request->attributes->get('edge.listingIds', []));
+            if (!$tags) return false;
+            $request->attributes->set('edge.tags', $tags);
+        }
+        return true;
     }
 }

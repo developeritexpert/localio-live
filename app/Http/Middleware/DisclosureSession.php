@@ -38,6 +38,13 @@ final class DisclosureSession extends StartSession
         $request->setLaravelSession(app('session.store'));
         $request->attributes->set('localio.edge', $type);
 
-        return $next($request);
+        $response = $next($request);
+        // Capture application policy before Livewire applies its browser back-button headers.
+        if ($response->headers->get('Cache-Control') !== 'no-cache, private'
+            || $response->headers->has('Pragma') || $response->headers->has('Expires')) {
+            $request->attributes->set('edge.cacheVeto', true);
+        }
+
+        return $response;
     }
 }

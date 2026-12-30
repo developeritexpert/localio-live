@@ -14,6 +14,8 @@ final class PublicEdgePurge
 
     // One bounded set per connection and savepoint, including query-builder imports.
     private array $pending = [];
+    private array $pendingTags = [];
+    private const MAX_TAGS = 100;
     // Additional exact URLs queued by targeted model observers (e.g. business edit/save).
     private array $pendingExact = [];
     // Per-request memoization to prevent duplicate locale & translation queries.
@@ -158,12 +160,44 @@ final class PublicEdgePurge
         return array_values(array_unique($codes));
     }
 
+    public function queueModel(\Illuminate\Database\Eloquent\Model $model): void
+    {
+        $connection = $model->getConnection();
+        $this->queueTags($connection->getName(), $connection->transactionLevel(), PublicEdgeTags::forModel($model));
+    }
+
+    private function queueTags(string $connection, int $depth, array $tags): void
+    {
+        if (!$tags) return;
+        $current = $this->pendingTags[$connection][$depth] ?? [];
+        $this->pendingTags[$connection][$depth] = self::boundedTags($current + array_fill_keys($tags, true));
+    }
+
+    // On bulk changes collapse the largest dependency family instead of losing IDs.
+    private static function boundedTags(array $tags): array
+    {
+        while (count($tags) > self::MAX_TAGS) {
+            $families = [];
+            foreach ($tags as $tag => $_) {
+                $families[preg_replace('/-\d+$/D', '', $tag)][$tag] = true;
+            }
+            uasort($families, static fn ($a, $b) => count($b) <=> count($a));
+            $family = array_key_first($families);
+            $tags = array_diff_key($tags, $families[$family]);
+            $tags[$family] = true;
+        }
+        return $tags;
+    }
+
     public function observe(QueryExecuted $event): void
     {
         if (!preg_match('~^\s*(?:insert(?:\s+ignore)?\s+into|replace\s+into|update|delete\s+from)\s+[\x60"]?([a-z0-9_]+)~i', $event->sql, $m)) {
             return;
         }
         $table = strtolower($m[1]);
+        if (config('public_pages.tag_purge') === true) {
+            $this->queueTags($event->connectionName, $event->connection->transactionLevel(), PublicEdgeTags::forWrite($event, $table));
+        }
         // Authentication updates the remember token on every logout.
         if ($table === 'users' && !preg_match('/\b(name|first_name|last_name|status|avatar|image|profile_picture)\b/i', $event->sql)) return;
         $groups = match (true) {
@@ -212,11 +246,12 @@ final class PublicEdgePurge
     {
         $name = $event->connectionName;
         $level = $event->connection->transactionLevel();
-        foreach (['pending', 'pendingExact'] as $bag) {
+        foreach (['pending', 'pendingExact', 'pendingTags'] as $bag) {
             foreach ($this->{$bag}[$name] ?? [] as $depth => $paths) {
                 if ($depth <= $level) continue;
                 if ($event instanceof TransactionCommitted) {
-                    $this->{$bag}[$name][$level] = ($this->{$bag}[$name][$level] ?? []) + $paths;
+                    $merged = ($this->{$bag}[$name][$level] ?? []) + $paths;
+                    $this->{$bag}[$name][$level] = $bag === 'pendingTags' ? self::boundedTags($merged) : $merged;
                 }
                 unset($this->{$bag}[$name][$depth]);
             }
@@ -225,6 +260,15 @@ final class PublicEdgePurge
 
     public function flush(): void
     {
+        $tags = [];
+        foreach ($this->pendingTags as $name => $levels) {
+            $tags += $levels[0] ?? [];
+            unset($this->pendingTags[$name][0]);
+        }
+        if ($tags && PublicPageCachePolicy::hasPurgeCredentials()) {
+            self::purge(['tags' => array_keys(self::boundedTags($tags))]);
+        }
+
         // Targeted slugs precede ordinary inventory purges.
         $urls = [];
         foreach (['pendingExact', 'pending'] as $bag) {
@@ -264,16 +308,22 @@ final class PublicEdgePurge
 
         // Cloudflare Free plan accepts up to 30 exact URLs per purge_cache request.
         foreach (array_chunk($eligible, self::MAX_URLS_PER_CHUNK) as $chunk) {
-            try {
-                $result = Http::withToken(config('public_pages.purge_token'))
-                    ->withoutRedirecting()->connectTimeout(1)->timeout(2)
-                    ->post('https://api.cloudflare.com/client/v4/zones/'.config('public_pages.zone').'/purge_cache',
-                        ['files' => $chunk]);
-                if ($result->successful() && $result->json('success') === true) continue;
-            } catch (\Throwable) {
-                // Never log headers, credentials or the response body.
-            }
-            logger()->warning('Public URL purge failed. Verify edge expiry.');
+            self::purge(['files' => $chunk]);
         }
+    }
+
+    private static function purge(array $payload): void
+    {
+        try {
+            $result = Http::withToken(config('public_pages.purge_token'))
+                ->withoutRedirecting()->connectTimeout(1)->timeout(2)
+                ->post('https://api.cloudflare.com/client/v4/zones/'.config('public_pages.zone').'/purge_cache', $payload);
+            if ($result->successful() && $result->json('success') === true) return;
+        } catch (\Throwable) {
+            // Never log headers, credentials or the response body.
+        }
+        logger()->warning('Public cache purge failed. Verify edge expiry.', [
+            'mode' => array_key_first($payload), 'status' => isset($result) ? $result->status() : null,
+        ]);
     }
 }

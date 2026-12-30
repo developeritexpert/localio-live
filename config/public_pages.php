@@ -12,6 +12,8 @@ foreach ([
 
 return [
     'groups' => $groups,
+    // Route groups still have their own switches. Disable to roll back to inventory-only fallback.
+    'tag_purge' => env('PUBLIC_EDGE_TAG_PURGE', true),
     // Bypass preparation and synthetic validation only. Real HTML stays private.
     'siteground' => env('SITEGROUND_PUBLIC_HTML_CACHE', false),
     'ttl' => env('PUBLIC_EDGE_TTL', 60),
