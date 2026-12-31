@@ -1605,13 +1605,13 @@
                                     </div>
 
                                     <div style="min-width: 0;">
-                                        <div class="fw-semibold text-dark text-truncate" style="font-size: 13px; color: #1e293b !important;" title="{{ $comp['business_1_name'] }}">
+                                        <div class="fw-bold text-dark text-truncate" style="font-size: 13px; color: #1e293b !important;" title="{{ $comp['business_1_name'] }}">
                                             {{ $comp['business_1_name'] }}
                                         </div>
                                         @if($comp['business_1_show_rating'] ?? ($comp['business_1']->should_show_rating ?? false))
                                         <div class="d-flex align-items-center gap-1" style="font-size: 12px; color: #64748b;">
                                             <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                            <span>{{ formatRating($comp['business_1_rating'] ?? ($comp['business_1']->display_rating ?? null)) }}</span>
+                                            <span class="fw-semibold">{{ formatRating($comp['business_1_rating'] ?? ($comp['business_1']->display_rating ?? null)) }}</span>
                                         </div>
                                         @endif
                                     </div>
@@ -1626,13 +1626,13 @@
                                         <x-business-logo :business="$comp['business_2'] ?? null" :name="$comp['business_2_name']" :icon="$comp['business_2_icon'] ?? null" />
                                     </div>
                                     <div style="min-width: 0;">
-                                        <div class="fw-semibold text-dark text-truncate" style="font-size: 13px; color: #1e293b !important;" title="{{ $comp['business_2_name'] }}">
+                                        <div class="fw-bold text-dark text-truncate" style="font-size: 13px; color: #1e293b !important;" title="{{ $comp['business_2_name'] }}">
                                             {{ $comp['business_2_name'] }}
                                         </div>
                                         @if($comp['business_2_show_rating'] ?? ($comp['business_2']->should_show_rating ?? false))
                                         <div class="d-flex align-items-center gap-1" style="font-size: 12px; color: #64748b;">
                                             <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                            <span>{{ formatRating($comp['business_2_rating'] ?? ($comp['business_2']->display_rating ?? null)) }}</span>
+                                            <span class="fw-semibold">{{ formatRating($comp['business_2_rating'] ?? ($comp['business_2']->display_rating ?? null)) }}</span>
                                         </div>
                                         @endif
                                     </div>
@@ -1827,7 +1827,7 @@
                         container.innerHTML = '<img src="' + icon + '" alt="' + name + '" style="width: 100%; height: 100%; object-fit: cover; border-radius: 6px;">';
                     } else {
                         const initial = name ? name.trim().charAt(0).toUpperCase() : 'B';
-                        container.innerHTML = '<div class="business-initial-logo" style="width: 100%; height: 100%; font-size: 12px; font-weight: 700; border-radius: 6px; display: flex; align-items: center; justify-content: center; background: #002347; color: #ffffff;">' + initial + '</div>';
+                        container.innerHTML = '<div class="business-initial-logo" style="width: 100%; height: 100%; font-size: 12px; font-weight: 700; border-radius: 6px; display: flex; align-items: center; justify-content: center; background: #D9E7FE; color: #007BFF;">' + initial + '</div>';
                     }
                 }
 
@@ -1910,7 +1910,7 @@
                         const initial = b.name ? b.name.trim().charAt(0).toUpperCase() : 'B';
                         const iconHtml = (b.icon && b.icon.trim() !== '')
                             ? '<img src="' + b.icon + '" width="24" height="24" style="border-radius:6px; object-fit:cover; flex-shrink:0;">'
-                            : '<div style="width:24px;height:24px;border-radius:6px;background:#002347;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0;">' + initial + '</div>';
+                            : '<div style="width:24px;height:24px;border-radius:6px;background:#D9E7FE;color:#007BFF;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0;">' + initial + '</div>';
                         
                         html += '<div class="cat-compare-item" data-slug="' + b.slug + '" data-name="' + encodeURIComponent(b.name) + '" data-icon="' + (b.icon || '') + '" style="padding: 10px 16px; cursor: pointer; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: #1e3050; transition: background 0.15s ease;">' + iconHtml + '<span>' + b.name + '</span></div>';
                     });

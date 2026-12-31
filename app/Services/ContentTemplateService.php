@@ -88,7 +88,7 @@ class ContentTemplateService
         'header_intro' => [
             'label' => 'HEADER',
             'type' => 'combined',
-            'field1_label' => 'Header Question (ends paragraph 1)',
+            'field1_label' => 'Header Question (starts paragraph 2)',
             'field2_label' => 'Second Header Text (paragraph 2)',
             'description' => 'Combines individual category intro with question and second overview paragraph.',
         ],
@@ -3557,17 +3557,26 @@ class ContentTemplateService
         $question = self::replacePlaceholders($template->headline, $category, null, $langId);
         $secondText = self::replacePlaceholders($template->subtext, $category, null, $langId);
 
-        // Format paragraph 1: individual intro text + space + question
-        // Strip outer <p>...</p> tags if present in individualIntro and question to merge smoothly
+        // Format paragraph 1: individual intro text
+        // Format paragraph 2: question + space + second header text
+        // Strip outer <p>...</p> tags if present to merge smoothly
         $cleanedIntro = preg_replace('/^<p>(.*?)<\/p>$/is', '$1', trim($individualIntro));
         $cleanedQuestion = preg_replace('/^<p>(.*?)<\/p>$/is', '$1', trim($question));
+        $trimmedSecondText = trim($secondText);
+        $cleanedSecondText = (substr_count(strtolower($trimmedSecondText), '<p') === 1)
+            ? preg_replace('/^<p>(.*?)<\/p>$/is', '$1', $trimmedSecondText)
+            : $trimmedSecondText;
 
         $p1 = trim($cleanedIntro);
+        $p2 = '';
         if ($cleanedQuestion !== '') {
-            if ($p1 !== '') {
-                $p1 .= ' ' . $cleanedQuestion;
+            $p2 = $cleanedQuestion;
+        }
+        if ($cleanedSecondText !== '') {
+            if ($p2 !== '') {
+                $p2 .= ' ' . $cleanedSecondText;
             } else {
-                $p1 = $cleanedQuestion;
+                $p2 = $cleanedSecondText;
             }
         }
 
@@ -3576,9 +3585,8 @@ class ContentTemplateService
             $output .= '<p>' . $p1 . '</p>';
         }
 
-        // Format paragraph 2: second header text
-        if ($secondText) {
-            $output .= '<p>' . $secondText . '</p>';
+        if ($p2 !== '') {
+            $output .= '<p>' . $p2 . '</p>';
         }
 
         return $output ?: '<p>Browse and compare the best options</p>';
