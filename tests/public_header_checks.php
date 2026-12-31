@@ -4,7 +4,6 @@
 use App\Models\Category;
 use App\Models\CategoryTranslation;
 use App\Services\PublicHeaderData;
-use App\Services\SitemapService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -31,13 +30,6 @@ config([
     'session.driver' => 'array',
 ]);
 cache()->forgetDriver('file');
-$app->instance(SitemapService::class, new class extends SitemapService {
-    public function generateCategoriesSitemap(): array { return []; }
-    public function generateCategoryBusinessSitemaps(int $categoryId): array { return []; }
-    public function deleteCategoryBusinessSitemaps(int $categoryId): void {}
-    public function updateIndex(): string { return ''; }
-});
-
 function checkMenu(bool $ok, string $message): void
 {
     if (!$ok) {
@@ -79,12 +71,12 @@ Cache::put('layout_head_v2_1', 'old', 600);
 $target = CategoryTranslation::where('category_id', 3)->firstOrFail();
 $db->beginTransaction();
 $target->update(['slug' => 'temporary']);
-checkMenu(Cache::has('layout_head_v3_1'), 'No pre-commit invalidation');
+checkMenu(Cache::has('layout_head_v4_1'), 'No pre-commit invalidation');
 checkMenu(PublicHeaderData::get(1)['sidebarCategories'][1]->subCategories[0]->desktopTranslation->slug === 'temporary', 'Uncached transaction read');
 $db->rollBack();
 checkMenu(PublicHeaderData::get(1)['sidebarCategories'][1]->subCategories[0]->desktopTranslation->slug === 'target', 'Rollback');
 $db->transaction(fn () => $target->refresh()->update(['slug' => 'new-url']));
-checkMenu(!Cache::has('layout_head_v2_1') && !Cache::has('layout_head_v3_1') && Cache::has('layout_head_v3_2'), 'Scoped committed invalidation');
+checkMenu(!Cache::has('layout_head_v2_1') && !Cache::has('layout_head_v4_1') && Cache::has('layout_head_v4_2'), 'Scoped committed invalidation');
 checkMenu(PublicHeaderData::get(1)['sidebarCategories'][1]->subCategories[0]->desktopTranslation->slug === 'new-url', 'Changed target');
 $target->update(['status' => 0]);
 checkMenu(PublicHeaderData::get(1)['categories'][1]->targetCategory === null, 'Inactive target in important menu');
@@ -92,12 +84,12 @@ $target->delete();
 checkMenu(PublicHeaderData::get(1)['sidebarCategories'][1]->subCategories[0]->desktopTranslation->slug === 'own', 'Target fallback');
 $category = Category::findOrFail(2);
 $category->update(['target_category_id' => 1]);
-checkMenu(!Cache::has('layout_head_v3_1') && !Cache::has('layout_head_v3_2'), 'Structural changes invalidate all languages');
+checkMenu(!Cache::has('layout_head_v4_1') && !Cache::has('layout_head_v4_2'), 'Structural changes invalidate all languages');
 checkMenu(PublicHeaderData::get(1)['sidebarCategories'][1]->subCategories[0]->desktopTranslation->slug === 'parent', 'Target reassignment');
 $category->update(['status' => 0]);
 checkMenu(PublicHeaderData::get(1)['sidebarCategories'][1]->subCategories === [], 'Disabled child');
 $category->delete();
-checkMenu(!Cache::has('layout_head_v3_1'), 'Category deletion');
+checkMenu(!Cache::has('layout_head_v4_1'), 'Category deletion');
 $child = Category::create(['parent_id' => 1, 'status' => 1]);
 PublicHeaderData::get(1);
 $translation = CategoryTranslation::create(['category_id' => $child->id, 'lang_id' => 1, 'name' => 'New', 'slug' => 'new', 'is_important' => 1]);
@@ -107,7 +99,7 @@ $menu = PublicHeaderData::get(1);
 checkMenu(count($menu['categories']) === 1 && $menu['sidebarCategories'][1]->subCategories[0]->translation->name === 'Renamed', 'Rename and importance');
 PublicHeaderData::get(2);
 $translation->update(['lang_id' => 2]);
-checkMenu(!Cache::has('layout_head_v3_1') && !Cache::has('layout_head_v3_2'), 'Both locales on translation move');
+checkMenu(!Cache::has('layout_head_v4_1') && !Cache::has('layout_head_v4_2'), 'Both locales on translation move');
 checkMenu(Cache::get('other') === 'keep', 'Unrelated entry preserved');
 
 if (function_exists('pcntl_fork')) {
@@ -118,7 +110,7 @@ if (function_exists('pcntl_fork')) {
         }
     });
     // Expire a real file entry before five readers arrive together.
-    Cache::put('layout_head_v3_1', ['expired' => true], 1);
+    Cache::put('layout_head_v4_1', ['expired' => true], 1);
     Illuminate\Support\Carbon::setTestNow(now()->addSeconds(2));
     $children = [];
     for ($i = 0; $i < 5; $i++) {

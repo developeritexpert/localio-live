@@ -3,7 +3,6 @@
 namespace App\Observers;
 
 use App\Models\Category;
-use App\Services\SitemapService;
 
 class CategoryObserver
 {
@@ -15,11 +14,6 @@ class CategoryObserver
         if ($category->wasRecentlyCreated || $category->wasChanged(['parent_id', 'target_category_id', 'status'])) {
             $category->getConnection()->afterCommit(static fn () => Category::clearHeaderLayoutCache());
         }
-
-        $sitemapService = app(SitemapService::class);
-        $sitemapService->generateCategoriesSitemap();
-        $sitemapService->generateCategoryBusinessSitemaps((int) $category->id);
-        $sitemapService->updateIndex();
     }
 
     /**
@@ -28,11 +22,5 @@ class CategoryObserver
     public function deleted(Category $category): void
     {
         $category->getConnection()->afterCommit(static fn () => Category::clearHeaderLayoutCache());
-
-        $sitemapService = app(SitemapService::class);
-        $sitemapService->generateCategoriesSitemap();
-        $sitemapService->deleteCategoryBusinessSitemaps((int) $category->id);
-        $sitemapService->updateIndex();
     }
 }
-
