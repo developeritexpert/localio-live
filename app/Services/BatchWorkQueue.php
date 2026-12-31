@@ -94,10 +94,11 @@ final class BatchWorkQueue
         return [];
     }
 
-    public function history(int $owner): array
+    public function history(int $owner, bool $translations = false): array
     {
         $rows = [];
         foreach ($this->tasks() as $task) {
+            if (str_starts_with($task['kind'], 'translation-') !== $translations) continue;
             if ($task['owner'] === $owner && !$this->expired($task)) {
                 $rows[] = [
                     'id' => $task['id'], 'kind' => $task['kind'], 'status' => $task['status'],
@@ -106,6 +107,7 @@ final class BatchWorkQueue
                         ? max(1, (int) ceil((time() - $task['created']) * (count($task['ids']) - $task['cursor']) / $task['cursor'] / 60))
                         : null,
                     'created' => $task['created'], 'parts' => count($task['parts']),
+                    'results' => $task['results'] ?? [],
                     'error' => $task['error'], 'mode' => $task['options']['mode'] ?? null,
                 ];
             }
@@ -113,21 +115,25 @@ final class BatchWorkQueue
         return collect($rows)->sortByDesc('created')->values()->all();
     }
 
-    public function enqueue(int $owner, string $kind, array $ids, array $options): string
+    public function enqueue(int $owner, string $kind, array $ids, array $options, array $uploads = []): string
     {
-        if (!$ids || count($ids) > self::MAX_IDS || !in_array($kind, ['create', 'export'], true)) {
+        if (!$ids || count($ids) > self::MAX_IDS || !in_array($kind, ['create', 'export', 'translation-export', 'translation-import'], true)) {
             throw new DomainException('Choose between 1 and 25,000 entries per request.');
         }
         $ids = array_values(array_unique(array_map('intval', $ids)));
-        if ($kind === 'export') {
+        if (in_array($kind, ['export', 'translation-export'], true)) {
             rsort($ids, SORT_NUMERIC);
         }
-        return $this->locked(function () use ($owner, $kind, $ids, $options) {
+        return $this->locked(function () use ($owner, $kind, $ids, $options, $uploads) {
             $task = compact('owner', 'kind', 'ids', 'options');
+            $retained = 0;
             foreach ($this->tasks() as $other) {
+                if (str_starts_with($other['kind'], 'translation-')) $retained++;
                 if ($other['kind'] !== $kind || $this->expired($other)) {
                     continue;
                 }
+                if ($kind === 'translation-export' && $other['status'] === 'ready'
+                    && $other['owner'] === $owner && $other['ids'] === $ids) return $other['id'];
                 if (!in_array($other['status'], self::ACTIVE, true)) {
                     // Do not regenerate the same pending selection before collection.
                     if ($other['status'] === 'ready' && $options['mode'] === 'pending'
@@ -139,16 +145,37 @@ final class BatchWorkQueue
                     }
                     continue;
                 }
+                if ($kind === 'translation-import' && $other['owner'] === $owner
+                    && $other['options']['expected'] === $options['expected']
+                    && $other['options']['zip'] === $options['zip']
+                    && $other['options']['hashes'] === $options['hashes']) return $other['id'];
                 if ($other['owner'] === $owner && $other['ids'] === $ids && $other['options'] === $options) {
                     return $other['id'];
                 }
                 throw new DomainException('Another task of this type is running. Wait for it to finish.');
             }
+            if (str_starts_with($kind, 'translation-') && ($retained >= 20 || disk_free_space($this->root()) < 128 * 1048576)) {
+                throw new DomainException('Private storage limit reached. Remove old translation tasks first.');
+            }
             $id = bin2hex(random_bytes(16));
-            $this->save($task + [
-                'id' => $id, 'status' => 'queued', 'created' => time(), 'updated' => time(),
-                'cursor' => 0, 'parts' => [], 'offset' => 0, 'bytes' => 0, 'attempts' => 0, 'error' => '',
-            ]);
+            try {
+                foreach ($uploads as $index => $file) {
+                    if (is_string($file)) {
+                        if (file_put_contents($this->root()."/$id.input$index", $file) !== strlen($file)) {
+                            throw new RuntimeException('Could not stage translation result.');
+                        }
+                    } else {
+                        $file->move($this->root(), "$id.input$index");
+                    }
+                }
+                $this->save($task + [
+                    'id' => $id, 'status' => 'queued', 'created' => time(), 'updated' => time(),
+                    'cursor' => 0, 'parts' => [], 'offset' => 0, 'bytes' => 0, 'attempts' => 0, 'error' => '',
+                ]);
+            } catch (\Throwable $e) {
+                $this->remove($id);
+                throw $e;
+            }
             return $id;
         });
     }
@@ -195,9 +222,15 @@ final class BatchWorkQueue
     {
         $this->locked(function () {
             foreach ($this->tasks() as $task) {
-                if ($this->expired($task)) {
+                if ($this->expired($task) || (str_starts_with($task['kind'], 'translation-')
+                    && $task['updated'] + self::RETENTION <= time())) {
                     $this->remove($task['id']);
                 }
+            }
+            // A killed upload may leave private inputs before the manifest is published.
+            foreach (glob($this->root().'/*.{input*,json.tmp}', GLOB_BRACE) as $input) {
+                $id = explode('.', basename($input))[0];
+                if (!is_file($this->root()."/$id.json") && filemtime($input) + 3600 < time()) unlink($input);
             }
         });
     }
@@ -228,10 +261,19 @@ final class BatchWorkQueue
                 } else {
                     $started = hrtime(true);
                     $cpu = $this->cpu();
-                    $left = self::SLICE;
+                    $translation = str_starts_with($task['kind'], 'translation-');
+                    $left = $translation ? TranslationBatchFiles::SLICE : self::SLICE;
+                    if ($translation) $files = new TranslationBatchFiles();
                     do {
                         $before = $task['cursor'];
-                        if ($task['kind'] === 'create') {
+                        if ($task['kind'] === 'translation-import') {
+                            $left -= $files->importOne($task, $this->root(), $left);
+                        } elseif ($task['kind'] === 'translation-export') {
+                            [$entries, $used] = $files->export($task, $left);
+                            if (!$entries) break;
+                            $this->append($task, $entries);
+                            $left -= $used;
+                        } elseif ($task['kind'] === 'create') {
                             $size = $task['options']['size'];
                             $limit = max(1, intdiv(25, $size)) * $size;
                             if ($left < $size) {
@@ -269,6 +311,9 @@ final class BatchWorkQueue
             }
             $task['updated'] = time();
             $this->save($task);
+            if ($task['kind'] === 'translation-import' && in_array($task['status'], ['completed','partial'], true)) {
+                foreach (glob($this->root().'/'.$task['id'].'.input*') as $input) unlink($input);
+            }
             if ($task['status'] === 'ready') {
                 unlink($this->root().'/'.$task['id'].'.spool');
             }
@@ -328,6 +373,14 @@ final class BatchWorkQueue
             throw new DomainException('A selected batch was deleted. Prepare a new export.');
         }
         $payloads = $controller->buildCleanBatchPayloadsForJobs($jobs);
+        $entries = [];
+        foreach ($jobs as $job) $entries[] = [$controller->getBatchJobFilenameCode($job), $payloads[$job->id]];
+        $this->append($task, $entries);
+        return $used;
+    }
+
+    private function append(array &$task, array $entries): void
+    {
         $start = $task['parts'] ? end($task['parts'])['end'] : 0;
         $full = false;
         $stream = fopen($this->root().'/'.$task['id'].'.spool', 'c+b');
@@ -339,8 +392,12 @@ final class BatchWorkQueue
             if (!ftruncate($stream, $task['offset']) || fseek($stream, $task['offset']) !== 0) {
                 throw new RuntimeException('Unable to resume export.');
             }
-            foreach ($jobs as $job) {
-                $data = json_encode($payloads[$job->id], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            foreach ($entries as [$code, $payload]) {
+                $data = json_encode($payload, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                if ($task['kind'] === 'translation-export'
+                    && (strlen($data) > TranslationBatchFiles::JSON_LIMIT || $task['bytes'] + strlen($data) > self::PART_BYTES)) {
+                    throw new DomainException('Translation archive exceeds 16 MiB or a JSON exceeds 1 MiB. Select smaller batches.');
+                }
                 if (strlen($data) > self::PART_BYTES) {
                     throw new DomainException('Individual JSON exceeds archive size limit.');
                 }
@@ -348,7 +405,7 @@ final class BatchWorkQueue
                     $full = true;
                     break;
                 }
-                $line = json_encode([$controller->getBatchJobFilenameCode($job), $data], JSON_THROW_ON_ERROR)."\n";
+                $line = json_encode([$code, $data], JSON_THROW_ON_ERROR)."\n";
                 if (fwrite($stream, $line) !== strlen($line)) {
                     throw new RuntimeException('Incomplete export write.');
                 }
@@ -365,7 +422,6 @@ final class BatchWorkQueue
         $task['status'] = ($full || $task['cursor'] === count($task['ids'])
             || $task['cursor'] - $start >= BatchZipImportService::MAX_JSON_ENTRIES)
             ? 'finalizing' : 'running';
-        return $used;
     }
 
     private function finalize(array &$task): void
@@ -425,7 +481,7 @@ final class BatchWorkQueue
             if ($task['status'] !== 'ready' || !$info || !is_file($path) || filesize($path) !== $info['size']) {
                 throw new DomainException('Archive unavailable. Check task progress.');
             }
-            if ($task['options']['mode'] !== 'all' && empty($info['downloaded'])) {
+            if ($task['kind'] === 'export' && $task['options']['mode'] !== 'all' && empty($info['downloaded'])) {
                 $ids = array_slice($task['ids'], $info['start'], $info['end'] - $info['start']);
                 DB::transaction(function () use ($ids) {
                     foreach (array_chunk($ids, 500) as $chunk) {

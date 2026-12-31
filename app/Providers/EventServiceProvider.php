@@ -25,11 +25,12 @@ class EventServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        \App\Models\Business::observe(\App\Observers\BusinessObserver::class);
-        \App\Models\BusinessTranslation::observe(\App\Observers\BusinessTranslationObserver::class);
+        if (config('sitemaps.enabled')) {
+            Event::listen(\Illuminate\Database\Events\QueryExecuted::class, [\App\Services\SitemapChanges::class, 'handle']);
+        }
+
         \App\Models\Category::observe(\App\Observers\CategoryObserver::class);
         \App\Models\CategoryTranslation::observe(\App\Observers\CategoryTranslationObserver::class);
-        \App\Models\Review::observe(\App\Observers\ReviewObserver::class);
     }
 
     /**

@@ -4,7 +4,6 @@ namespace App\Observers;
 
 use App\Models\Category;
 use App\Models\CategoryTranslation;
-use App\Services\SitemapService;
 
 class CategoryTranslationObserver
 {
@@ -17,17 +16,6 @@ class CategoryTranslationObserver
             'category_id', 'lang_id', 'name', 'slug', 'status', 'is_important',
         ])) {
             $this->invalidateMenu($translation);
-        }
-
-        if ($translation->wasChanged('slug') || $translation->wasChanged('status')) {
-            $sitemapService = app(SitemapService::class);
-            $sitemapService->generateCategoriesSitemap();
-
-            if ($translation->category_id) {
-                $sitemapService->generateCategoryBusinessSitemaps((int) $translation->category_id);
-            }
-
-            $sitemapService->updateIndex();
         }
     }
 

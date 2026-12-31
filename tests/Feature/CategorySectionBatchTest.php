@@ -23,7 +23,7 @@ class CategorySectionBatchTest extends TestCase
         config(['database.default'=>'matrix_test', 'database.connections.matrix_test'=>['driver'=>'sqlite','database'=>':memory:']]);
         $this->controller = app(TranslationsController::class);
         (require database_path('migrations/2026_10_27_120000_create_entity_section_translations_table.php'))->up();
-        DB::statement('create table translation_batches (id integer primary key, type text, model text, status text, request_count integer, successful_count integer, completed_at text, created_at text, updated_at text)');
+        DB::statement('create table translation_batches (id integer primary key, openai_batch_id text, type text, model text, status text, request_count integer, successful_count integer, completed_at text, created_at text, updated_at text)');
         DB::statement('create table categories (id integer primary key, parent_id integer, status integer)');
         DB::statement('create table category_translations (id integer primary key, category_id integer, lang_id integer, name text, slug text)');
         DB::statement('create table bcp47_languages (id integer primary key, code text, name text, status integer)');

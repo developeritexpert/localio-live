@@ -4,39 +4,27 @@
 .top-rated-hero-sec {
     margin-top: 115px;
     padding: 28px 0 32px;
-    background: linear-gradient(125deg, #f4f8ff 0%, #eaf2ff 55%, #f5f9ff 100%);
-    border-bottom: 1px solid #e2eaf5;
+    background-color: #f7f9fb;
+    border-bottom: 1px solid #e8eef6;
     position: relative;
     overflow: hidden;
 }
-.top-rated-hero-sec::before {
-    content: '';
-    position: absolute;
-    right: -120px;
-    top: -120px;
-    width: 420px;
-    height: 420px;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(23, 72, 137, 0.06) 0%, rgba(23, 72, 137, 0) 70%);
-    pointer-events: none;
-}
 .top-rated-hero-title {
-    font-size: clamp(1.85rem, 3vw, 2.5rem);
-    font-weight: 800;
-    color: var(--color-dark-blue-text, #002347);
-    letter-spacing: -0.02em;
-    line-height: 1.15;
-    margin: 0 0 6px;
+    font-size: 34px;
+    font-weight: 700;
+    color: var(--color-dark-blue-text, #002347) !important;
+    line-height: 1.2;
+    margin: 0 0 4px;
 }
 .top-rated-hero-updated {
-    font-size: 13.5px;
+    font-size: 16px;
     color: #5b6b7a;
     margin: 0 0 12px;
 }
 .top-rated-hero-desc,
 .top-rated-hero-desc p {
-    font-size: 15.5px;
-    color: #2c435c !important;
+    font-size: 16px;
+    color: var(--color-dark-blue-text, #002347) !important;
     line-height: 1.55;
     margin-bottom: 0;
     max-width: 610px;
@@ -82,10 +70,10 @@
                         <ol class="breadcrumb m-0" style="background: transparent; padding: 0; display: flex; align-items: center;">
                             <li class="breadcrumb-item">
                                 <a href="{{ url('/' . (request()->segment(1) ?? 'en-us') . '/categories') }}"
-                                    style="color: #002347; text-decoration: none; font-size: 13px; font-weight: 500;">All</a>
+                                    style="color: var(--color-primary-grey-text, #6c757d); text-decoration: none; font-size: 13px;">All</a>
                             </li>
                             <li class="breadcrumb-item active" aria-current="page"
-                                style="font-size: 13px; color: #5b6b7a; text-decoration: none;">
+                                style="font-size: 13px; color: var(--color-dark-blue-text, #002347); font-weight: 500; text-decoration: none;">
                                 {{ $topProductContents['top_rated_headline'] ?? 'Top rated on Localio' }}
                             </li>
                         </ol>

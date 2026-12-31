@@ -32,6 +32,15 @@
     RewriteCond %{REQUEST_URI} (.+)/$
     RewriteRule ^ %1 [L,R=301]
 
+    # Only complete, published XML. Never let a missing sitemap reach PHP.
+    RewriteCond %{THE_REQUEST} "\s/+(?:public/)?sitemap-live(?:/|\s)" [NC]
+    RewriteRule ^ - [F,L]
+    RewriteCond %{DOCUMENT_ROOT}/public/sitemap-live/$1 -f [OR]
+    RewriteCond %{DOCUMENT_ROOT}/sitemap-live/$1 -f
+    RewriteRule ^(sitemap(?:-[a-z0-9-]+)?\.xml)$ sitemap-live/$1 [END]
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^sitemap(?:-.*)?\.xml$ - [R=404,L]
+
     # Send Requests To Front Controller...
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_FILENAME} !-f
@@ -101,6 +110,14 @@
 </IfModule>
 
 <IfModule mod_headers.c>
+    <FilesMatch "^sitemap(-[a-z0-9-]+)?\.xml$">
+        Header unset Expires
+        Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
+    </FilesMatch>
+    <Files "sitemap.xml">
+        Header set Cache-Control "public, max-age=0, s-maxage=300, must-revalidate"
+    </Files>
+
     # 1 Year Caching for Static Assets
     <FilesMatch "\.(ico|pdf|flv|jpg|jpeg|png|gif|webp|svg|woff|woff2|ttf|eot)$">
         Header set Cache-Control "public, max-age=31536000, immutable"

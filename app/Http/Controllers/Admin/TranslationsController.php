@@ -12,6 +12,8 @@ use App\Models\ContentTemplate;
 use App\Models\EntitySectionTranslation;
 use App\Services\ContentTemplateService;
 use App\Services\CategorySectionBatch;
+use App\Services\BatchWorkQueue;
+use App\Services\TranslationBatchFiles;
 use Illuminate\Validation\ValidationException;
 use App\Models\Country;
 use App\Models\Language;
@@ -427,18 +429,7 @@ class TranslationsController extends Controller
     // =========================================================================
     private function categoryCodes(?array $languages = null): array
     {
-        // A base language ID is not a BCP 47 ID. Never guess a site language for a regional code.
-        $map = Language::where('status', 1)->get(['id', 'lang_code'])
-            ->groupBy(fn ($l) => strtolower($l->lang_code))
-            ->filter(fn ($rows) => $rows->count() === 1)
-            ->map(fn ($rows) => $rows->first()->id);
-        $codes = [];
-        foreach ($languages ?? $this->getMatrixLanguages() as $language) {
-            $code = strtolower($language['code']);
-            $id = $map[$code] ?? null;
-            if ($id > 1 && $code !== 'en-us') $codes[$id] = $language['code'];
-        }
-        return $codes;
+        return (new TranslationBatchFiles())->codes($languages);
     }
 
     public function prepareCategory(Request $request)
@@ -1003,7 +994,48 @@ class TranslationsController extends Controller
 
         $batches = $query->orderBy('id', 'desc')->paginate(20)->withQueryString();
 
-        return view('Admin.translations.batch-jobs', compact('batches'));
+        $tasks = app(BatchWorkQueue::class)->history(auth()->id(), true);
+        return view('Admin.translations.batch-jobs', compact('batches', 'tasks'));
+    }
+
+    public function bulkDownload(Request $request, BatchWorkQueue $queue)
+    {
+        $request->validate(['selection'=>'required|in:all,selected', 'ids'=>'required_if:selection,selected|array|max:1000',
+            'ids.*'=>'integer|distinct|min:1', 'type'=>'nullable|string|max:50', 'status'=>'nullable|string|max:50']);
+        $query = TranslationBatchFiles::eligible(TranslationBatch::query());
+        if ($request->filled('type')) $query->where('type', $request->type);
+        if ($request->filled('status')) $query->where('status', $request->status);
+        if ($request->selection === 'selected') $query->whereKey($request->input('ids'));
+        $ids = $query->orderByDesc('id')->limit(TranslationBatchFiles::MAX_FILES + 1)->pluck('id')->all();
+        if (!$ids || count($ids) > TranslationBatchFiles::MAX_FILES
+            || ($request->selection === 'selected' && count($ids) !== count($request->input('ids')))) {
+            return back()->with('error', 'Choose 1–1000 eligible waiting jobs. Refresh the list or narrow the selection.');
+        }
+        try {
+            $queue->enqueue(auth()->id(), 'translation-export', $ids, ['mode'=>'all']);
+            return back()->with('success', 'ZIP requested. Refresh this page to check background tasks.');
+        } catch (\DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+    }
+
+    public function bulkUpload(Request $request, BatchWorkQueue $queue)
+    {
+        $request->validate(['files'=>'required|array|max:20', 'files.*'=>'required|file|max:16384']);
+        return $this->queueResults($queue, $request->file('files'));
+    }
+
+    private function queueResults(BatchWorkQueue $queue, array $files, ?int $id = null)
+    {
+        try {
+            TranslationBatchFiles::stage($queue, auth()->id(), $files, $id);
+            return back()->with('success', 'Results queued. Refresh this page to check background tasks.');
+        } catch (\DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            report($e);
+            return back()->with('error', 'Could not store these files. Check private storage and retry.');
+        }
     }
 
     /**
@@ -1012,10 +1044,18 @@ class TranslationsController extends Controller
     public function downloadBatchJson(TranslationBatch $batch)
     {
         if ($batch->type === CategorySectionBatch::TYPE) {
-            $payload = CategorySectionBatch::payload($batch, $this->categoryCodes());
+            try {
+                $payload = CategorySectionBatch::payload($batch, $this->categoryCodes());
+            } catch (ValidationException $e) {
+                return back()->with('error', $e->getMessage());
+            }
             $filename = "localio_category_sections_{$batch->id}.json";
         } elseif ($batch->type === 'business_translation') {
-            $payload = BusinessTranslationService::buildBusinessBatchPayload($batch);
+            try {
+                $payload = BusinessTranslationService::buildBusinessBatchPayload($batch, (new TranslationBatchFiles())->businessCodes());
+            } catch (\DomainException $e) {
+                return back()->with('error', $e->getMessage());
+            }
             $filename = "localio_business_translation_batch_{$batch->id}_" . date('Y-m-d_His') . ".json";
         } else {
             $payload = ReviewTranslationService::buildCleanBatchPayload($batch);
@@ -1024,6 +1064,7 @@ class TranslationsController extends Controller
 
         return response()->json($payload, 200, [
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Cache-Control' => 'private, no-store',
         ]);
     }
 
@@ -1033,78 +1074,35 @@ class TranslationsController extends Controller
     public function uploadBatchResult(Request $request, ?TranslationBatch $batch = null)
     {
         $request->validate([
-            'result_file' => 'nullable|file|mimes:json,txt',
-            'json_file'   => 'nullable|file|mimes:json,txt',
-            'result_text' => 'nullable|string',
-            'json_text'   => 'nullable|string',
-            'batch_id'    => 'nullable|exists:translation_batches,id',
+            'result_file' => 'nullable|file|mimes:json,txt|max:1024',
+            'json_file' => 'nullable|file|mimes:json,txt|max:1024',
+            'result_text' => 'nullable|string|max:1048576',
+            'json_text' => 'nullable|string|max:1048576',
+            'batch_id' => 'nullable|integer|min:1',
         ]);
+        $id = $batch?->id ?: ($request->integer('batch_id') ?: null);
+        $input = $request->file('result_file') ?: $request->file('json_file')
+            ?: $request->input('result_text') ?: $request->input('json_text');
+        if (!$input) return back()->with('error', 'Upload or paste a result.');
+        $size = is_string($input) ? strlen($input) : $input->getSize();
+        if ($size > 131072) return $this->queueResults(app(BatchWorkQueue::class), [$input], $id);
 
-        $rawJson = $request->input('result_text') ?: $request->input('json_text');
-        $uploadedFile = $request->file('result_file') ?: $request->file('json_file');
-        if ($uploadedFile) {
-            $rawJson = file_get_contents($uploadedFile->getRealPath());
+        // Retain immediate validation for small individual results only.
+        try {
+            $data = json_decode(is_string($input) ? $input : file_get_contents($input->getRealPath()), true, 12, JSON_THROW_ON_ERROR);
+            if (!is_array($data)) throw new \DomainException('A JSON object is required.');
+            $id ??= $data['batch_id'] ?? null;
+            if (!is_int($id) || $id < 1) throw new \DomainException('Select a batch or include its numeric batch_id.');
+            $items = TranslationBatchFiles::items($data);
+            if (count($items) > 25) return $this->queueResults(app(BatchWorkQueue::class), [$input], $id);
+            (new TranslationBatchFiles())->apply($id, $data, $items);
+            return redirect()->route('translations.batch-jobs')->with('success', "Completed batch #$id.");
+        } catch (\JsonException|\DomainException|ValidationException $e) {
+            return back()->with('error', $e->getMessage());
+        } catch (\Illuminate\Database\QueryException $e) {
+            report($e);
+            return back()->with('error', 'Could not save this batch. No partial results were applied.');
         }
-
-        if (empty($rawJson)) {
-            return redirect()->back()->with('error', 'Please provide a result JSON file or paste JSON text.');
-        }
-
-        $data = json_decode($rawJson, true);
-        if (!is_array($data)) {
-            return redirect()->back()->with('error', 'Invalid JSON payload provided.');
-        }
-
-        $batchId = $batch?->id ?: ($request->input('batch_id') ?: ($data['batch_id'] ?? null));
-        if ($batchId && (!is_scalar($batchId) || !ctype_digit((string) $batchId))) {
-            return back()->with('error', 'Invalid batch ID.');
-        }
-        $targetBatch = $batchId ? TranslationBatch::find($batchId) : null;
-        if ($batchId && !$targetBatch) return back()->with('error', 'This batch no longer exists.');
-        if (($data['type'] ?? null) === CategorySectionBatch::TYPE && $targetBatch?->type !== CategorySectionBatch::TYPE) {
-            return back()->with('error', 'Select the matching category job.');
-        }
-
-        if (!$targetBatch) {
-            $targetBatch = TranslationBatch::where('type', '!=', CategorySectionBatch::TYPE)->whereIn('status', ['waiting', 'submitted', 'in_progress'])
-                ->orderByDesc('id')
-                ->first();
-        }
-
-        if (!$targetBatch) {
-            return redirect()->back()->with('error', 'Could not locate the associated translation batch for this result.');
-        }
-
-        $items = $data['translations'] ?? ($data['results'] ?? ($data['items'] ?? $data));
-        if (!is_array($items)) {
-            return redirect()->back()->with('error', 'Could not find translation items array in JSON payload.');
-        }
-
-        if ($targetBatch->type === CategorySectionBatch::TYPE) {
-            if (($data['batch_id'] ?? null) !== $targetBatch->id || !array_is_list($items) || count($items) > 25) {
-                return back()->with('error', 'Return the downloaded batch ID and its complete translations list.');
-            }
-            try {
-                $count = CategorySectionBatch::complete($targetBatch->id, $items, $this->categoryCodes());
-            } catch (ValidationException $e) {
-                return back()->with('error', $e->getMessage());
-            } catch (\Illuminate\Database\QueryException $e) {
-                report($e);
-                return back()->with('error', 'Could not save this batch. No partial results were applied.');
-            }
-            return redirect()->route('translations.batch-jobs')->with('success', "Saved $count category translations.");
-        }
-
-        if ($targetBatch->type === 'business_translation') {
-            $res = BusinessTranslationService::processBusinessBatchResult($targetBatch, $items);
-            return redirect()->route('translations.batch-jobs')
-                ->with('success', "Batch #{$targetBatch->id} business translations processed: {$res['successful']} succeeded, {$res['failed']} failed.");
-        }
-
-        $res = ReviewTranslationService::processBatchResultItems($targetBatch, $items);
-
-        return redirect()->route('translations.batch-jobs')
-            ->with('success', "Batch #{$targetBatch->id} result processed: {$res['successful']} succeeded, {$res['failed']} failed.");
     }
 
     /**

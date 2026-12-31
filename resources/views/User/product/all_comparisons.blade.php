@@ -379,9 +379,19 @@
                             <div>
                                 <p style="font-size: 16px !important; font-weight: 700 !important; margin: 0 0 4px 0; line-height: 1 !important;">{{ $bName }}</p>
                                 @if($business->should_show_rating)
-                                <div class="rating-group" style="display: flex; align-items: center; gap: 5px; font-size: 14px; line-height: 1;">
-                                    <i class="fas fa-star text-warning" style="font-size: 13px; color: var(--color-primary-orange, #fb5c28) !important;"></i>
+                                <div class="rating-group" style="display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 1;">
                                     <span style="font-weight: 600; color: #002347;">{{ formatRating($averageRating) }}</span>
+                                    <div class="rating-star" style="display: inline-flex; align-items: center; gap: 2px; margin-bottom: 0; line-height: 1;">
+                                        @for ($i = 1; $i <= 5; $i++)
+                                            @if ($i <= floor($averageRating))
+                                                <i class="fas fa-star" style="font-size: 14px; line-height: 1; color: var(--color-primary-orange, #fb5c28) !important;"></i>
+                                            @elseif ($i - 0.5 <= $averageRating)
+                                                <i class="fas fa-star-half-alt" style="font-size: 14px; line-height: 1; color: var(--color-primary-orange, #fb5c28) !important;"></i>
+                                            @else
+                                                <i class="far fa-star" style="font-size: 14px; line-height: 1; color: var(--color-primary-orange, #fb5c28) !important;"></i>
+                                            @endif
+                                        @endfor
+                                    </div>
                                     @if($business->should_show_review_count)
                                     <span style="color: #334155;">({{ number_format($totalReviews) }})</span>
                                     @endif

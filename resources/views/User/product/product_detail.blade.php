@@ -1301,7 +1301,10 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 border-radius: 8px;
                                 padding: 16px 18px;
                                 color: var(--color-dark-blue-text);
+                                font-size: 17px;
+                                font-weight: 700;
                                 line-height: 1.35;
+                                margin: 0;
                                 text-align: left;
                             }
                             .detailed-services-table td p:last-child {
@@ -1383,7 +1386,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                     @foreach($tableItems as $svcItem)
                                                     <tr>
                                                         <th scope="row">
-                                                            <div class="detailed-service-name">{!! $svcItem['heading'] !!}</div>
+                                                            <h3 class="detailed-service-name">{!! $svcItem['heading'] !!}</h3>
                                                         </th>
                                                         <td class="is_text">
                                                             {!! \App\Services\ContentTemplateService::formatDescriptionText($svcItem['body']) !!}
@@ -2308,7 +2311,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                                                                         <div style="min-width: 0;">
                                                                             <div class="fw-bold text-truncate"
-                                                                                style="font-size: 13px; color: #002347 !important;" title="{{ $bName }}">
+                                                                                style="font-size: 15px; color: #002347 !important;" title="{{ $bName }}">
                                                                                 {{ $bName }}
                                                                             </div>
 
@@ -2334,7 +2337,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                                                                         <div style="min-width: 0;">
                                                                             <div class="fw-bold text-truncate"
-                                                                                style="font-size: 13px; color: #002347 !important;" title="{{ $peerName }}">
+                                                                                style="font-size: 15px; color: #002347 !important;" title="{{ $peerName }}">
                                                                                 {{ $peerName }}
                                                                             </div>
 
@@ -3574,7 +3577,10 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                             margin-bottom: 0 !important;
                                         }
                                         #stickySidebarNav .sticky-nav-links {
-                                            margin: 16px 0 !important;
+                                            margin: 8px 0 !important;
+                                        }
+                                        #stickySidebarNav .sticky-nav-item {
+                                            padding: 8px 14px;
                                         }
                                         #stickySidebarNav .sticky-nav-footer {
                                             margin-top: 0 !important;
@@ -3592,7 +3598,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                         }
                                         @media (min-width: 576px) {
                                             .comparison-box-grid {
-                                                grid-template-columns: minmax(0, 0.85fr) auto minmax(0, 1.15fr) auto;
+                                                grid-template-columns: minmax(0, 0.75fr) auto minmax(0, 1.25fr) auto;
                                             }
                                         }
                                         #stickySidebarNav .sticky-nav-logo .top-product-medium-logo {
@@ -3643,7 +3649,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                             line-height: 1;
                                         }
                                         #stickySidebarNav .sticky-nav-rating .rating-star i {
-                                            font-size: 18px !important;
+                                            font-size: 15px !important;
                                             line-height: 1;
                                             color: var(--color-primary-orange, #fb5c28) !important;
                                         }

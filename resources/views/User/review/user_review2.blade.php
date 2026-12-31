@@ -1325,7 +1325,10 @@
                                 margin-bottom: 0 !important;
                             }
                             #stickySidebarNav .sticky-nav-links {
-                                margin: 16px 0 !important;
+                                margin: 8px 0 !important;
+                            }
+                            #stickySidebarNav .sticky-nav-item {
+                                padding: 8px 14px;
                             }
                             #stickySidebarNav .sticky-nav-footer {
                                 margin-top: 0 !important;

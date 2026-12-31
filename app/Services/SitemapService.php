@@ -2,730 +2,703 @@
 
 namespace App\Services;
 
-use App\Models\Business;
-use App\Models\BusinessTranslation;
-use App\Models\Category;
-use App\Models\CategoryTranslation;
-use App\Models\ExpertGuideArticle;
-use App\Models\ExpertGuideCategory;
-use App\Models\Language;
-use App\Models\Review;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Http;
+use PDO;
+use RuntimeException;
 
-class SitemapService
+final class SitemapService
 {
-    /**
-     * Google and standard sitemap limits.
-     * Manual specifies: split each group into files of up to 10,000 URL entries.
-     */
-    public const CHUNK_LIMIT = 10000;
+    private PDO $db;
+    private string $root;
+    private array $state;
+    private int $queries = 0;
+    private int $chunks = 0;
+    private int $operations = 0;
+    private int $localSql = 0;
+    private float $start;
+    private float $cpu;
+    private $languages;
 
-    /**
-     * Minimum reviews required for a business to be indexable on Localio.
-     * Pages with < 5 approved reviews output <meta name="robots" content="noindex, follow">.
-     */
-    public const MIN_REVIEWS_FOR_INDEX = 5;
-
-    /**
-     * Get the base URL for sitemaps.
-     */
-    public function getBaseUrl(): string
+    public function __construct(private SitemapEligibility $eligibility)
     {
-        $appUrl = config('app.url', 'https://localio.com');
-        $baseUrl = rtrim((string) $appUrl, '/');
-
-        if (!preg_match('#^https?://#i', $baseUrl)) {
-            $baseUrl = 'https://' . $baseUrl;
-        }
-
-        // Force HTTPS in production / canonical sitemap URLs
-        return preg_replace('#^http://#i', 'https://', $baseUrl);
+        $this->root = config('sitemaps.root');
     }
 
-    /**
-     * Get all active languages / locales.
-     *
-     * @return \Illuminate\Database\Eloquent\Collection<int, Language>
-     */
-    public function getActiveLanguages()
+    public static function due(): bool
     {
-        return Language::where('status', 1)->orderBy('id')->get();
-    }
-
-    /**
-     * Resolve the English/primary category slug for sitemap naming.
-     */
-    public function getCategorySlug(Category $category): string
-    {
-        // 1. Try English (lang_id = 1)
-        $slug = $category->categoryTranslations()->where('lang_id', 1)->value('slug');
-
-        // 2. Try any translation slug
-        if (!$slug) {
-            $slug = $category->categoryTranslations()->whereNotNull('slug')->where('slug', '!=', '')->value('slug');
-        }
-
-        // 3. Fallback from name or ID
-        if (!$slug) {
-            $name = $category->categoryTranslations()->where('lang_id', 1)->value('name');
-            $slug = $name ? Str::slug($name) : "category-{$category->id}";
-        }
-
-        return $slug ?: "category-{$category->id}";
-    }
-
-    /**
-     * Determine if a business is published and indexable (no noindex).
-     */
-    public function isBusinessIndexable(Business $business): bool
-    {
-        // Must be active / published
-        if ((int) $business->status !== 1) {
+        $dir = config('sitemaps.root');
+        if (!is_file("$dir/next") || is_file("$dir/paused")) {
             return false;
         }
-
-        // Review threshold: businesses with < 5 reviews output noindex
-        $reviewCount = $business->reviews()
-            ->whereIn('status', ['published', 'active'])
-            ->count();
-
-        return $reviewCount >= self::MIN_REVIEWS_FOR_INDEX;
+        clearstatcache();
+        $next = (int)file_get_contents("$dir/next");
+        if ($next === PHP_INT_MAX) {
+            return config('sitemaps.publish');
+        }
+        if ($next <= time()) {
+            return true;
+        }
+        foreach (SitemapChanges::SOURCES as $key => $_) {
+            if (is_file("$dir/$key.pending") && filemtime("$dir/$key.pending") <= time()-300) {
+                return true;
+            }
+        }
+        return false;
     }
 
-    /**
-     * Get all published, indexable, canonical locale URLs for a business.
-     *
-     * @param Business $business
-     * @param \Illuminate\Support\Collection|null $activeLanguages
-     * @return array<int, array{loc: string, lastmod: ?string, business_id: int, locale_id: int}>
-     */
-    public function getBusinessUrls(Business $business, $activeLanguages = null): array
+    public static function cpu(): float
     {
-        if (!$this->isBusinessIndexable($business)) {
-            return [];
-        }
-
-        $activeLanguages = $activeLanguages ?? $this->getActiveLanguages();
-        $baseUrl = $this->getBaseUrl();
-
-        // Check country restrictions
-        $eligibleLanguages = $activeLanguages;
-        if ((int) $business->active_all_countries !== 1) {
-            $allowedCountryIds = $business->countries()->pluck('countries.id')->toArray();
-            $eligibleLanguages = $activeLanguages->filter(function ($lang) use ($allowedCountryIds) {
-                return in_array($lang->country_id, $allowedCountryIds);
-            });
-        }
-
-        if ($eligibleLanguages->isEmpty()) {
-            return [];
-        }
-
-        // Load translations mapped by lang_id
-        $translations = $business->translations()
-            ->where('status', 1)
-            ->whereNotNull('slug')
-            ->where('slug', '!=', '')
-            ->get()
-            ->keyBy(function ($item) {
-                return (string) $item->lang_id;
-            });
-
-        // Default English fallback slug (lang_id = 1)
-        $defaultSlug = $translations->get('1')?->slug
-            ?? $translations->first()?->slug
-            ?? null;
-
-        if (!$defaultSlug) {
-            return [];
-        }
-
-        $lastmod = ($business->updated_at ?: $business->created_at)?->toIso8601String();
-
-        $urls = [];
-        foreach ($eligibleLanguages as $lang) {
-            $trans = $translations->get((string) $lang->id);
-            $slug = ($trans && !empty($trans->slug)) ? $trans->slug : $defaultSlug;
-
-            if (empty($slug)) {
-                continue;
-            }
-
-            $loc = "{$baseUrl}/{$lang->lang_code}/{$slug}";
-
-            $urls[] = [
-                'loc'         => $loc,
-                'lastmod'     => $lastmod,
-                'business_id' => (int) $business->id,
-                'locale_id'   => (int) $lang->id,
-            ];
-        }
-
-        return $urls;
+        $r = getrusage();
+        return $r['ru_utime.tv_sec'] + $r['ru_stime.tv_sec']
+            + ($r['ru_utime.tv_usec'] + $r['ru_stime.tv_usec']) / 1e6;
     }
 
-    /**
-     * Generate business XML sitemaps for a specific primary category / subcategory ID.
-     *
-     * @param int $categoryId
-     * @return array<int, string> List of generated relative filenames
-     */
-    public function generateCategoryBusinessSitemaps(int $categoryId): array
+    private function sql(string $sql, array $parameters = []): \PDOStatement
     {
-        $category = Category::find($categoryId);
-        if (!$category) {
-            $this->deleteCategoryBusinessSitemaps($categoryId);
-            return [];
+        $this->localSql++;
+        $query = $this->db->prepare($sql);
+        $query->execute($parameters);
+        return $query;
+    }
+
+    private function budget(): bool
+    {
+        return self::cpu()-$this->cpu < .34 && microtime(true)-$this->start < 2.4
+            && memory_get_usage(true) < 68*1048576 && $this->queries < 21
+            && $this->chunks < 4 && $this->operations < 64;
+    }
+
+    public function run(string $action = 'tick', bool $includeBootstrap = false): array
+    {
+        if (!config('sitemaps.enabled')) {
+            throw new RuntimeException('Sitemaps disabled');
         }
-
-        $slug = $this->getCategorySlug($category);
-        $activeLanguages = $this->getActiveLanguages();
-
-        // 1. Query published businesses where category_id matches exactly (primary category or subcategory)
-        $businesses = Business::where('category_id', $categoryId)
-            ->where('status', 1)
-            ->with(['countries', 'translations'])
-            ->orderBy('id', 'asc')
-            ->get();
-
-        // 2. Collect indexable URLs for each business
-        $allUrls = [];
-        foreach ($businesses as $business) {
-            $bizUrls = $this->getBusinessUrls($business, $activeLanguages);
-            foreach ($bizUrls as $urlEntry) {
-                $allUrls[] = $urlEntry;
+        clearstatcache();
+        $this->start = microtime(true);
+        $this->cpu = self::cpu();
+        if ($includeBootstrap) {
+            $this->start = $_SERVER['REQUEST_TIME_FLOAT'] ?? $this->start;
+            $this->cpu = 0;
+        }
+        $this->queries = $this->chunks = $this->operations = $this->localSql = 0;
+        $this->languages = null;
+        $root = $this->root;
+        File::ensureDirectoryExists($root);
+        $lock = fopen("$root/generation.lock", 'c');
+        if (!flock($lock, LOCK_EX | LOCK_NB)) {
+            return ['phase'=>'busy'];
+        }
+        try {
+            if ($action !== 'init' && !is_file("$root/state.sqlite")) {
+                throw new RuntimeException('Initialize sitemap state first');
             }
-        }
-
-        // 3. If no URLs exist, delete existing category sitemaps and return
-        if (empty($allUrls)) {
-            $this->deleteCategoryBusinessSitemaps($categoryId);
-            return [];
-        }
-
-        // 4. Deterministic sort: business_id, locale_id
-        usort($allUrls, function ($a, $b) {
-            if ($a['business_id'] === $b['business_id']) {
-                return $a['locale_id'] <=> $b['locale_id'];
+            $this->db = new PDO("sqlite:$root/state.sqlite", null, null, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+            $this->db->exec('PRAGMA cache_size=-2048; PRAGMA temp_store=FILE; PRAGMA max_page_count=131072');
+            if ($action === 'init') {
+                $this->db->exec('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY, data TEXT);
+                    CREATE TABLE IF NOT EXISTS paths (kind TEXT, path TEXT, PRIMARY KEY(kind,path)) WITHOUT ROWID;
+                    CREATE TABLE IF NOT EXISTS files (name TEXT PRIMARY KEY, grp TEXT, stamp TEXT, hash TEXT, n INTEGER, expires INTEGER, changed INTEGER);
+                    CREATE INDEX IF NOT EXISTS by_group ON files(grp,expires);
+                    CREATE TABLE IF NOT EXISTS purge (name TEXT PRIMARY KEY);');
             }
-            return $a['business_id'] <=> $b['business_id'];
+            $this->state = json_decode($this->sql('SELECT data FROM state')->fetchColumn() ?: '{}', true, 32, JSON_THROW_ON_ERROR);
+            $s = &$this->state;
+            if ($action === 'status') {
+                return [
+                    'phase'=>$s['phase'] ?? 'uninitialized', 'remaining'=>count($s['queue'] ?? []),
+                    'paused'=>is_file("$root/paused"), 'live'=>$s['live'] ?? null,
+                    'draft'=>$s['draft'] ?? null, 'previous'=>$s['old'] ?? null,
+                    'pending'=>array_values(array_filter(array_keys(SitemapChanges::SOURCES),
+                        fn ($key) => is_file("$root/$key.pending") || is_file("$root/$key.claim"))),
+                    'purges_queued'=>(int)$this->sql('SELECT COUNT(*) FROM purge')->fetchColumn(),
+                ];
+            }
+            if ($action === 'restore') {
+                if (empty($s['rolledBack'])) {
+                    throw new RuntimeException('Not rolled back');
+                }
+                $this->pointTo($s['live']);
+                unset($s['rolledBack']);
+                $this->db->beginTransaction();
+                $this->save();
+                return ['phase'=>'restored, paused'];
+            }
+            if ($action === 'rollback') {
+                if (!empty($s['rolledBack'])) {
+                    throw new RuntimeException('Already rolled back');
+                }
+                $this->rollback();
+            } elseif ($action === 'resume') {
+                if (!$s || !empty($s['rolledBack'])) {
+                    throw new RuntimeException('Restore the current version before resuming');
+                }
+                if (is_file("$root/paused")) {
+                    unlink("$root/paused");
+                }
+            } elseif ($action === 'init') {
+                if ($s || is_link(config('sitemaps.link'))) {
+                    throw new RuntimeException('Already initialized');
+                }
+                $s = ['phase'=>'idle','queue'=>[], 'day'=>date('Y-m-d'), 'rotate'=>0, 'live'=>null, 'old'=>null];
+                foreach (SitemapChanges::SOURCES as $key=>$_) {
+                    SitemapChanges::mark($key);
+                }
+            } elseif (!$s || is_file("$root/paused")) {
+                throw new RuntimeException('Sitemap service is paused or not initialized');
+            }
+            if ($action === 'rollback') {
+                return ['phase'=>'paused'];
+            }
+            if (disk_free_space($root) < 128*1048576) {
+                throw new RuntimeException('Insufficient sitemap working space');
+            }
+            $logging = DB::logging();
+            DB::connection()->enableQueryLog();
+            $initial = count(DB::getQueryLog());
+            if (DB::getDriverName() === 'mysql') {
+                DB::statement('SET SESSION MAX_EXECUTION_TIME=350');
+            }
+            file_put_contents("$root/next", '0', LOCK_EX);
+            $this->db->beginTransaction();
+            $claimed = [];
+            if ($s['phase'] === 'idle') {
+                $claimed = $this->plan($action === 'init');
+            }
+            // Persist the generation id before creating files. Never orphan a draft on a retry.
+            if ($claimed || ($s['phase'] === 'scan' && !isset($s['started']))) {
+                $s['started'] = true;
+                $this->save();
+                foreach ($claimed as $path) {
+                    unlink($path);
+                }
+                $this->db->beginTransaction();
+            }
+            while ($this->budget() && $s['phase'] !== 'idle') {
+                $this->operations++;
+                $activating = $s['phase'] === 'ready' && !empty($s['verified']);
+                match ($s['phase']) {
+                    'scan' => $this->scan(),
+                    'write' => $this->write(false),
+                    'finish' => $this->finish(),
+                    'expire' => $this->expire(),
+                    'published' => $this->published(),
+                    'link' => $this->linkFiles(),
+                    'index' => $this->write(true),
+                    'ready' => $this->activate(),
+                    'verify' => $this->verifyFiles(),
+                    'gc' => $this->cleanup(),
+                };
+                $this->queries = count(DB::getQueryLog())-$initial;
+                if ($activating || in_array($s['phase'], ['ready','gc'], true)) {
+                    break;
+                }
+            }
+            if (!$s || memory_get_usage(true) >= 80*1048576 || self::cpu()-$this->cpu >= .49
+                || microtime(true)-$this->start >= 2.95) {
+                throw new RuntimeException('Sitemap slice exceeded safety margin');
+            }
+            $this->save();
+            $next = $s['phase'] === 'idle' ? strtotime('tomorrow 04:00') : 0;
+            if ($s['phase'] === 'ready' && !config('sitemaps.publish')) {
+                $next = PHP_INT_MAX;
+            }
+            if (config('sitemaps.purge') && $this->sql('SELECT 1 FROM purge LIMIT 1')->fetchColumn()) {
+                $next = min($next, $this->purge());
+            }
+            file_put_contents("$root/next", (string)$next, LOCK_EX);
+            if (is_file("$root/failures")) {
+                unlink("$root/failures");
+            }
+            return ['phase'=>$s['phase'], 'remaining'=>count($s['queue']), 'chunks'=>$this->chunks,
+                'queries'=>count(DB::getQueryLog())-$initial, 'private_statements'=>$this->localSql,
+                'cpu_ms'=>round(1000*(self::cpu()-$this->cpu),2),'wall_ms'=>round(1000*(microtime(true)-$this->start),2),
+                'peak_bytes'=>memory_get_peak_usage(true)];
+        } catch (\Throwable $e) {
+            if (isset($this->db) && $this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            if ($action === 'tick' && !is_file("$root/paused")) {
+                $n = is_file("$root/failures") ? (int)file_get_contents("$root/failures") : 0;
+                file_put_contents("$root/failures", (string)++$n);
+                if ($n >= 3) {
+                    touch("$root/paused");
+                }
+            }
+            throw $e;
+        } finally {
+            if (isset($logging) && !$logging) {
+                DB::disableQueryLog();
+                DB::flushQueryLog();
+            }
+            unset($this->db);
+            fclose($lock);
+        }
+    }
+
+    private function save(): void
+    {
+        $this->sql('REPLACE INTO state VALUES(1,?)', [json_encode($this->state, JSON_THROW_ON_ERROR)]);
+        $this->db->commit();
+    }
+
+    private function plan(bool $initial): array
+    {
+        $s = &$this->state;
+        $claimed = [];
+        $families = array_keys(SitemapChanges::SOURCES);
+        SitemapChanges::locked(function () use ($families, $initial, &$claimed) {
+            clearstatcache();
+            foreach ($families as $key) {
+                $path = "$this->root/$key";
+                if (!is_file("$path.claim") && is_file("$path.pending") && ($initial || filemtime("$path.pending") <= time()-300)) {
+                    rename("$path.pending", "$path.claim");
+                }
+                if (is_file("$path.claim")) {
+                    $claimed[$key] = "$path.claim";
+                }
+            }
         });
-
-        // Ensure uniqueness of loc URLs
-        $uniqueUrls = [];
-        $seen = [];
-        foreach ($allUrls as $entry) {
-            if (!isset($seen[$entry['loc']])) {
-                $seen[$entry['loc']] = true;
-                $uniqueUrls[] = [
-                    'loc'     => $entry['loc'],
-                    'lastmod' => $entry['lastmod'],
-                ];
-            }
-        }
-
-        // 5. Split into chunks of at most 10,000 URL entries
-        $chunks = array_chunk($uniqueUrls, self::CHUNK_LIMIT);
-        $generatedFiles = [];
-
-        foreach ($chunks as $index => $chunkUrls) {
-            $number = sprintf('%03d', $index + 1);
-            $filename = "sitemap-business-{$categoryId}-{$slug}-{$number}.xml";
-            $xml = $this->buildUrlsetXml($chunkUrls);
-            $this->writeXmlFile($filename, $xml);
-            $generatedFiles[] = $filename;
-        }
-
-        // 6. Delete any obsolete chunk files for this category
-        $this->cleanObsoleteCategoryFiles($categoryId, $generatedFiles);
-
-        return $generatedFiles;
-    }
-
-    /**
-     * Delete any sitemap files belonging to a specific category.
-     */
-    public function deleteCategoryBusinessSitemaps(int $categoryId): void
-    {
-        $pattern = public_path("sitemap-business-{$categoryId}-*.xml");
-        $files = glob($pattern) ?: [];
-        foreach ($files as $file) {
-            if (File::exists($file)) {
-                File::delete($file);
-            }
-        }
-    }
-
-    /**
-     * Clean obsolete chunk files for a given category.
-     */
-    protected function cleanObsoleteCategoryFiles(int $categoryId, array $activeFiles): void
-    {
-        $pattern = public_path("sitemap-business-{$categoryId}-*.xml");
-        $files = glob($pattern) ?: [];
-        $activeBasenames = array_map('basename', $activeFiles);
-
-        foreach ($files as $file) {
-            if (!in_array(basename($file), $activeBasenames, true)) {
-                File::delete($file);
-            }
-        }
-    }
-
-    /**
-     * Generate sitemap for categories and subcategories landing pages.
-     *
-     * @return array<int, string>
-     */
-    public function generateCategoriesSitemap(): array
-    {
-        $baseUrl = $this->getBaseUrl();
-        $activeLanguages = $this->getActiveLanguages();
-
-        // Only active categories, excluding 301 alias/redirect categories (where target_category_id is set)
-        $categories = Category::where('status', 1)
-            ->whereNull('target_category_id')
-            ->with(['categoryTranslations' => function ($query) {
-                $query->where('status', 1);
-            }])
-            ->orderBy('id', 'asc')
-            ->get();
-
-        $urls = [];
-
-        // All Categories index page across all locales
-        foreach ($activeLanguages as $lang) {
-            $urls[] = [
-                'loc'     => "{$baseUrl}/{$lang->lang_code}/categories",
-                'lastmod' => null,
-            ];
-        }
-
-        // Each category landing page across active locales
-        foreach ($categories as $cat) {
-            $lastmod = ($cat->updated_at ?: $cat->created_at)?->toIso8601String();
-            $translations = $cat->categoryTranslations->keyBy(function ($item) {
-                return (string) $item->lang_id;
-            });
-
-            $defaultSlug = $translations->get('1')?->slug
-                ?? $translations->first()?->slug
-                ?? null;
-
-            if (!$defaultSlug) {
-                continue;
-            }
-
-            foreach ($activeLanguages as $lang) {
-                $trans = $translations->get((string) $lang->id);
-                $slug = ($trans && !empty($trans->slug)) ? $trans->slug : $defaultSlug;
-
-                if (empty($slug)) {
-                    continue;
-                }
-
-                $urls[] = [
-                    'loc'     => "{$baseUrl}/{$lang->lang_code}/{$slug}",
-                    'lastmod' => $lastmod,
-                ];
-            }
-        }
-
-        // Deduplicate
-        $uniqueUrls = [];
-        $seen = [];
-        foreach ($urls as $entry) {
-            if (!isset($seen[$entry['loc']])) {
-                $seen[$entry['loc']] = true;
-                $uniqueUrls[] = $entry;
-            }
-        }
-
-        // Split into 10,000-entry chunks
-        $chunks = array_chunk($uniqueUrls, self::CHUNK_LIMIT);
-        $generatedFiles = [];
-
-        foreach ($chunks as $index => $chunkUrls) {
-            $number = sprintf('%03d', $index + 1);
-            $filename = "sitemap-categories-{$number}.xml";
-            $xml = $this->buildUrlsetXml($chunkUrls);
-            $this->writeXmlFile($filename, $xml);
-            $generatedFiles[] = $filename;
-        }
-
-        // Clean obsolete categories files
-        $pattern = public_path("sitemap-categories-*.xml");
-        $files = glob($pattern) ?: [];
-        $activeBasenames = array_map('basename', $generatedFiles);
-        foreach ($files as $file) {
-            if (!in_array(basename($file), $activeBasenames, true)) {
-                File::delete($file);
-            }
-        }
-
-        return $generatedFiles;
-    }
-
-    /**
-     * Generate sitemap for static, legal, and public meta pages.
-     *
-     * @return array<int, string>
-     */
-    public function generatePagesSitemap(): array
-    {
-        $baseUrl = $this->getBaseUrl();
-        $activeLanguages = $this->getActiveLanguages();
-
-        $routes = [
-            '', // Homepage
-            'about-localio',
-            'contact',
-            'Terms-of-service',
-            'privacy-policy',
-            'cookie-policy',
-            'community-guidelines',
-            'affiliate-disclosure',
-            'copyright-dmca-policy',
-            'legal-notice',
-            'help-center',
-            'blog',
-            'expert-guides',
-            'Exclusive-Businesses-Deals',
-            'vendor-how-it-works',
-            'vendor-get-listed',
-        ];
-
-        $urls = [];
-        foreach ($activeLanguages as $lang) {
-            foreach ($routes as $route) {
-                $loc = empty($route)
-                    ? "{$baseUrl}/{$lang->lang_code}"
-                    : "{$baseUrl}/{$lang->lang_code}/{$route}";
-
-                $urls[] = [
-                    'loc'     => $loc,
-                    'lastmod' => null,
-                ];
-            }
-        }
-
-        // Deduplicate
-        $uniqueUrls = [];
-        $seen = [];
-        foreach ($urls as $entry) {
-            if (!isset($seen[$entry['loc']])) {
-                $seen[$entry['loc']] = true;
-                $uniqueUrls[] = $entry;
-            }
-        }
-
-        $chunks = array_chunk($uniqueUrls, self::CHUNK_LIMIT);
-        $generatedFiles = [];
-
-        foreach ($chunks as $index => $chunkUrls) {
-            $number = sprintf('%03d', $index + 1);
-            $filename = "sitemap-pages-{$number}.xml";
-            $xml = $this->buildUrlsetXml($chunkUrls);
-            $this->writeXmlFile($filename, $xml);
-            $generatedFiles[] = $filename;
-        }
-
-        // Clean obsolete pages files
-        $pattern = public_path("sitemap-pages-*.xml");
-        $files = glob($pattern) ?: [];
-        $activeBasenames = array_map('basename', $generatedFiles);
-        foreach ($files as $file) {
-            if (!in_array(basename($file), $activeBasenames, true)) {
-                File::delete($file);
-            }
-        }
-
-        return $generatedFiles;
-    }
-
-    /**
-     * Generate sitemap for Expert Guides if published articles exist.
-     *
-     * @return array<int, string>
-     */
-    public function generateGuidesSitemap(): array
-    {
-        $baseUrl = $this->getBaseUrl();
-        $activeLanguages = $this->getActiveLanguages();
-
-        $articles = ExpertGuideArticle::where('status', 1)
-            ->with(['articleTranslations' => function ($q) {
-                $q->where('status', 1);
-            }, 'category.translations'])
-            ->get();
-
-        if ($articles->isEmpty()) {
-            $this->cleanObsoleteFiles('sitemap-guides-*.xml', []);
+        if (!$claimed && $s['day'] === date('Y-m-d')) {
             return [];
         }
-
-        $urls = [];
-        foreach ($articles as $art) {
-            $artLastmod = ($art->updated_at ?: $art->created_at)?->toIso8601String();
-            $artTrans = $art->articleTranslations->keyBy(fn($t) => (string) $t->lang_id);
-            $defaultArtSlug = $artTrans->get('1')?->slug ?? $artTrans->first()?->slug;
-
-            $catTrans = $art->category?->translations?->keyBy(fn($t) => (string) $t->lang_id);
-            $defaultCatSlug = $catTrans?->get('1')?->slug ?? $catTrans?->first()?->slug;
-
-            if (!$defaultArtSlug || !$defaultCatSlug) {
-                continue;
+        $this->languages = $this->eligibility->languages();
+        $codes = $this->languages->keys()->all();
+        $available = $this->eligibility->available($this->languages);
+        $existing = array_fill_keys($this->sql('SELECT DISTINCT grp FROM files WHERE expires=0')->fetchAll(PDO::FETCH_COLUMN), true);
+        $targets = [];
+        foreach ($claimed as $family => $path) {
+            $scope = json_decode(file_get_contents($path), true);
+            if (isset($scope['review'])) {
+                $scope['business'] = DB::table('reviews')->whereIn('id', $scope['review'])->pluck('business_id')->all();
             }
-
-            foreach ($activeLanguages as $lang) {
-                $aSlug = $artTrans->get((string) $lang->id)?->slug ?: $defaultArtSlug;
-                $cSlug = $catTrans?->get((string) $lang->id)?->slug ?: $defaultCatSlug;
-
-                if (empty($aSlug) || empty($cSlug)) {
+            if (isset($scope['business'])) {
+                $targets[$family] = DB::table('business_translations')
+                    ->whereIn('business_id', $scope['business'])->distinct()->limit(251)->pluck('lang_id')->all();
+                if (count($targets[$family]) > 250) {
+                    unset($targets[$family]);
+                }
+            } elseif (isset($scope['lang'])) {
+                $targets[$family] = $scope['lang'];
+            }
+        }
+        $all = array_unique(array_merge($codes, $s['codes'] ?? []));
+        foreach ($all as $code) {
+            foreach ($families as $family) {
+                // An empty source with a previous map must still retire that map.
+                if ($family !== 'page' && !isset($existing["$family:$code"])
+                    && empty($available[$this->languages[$code]->id ?? 0]->{$family})) {
                     continue;
                 }
-
-                $urls[] = [
-                    'loc'     => "{$baseUrl}/{$lang->lang_code}/expert-guides/{$cSlug}/{$aSlug}",
-                    'lastmod' => $artLastmod,
-                ];
-            }
-        }
-
-        if (empty($urls)) {
-            $this->cleanObsoleteFiles('sitemap-guides-*.xml', []);
-            return [];
-        }
-
-        $chunks = array_chunk($urls, self::CHUNK_LIMIT);
-        $generatedFiles = [];
-
-        foreach ($chunks as $index => $chunkUrls) {
-            $number = sprintf('%03d', $index + 1);
-            $filename = "sitemap-guides-{$number}.xml";
-            $xml = $this->buildUrlsetXml($chunkUrls);
-            $this->writeXmlFile($filename, $xml);
-            $generatedFiles[] = $filename;
-        }
-
-        $this->cleanObsoleteFiles('sitemap-guides-*.xml', $generatedFiles);
-        return $generatedFiles;
-    }
-
-    /**
-     * Rebuild the main central sitemap index: /sitemap.xml.
-     * Always references every active, non-empty XML sitemap file.
-     *
-     * @return string Central index filename ('sitemap.xml')
-     */
-    public function updateIndex(): string
-    {
-        $baseUrl = $this->getBaseUrl();
-
-        // Scan all sub-sitemap files
-        $patterns = [
-            public_path('sitemap-business-*.xml'),
-            public_path('sitemap-categories-*.xml'),
-            public_path('sitemap-guides-*.xml'),
-            public_path('sitemap-pages-*.xml'),
-        ];
-
-        $allFiles = [];
-        foreach ($patterns as $pattern) {
-            $matches = glob($pattern) ?: [];
-            foreach ($matches as $filepath) {
-                // Ignore sitemap.xml itself
-                if (basename($filepath) === 'sitemap.xml') {
-                    continue;
-                }
-                // Verify file exists and is not empty
-                if (File::exists($filepath) && File::size($filepath) > 0) {
-                    $allFiles[] = $filepath;
+                $affected = isset($claimed[$family]) && (!isset($targets[$family])
+                    || in_array($this->languages[$code]->id ?? null, $targets[$family]));
+                if ($affected || !in_array($code, $s['codes'] ?? [], true) || !isset($this->languages[$code])) {
+                    $s['queue'][] = "$family:$code";
                 }
             }
         }
-
-        // Sort files deterministically:
-        // 1. Business sitemaps by category ID then chunk
-        // 2. Categories
-        // 3. Guides
-        // 4. Pages
-        usort($allFiles, function ($a, $b) {
-            $nameA = basename($a);
-            $nameB = basename($b);
-
-            $isBizA = str_starts_with($nameA, 'sitemap-business-');
-            $isBizB = str_starts_with($nameB, 'sitemap-business-');
-
-            if ($isBizA && $isBizB) {
-                preg_match('/^sitemap-business-(\d+)-(.*?)-(\d+)\.xml$/', $nameA, $mA);
-                preg_match('/^sitemap-business-(\d+)-(.*?)-(\d+)\.xml$/', $nameB, $mB);
-
-                $catIdA = isset($mA[1]) ? (int) $mA[1] : 0;
-                $catIdB = isset($mB[1]) ? (int) $mB[1] : 0;
-                if ($catIdA !== $catIdB) {
-                    return $catIdA <=> $catIdB;
+        if ($s['day'] !== date('Y-m-d')) {
+            // Rotate through existing and potential groups without a daily rebuild.
+            $rotation = [];
+            foreach ($codes as $code) {
+                foreach ($families as $family) {
+                    if ($family === 'page' || isset($existing["$family:$code"])
+                        || !empty($available[$this->languages[$code]->id ?? 0]->{$family})) {
+                        $rotation[] = "$family:$code";
+                    }
                 }
-                $chunkA = isset($mA[3]) ? (int) $mA[3] : 0;
-                $chunkB = isset($mB[3]) ? (int) $mB[3] : 0;
-                return $chunkA <=> $chunkB;
             }
-
-            if ($isBizA !== $isBizB) {
-                return $isBizA ? -1 : 1;
+            for ($i=0; $i<min(5, count($rotation)); $i++) {
+                $s['queue'][] = $rotation[$s['rotate']++ % count($rotation)];
             }
-
-            return strcmp($nameA, $nameB);
-        });
-
-        $sitemaps = [];
-        foreach ($allFiles as $filepath) {
-            $filename = basename($filepath);
-            $loc = "{$baseUrl}/{$filename}";
-            $mtime = filemtime($filepath);
-            $lastmod = $mtime ? date('c', $mtime) : null;
-
-            $sitemaps[] = [
-                'loc'     => $loc,
-                'lastmod' => $lastmod,
-            ];
+            $s['day'] = date('Y-m-d');
         }
-
-        $xml = $this->buildIndexXml($sitemaps);
-        $this->writeXmlFile('sitemap.xml', $xml);
-
-        return 'sitemap.xml';
+        $s['codes'] = $codes;
+        $s['queue'] = array_values(array_unique($s['queue']));
+        unset($s['started']);
+        $s['draft'] = bin2hex(random_bytes(10));
+        $s['phase'] = $s['queue'] ? 'scan' : 'idle';
+        $s['cursor'] = [];
+        $s['changed'] = false;
+        $s['xml'] = [];
+        return $claimed;
     }
 
-    /**
-     * Generate the entire suite of XML sitemaps and update the central index.
-     *
-     * @return array{index: string, total_sitemaps: int, files: array<string>}
-     */
-    public function generateAll(): array
+    private function scan(): void
     {
-        $allActiveFiles = [];
-
-        // 1. Categories
-        $catFiles = $this->generateCategoriesSitemap();
-        $allActiveFiles = array_merge($allActiveFiles, $catFiles);
-
-        // 2. Static / Meta pages
-        $pageFiles = $this->generatePagesSitemap();
-        $allActiveFiles = array_merge($allActiveFiles, $pageFiles);
-
-        // 3. Expert Guides
-        $guideFiles = $this->generateGuidesSitemap();
-        $allActiveFiles = array_merge($allActiveFiles, $guideFiles);
-
-        // 4. Business sitemaps grouped by primary category_id
-        $categoryIds = Business::where('status', 1)
-            ->whereNotNull('category_id')
-            ->distinct()
-            ->pluck('category_id')
-            ->toArray();
-
-        foreach ($categoryIds as $catId) {
-            $bizFiles = $this->generateCategoryBusinessSitemaps((int) $catId);
-            $allActiveFiles = array_merge($allActiveFiles, $bizFiles);
-        }
-
-        // 5. Clean up any stale business sitemaps for categories with no businesses
-        $allBusinessSitemapsOnDisk = glob(public_path('sitemap-business-*.xml')) ?: [];
-        $activeBasenames = array_map('basename', $allActiveFiles);
-        foreach ($allBusinessSitemapsOnDisk as $file) {
-            if (!in_array(basename($file), $activeBasenames, true)) {
-                File::delete($file);
+        $s = &$this->state;
+        [$family, $code] = explode(':', $s['queue'][0]);
+        $this->languages ??= $this->eligibility->languages();
+        $values = [];
+        $flush = function () use (&$values) {
+            if ($values) {
+                $this->sql('INSERT OR IGNORE INTO paths VALUES '.implode(',', array_fill(0, count($values)/2, '(?,?)')), $values);
+                $values = [];
             }
-        }
-
-        // 6. Update central sitemap.xml index
-        $indexFile = $this->updateIndex();
-
-        return [
-            'index'          => $indexFile,
-            'total_sitemaps' => count($allActiveFiles),
-            'files'          => array_merge([$indexFile], $allActiveFiles),
-        ];
-    }
-
-    /**
-     * Clean obsolete files matching a glob pattern.
-     */
-    protected function cleanObsoleteFiles(string $patternName, array $activeFiles): void
-    {
-        $pattern = public_path($patternName);
-        $files = glob($pattern) ?: [];
-        $activeBasenames = array_map('basename', $activeFiles);
-
-        foreach ($files as $file) {
-            if (!in_array(basename($file), $activeBasenames, true)) {
-                File::delete($file);
-            }
+        };
+        $this->chunks++;
+        $cursor = isset($this->languages[$code])
+            ? $this->eligibility->scan($family, $this->languages[$code], $s['cursor'], function ($type,$path) use (&$values, $flush) {
+                $values[] = $type;
+                $values[] = $path;
+                if (count($values) >= 500) {
+                    $flush();
+                }
+            }) : null;
+        $flush();
+        $s['cursor'] = $cursor ?? [];
+        if (!$cursor) {
+            $s['phase'] = $this->sql('SELECT 1 FROM paths LIMIT 1')->fetchColumn() ? 'write' : 'finish';
         }
     }
 
-    /**
-     * Build standard <urlset> XML.
-     *
-     * @param array<int, array{loc: string, lastmod?: ?string}> $urls
-     */
-    protected function buildUrlsetXml(array $urls): string
+    private function write(bool $index): void
     {
-        $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
-        $xml .= "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
-
-        foreach ($urls as $entry) {
-            $loc = htmlspecialchars($entry['loc'], ENT_QUOTES | ENT_XML1, 'UTF-8');
-            $xml .= "  <url>\n";
-            $xml .= "    <loc>{$loc}</loc>\n";
-            if (!empty($entry['lastmod'])) {
-                $lastmod = htmlspecialchars($entry['lastmod'], ENT_QUOTES | ENT_XML1, 'UTF-8');
-                $xml .= "    <lastmod>{$lastmod}</lastmod>\n";
+        $s = &$this->state;
+        $xml = &$s['xml'];
+        $dir = "$this->root/".$s['draft'];
+        File::ensureDirectoryExists($dir);
+        $rows = $index
+            ? $this->sql('SELECT name AS path FROM files WHERE expires=0 AND name>? ORDER BY name LIMIT 250', [$xml['last'] ?? ''])
+            : $this->sql('SELECT kind,path FROM paths ORDER BY kind,path LIMIT 250');
+        $rows = $rows->fetchAll(PDO::FETCH_OBJ);
+        $this->chunks++;
+        $buffer = '';
+        $end = SitemapXml::end($index);
+        $seal = count($rows) < 250;
+        foreach ($rows as $row) {
+            if (!isset($xml['name'])) {
+                if ($index) {
+                    $name = 'sitemap.xml';
+                } else {
+                    $code = explode(':', $s['queue'][0])[1];
+                    $seq = ($xml['kind'] ?? '') === $row->kind ? $xml['seq']+1 : 1;
+                    $name = sprintf('sitemap-%s-%s-%03d.xml', $row->kind, $code, $seq);
+                }
+                $xml = ['name'=>$name, 'kind'=>$row->kind ?? '', 'seq'=>$seq ?? 1, 'bytes'=>0, 'count'=>0];
+                $buffer = SitemapXml::header($index);
             }
-            $xml .= "  </url>\n";
+            $line = SitemapXml::entry($row->path, $index);
+            if ((!$index && ($row->kind !== $xml['kind'] || $xml['count'] >= SitemapXml::URLS))
+                || $xml['bytes']+strlen($buffer)+strlen($line)+strlen($end) > SitemapXml::BYTES) {
+                if ($index) {
+                    throw new RuntimeException('Sitemap index exceeds size limit');
+                }
+                $seal = true;
+                break;
+            }
+            if ($index && $xml['count'] >= SitemapXml::MAPS) {
+                throw new RuntimeException('Sitemap index exceeds 50,000 entries');
+            }
+            $buffer .= $line;
+            $xml['last'] = $row->path;
+            $xml['count']++;
         }
-
-        $xml .= "</urlset>\n";
-        return $xml;
+        if (!isset($xml['name'])) {
+            if ($index) {
+                throw new RuntimeException('Refusing an empty index');
+            }
+            $s['phase'] = 'finish';
+            return;
+        }
+        $file = "$dir/".$xml['name'];
+        $buffer .= $seal ? $end : '';
+        $prior = "$this->root/".$s['live'].'/'.$xml['name'];
+        if (!$index && $s['live'] && !isset($xml['different']) && is_file($prior)
+            && ($xml['bytes'] || $this->sql('SELECT 1 FROM files WHERE name=? AND expires=0', [$xml['name']])->fetchColumn())) {
+            $same = file_get_contents($prior, false, null, $xml['bytes'], strlen($buffer)) === $buffer;
+            if (!$same || ($seal && filesize($prior) !== $xml['bytes'] + strlen($buffer))) {
+                // Copy the matching prefix once, only if a later chunk differs.
+                if ($xml['bytes']) {
+                    $input = fopen($prior, 'rb');
+                    $output = fopen($file, 'wb');
+                    try {
+                        if (stream_copy_to_stream($input, $output, $xml['bytes']) !== $xml['bytes']) {
+                            throw new RuntimeException('Failed copying sitemap prefix');
+                        }
+                    } finally {
+                        fclose($input);
+                        fclose($output);
+                    }
+                }
+                $xml['different'] = true;
+            }
+        } else {
+            $xml['different'] = true;
+        }
+        if (isset($xml['different'])) {
+            SitemapXml::append($file, $xml['bytes'], $buffer);
+        }
+        $xml['bytes'] += strlen($buffer);
+        if (!$index) {
+            $this->sql('DELETE FROM paths WHERE kind=? AND path<=?', [$xml['kind'], $xml['last']]);
+        }
+        if (!$seal) {
+            return;
+        }
+        if (!isset($xml['different'])) {
+            $this->sql('UPDATE files SET stamp=?, changed=0, expires=0 WHERE name=? AND grp=?',
+                [$s['draft'], $xml['name'], $s['queue'][0]]);
+            if (!$this->sql('SELECT 1 FROM files WHERE name=? AND stamp=?', [$xml['name'],$s['draft']])->fetchColumn()) {
+                throw new RuntimeException('Missing manifest entry');
+            }
+            $xml = ['kind'=>$xml['kind'], 'seq'=>$xml['seq']];
+            return;
+        }
+        $hash = SitemapXml::validate($file, $xml['count'], $index);
+        if ($index) {
+            if ($xml['count'] >= 40000) {
+                logger()->warning('Sitemap index approaching capacity', ['maps'=>$xml['count']]);
+            }
+            $s['phase'] = 'ready';
+            $s['indexHash'] = $hash;
+            $s['verified'] = false;
+            $s['after'] = '';
+            return;
+        }
+        $s['changed'] = true;
+        if ((int)$this->sql('SELECT COUNT(*) FROM files')->fetchColumn() >= 100000) {
+            throw new RuntimeException('Sitemap working set capacity reached');
+        }
+        $this->sql('REPLACE INTO files VALUES(?,?,?,?,?,0,1)',
+            [$xml['name'], $s['queue'][0], $s['draft'], $hash, $xml['count']]);
+        $xml = ['kind'=>$xml['kind'], 'seq'=>$xml['seq']];
     }
 
-    /**
-     * Build standard <sitemapindex> XML.
-     *
-     * @param array<int, array{loc: string, lastmod?: ?string}> $sitemaps
-     */
-    protected function buildIndexXml(array $sitemaps): string
+    private function finish(): void
     {
-        $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
-        $xml .= "<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
-
-        foreach ($sitemaps as $entry) {
-            $loc = htmlspecialchars($entry['loc'], ENT_QUOTES | ENT_XML1, 'UTF-8');
-            $xml .= "  <sitemap>\n";
-            $xml .= "    <loc>{$loc}</loc>\n";
-            if (!empty($entry['lastmod'])) {
-                $lastmod = htmlspecialchars($entry['lastmod'], ENT_QUOTES | ENT_XML1, 'UTF-8');
-                $xml .= "    <lastmod>{$lastmod}</lastmod>\n";
-            }
-            $xml .= "  </sitemap>\n";
+        $s = &$this->state;
+        $retired = $this->sql('UPDATE files SET expires=-1,changed=0 WHERE name IN
+            (SELECT name FROM files WHERE grp=? AND stamp<>? AND expires=0 LIMIT 250)',
+            [$s['queue'][0], $s['draft']]);
+        $s['changed'] = $s['changed'] || $retired->rowCount() > 0;
+        if ($retired->rowCount()) {
+            $this->chunks++;
+            return;
         }
-
-        $xml .= "</sitemapindex>\n";
-        return $xml;
+        array_shift($s['queue']);
+        $s['xml'] = [];
+        if ($s['queue']) {
+            $s['phase'] = 'scan';
+            return;
+        }
+        $s['phase'] = 'expire';
     }
 
-    /**
-     * Write XML file atomically to public path.
-     */
-    protected function writeXmlFile(string $filename, string $content): void
+    private function expire(): void
     {
-        $targetPath = public_path($filename);
-        $tempPath = public_path('.tmp_' . uniqid(pathinfo($filename, PATHINFO_FILENAME), true) . '.xml');
+        $s = &$this->state;
+        $expired = $this->sql('DELETE FROM files WHERE name IN
+            (SELECT name FROM files WHERE expires>0 AND expires<? LIMIT 250)', [time()]);
+        if ($expired->rowCount()) {
+            $this->chunks++;
+            $s['changed'] = true;
+            return;
+        }
+        if (!$s['changed']) {
+            if (!$s['live']) {
+                throw new RuntimeException('Refusing an empty initial generation');
+            }
+            // Only an empty draft remains. Its removal is safe to replay.
+            if (is_dir("$this->root/".$s['draft'])) {
+                rmdir("$this->root/".$s['draft']);
+            }
+            $s['phase'] = 'idle';
+            return;
+        }
+        File::ensureDirectoryExists("$this->root/".$s['draft']);
+        $s['after'] = '';
+        $s['phase'] = 'link';
+    }
 
-        File::put($tempPath, $content);
-        @chmod($tempPath, 0664);
-        @rename($tempPath, $targetPath);
+    private function linkFiles(): void
+    {
+        $s = &$this->state;
+        $this->chunks++;
+        $rows = $this->sql('SELECT name,stamp,changed FROM files WHERE name>? ORDER BY name LIMIT 100', [$s['after']])->fetchAll(PDO::FETCH_OBJ);
+        foreach ($rows as $row) {
+            $file = "$this->root/".$s['draft'].'/'.$row->name;
+            if ($row->stamp !== $s['draft'] || !$row->changed) {
+                $source = "$this->root/".$s['live'].'/'.$row->name;
+                if (!is_file($file) && !link($source, $file)) {
+                    throw new RuntimeException('Cannot reuse immutable sitemap');
+                }
+                if (fileinode($source) !== fileinode($file)) {
+                    throw new RuntimeException('Unexpected staging file');
+                }
+            }
+            if (!is_file($file)) {
+                throw new RuntimeException('Missing child sitemap');
+            }
+            $s['after'] = $row->name;
+        }
+        if (count($rows) < 100) {
+            $s['phase'] = 'index';
+        }
+    }
+
+    private function pointTo(string $version): void
+    {
+        $target = "$this->root/$version";
+        $link = config('sitemaps.link');
+        if (!preg_match('/^[0-9a-f]{20}$/D', $version) || !is_file("$target/sitemap.xml") || (file_exists($link) && !is_link($link))) {
+            throw new RuntimeException('Invalid sitemap switch');
+        }
+        if (is_link("$link.next")) {
+            unlink("$link.next");
+        }
+        if (!symlink($target, "$link.next") || !rename("$link.next", $link)) {
+            throw new RuntimeException('Cannot switch sitemap symlink');
+        }
+    }
+
+    private function verifyFiles(): void
+    {
+        $s = &$this->state;
+        $this->chunks++;
+        $rows = $this->sql('SELECT name,hash,changed,stamp FROM files WHERE name>? ORDER BY name LIMIT 100',
+            [$s['after']])->fetchAll(PDO::FETCH_OBJ);
+        $bytes = 0;
+        foreach ($rows as $row) {
+            $path = "$this->root/".$s['draft'].'/'.$row->name;
+            if (!is_file($path) || ($row->stamp === $s['draft'] && $row->changed && hash_file('sha256', $path) !== $row->hash)) {
+                throw new RuntimeException('Staged child missing or changed');
+            }
+            $s['after'] = $row->name;
+            $bytes += filesize($path);
+            if ($bytes >= 4000000 || !$this->budget()) {
+                return;
+            }
+        }
+        if (count($rows) < 100) {
+            $s['verified'] = true;
+            $s['phase'] = 'ready';
+        }
+    }
+
+    private function activate(): void
+    {
+        if (!config('sitemaps.publish')) {
+            return;
+        }
+        $s = &$this->state;
+        if (!$s['verified']) {
+            $s['phase'] = 'verify';
+            return;
+        }
+        if (hash_file('sha256', "$this->root/".$s['draft'].'/sitemap.xml') !== $s['indexHash']) {
+            throw new RuntimeException('Staged index changed');
+        }
+        // This step runs only after the ready checkpoint. A crash can replay the same switch.
+        $s['retireAt'] = time()+7*86400;
+        $s['after'] = '';
+        $this->pointTo($s['draft']);
+        if (config('sitemaps.purge')) {
+            $s['enqueue'] = true;
+            $this->sql("INSERT OR IGNORE INTO purge VALUES('sitemap.xml')");
+        }
+        $s['garbage'] = $s['old'];
+        $s['old'] = $s['live'];
+        $s['live'] = $s['draft'];
+        $s['phase'] = 'published';
+    }
+
+    // Never enqueue purges before the public pointer has actually switched.
+    private function published(): void
+    {
+        $s = &$this->state;
+        $this->chunks++;
+        $names = $this->sql('SELECT name FROM files WHERE name>? ORDER BY name LIMIT 250',
+            [$s['after']])->fetchAll(PDO::FETCH_COLUMN);
+        if ($names) {
+            $to = end($names);
+            $this->sql('UPDATE files SET expires=? WHERE name>? AND name<=? AND expires=-1',
+                [$s['retireAt'], $s['after'], $to]);
+            if (!empty($s['enqueue'])) {
+                $this->sql('INSERT OR IGNORE INTO purge SELECT name FROM files
+                    WHERE name>? AND name<=? AND stamp=? AND changed=1', [$s['after'], $to, $s['live']]);
+            }
+            $s['after'] = $to;
+        }
+        if (count($names)<250) {
+            unset($s['enqueue']);
+            $s['phase'] = 'gc';
+        }
+    }
+
+    private function cleanup(): void
+    {
+        $s = &$this->state;
+        if ($s['garbage']) {
+            $dir = "$this->root/".$s['garbage'];
+            if (is_dir($dir)) {
+                $count = 0;
+                foreach (new \FilesystemIterator($dir) as $file) {
+                    if (++$count > 100) {
+                        return;
+                    }
+                    if (!preg_match('/^sitemap(-[a-z0-9-]+)?\.xml$/D', $file->getFilename())) {
+                        throw new RuntimeException('Unexpected file in retired generation');
+                    }
+                    unlink($file->getPathname());
+                }
+                rmdir($dir);
+            }
+        }
+        $s['phase'] = 'idle';
+    }
+
+    private function rollback(): void
+    {
+        $s = &$this->state;
+        touch("$this->root/paused");
+        if (!empty($s['live']) && is_link(config('sitemaps.link'))
+            && readlink(config('sitemaps.link')) !== "$this->root/".$s['live']) {
+            // A crash between rename and the SQLite commit left the draft visible.
+            $this->pointTo($s['live']);
+        } elseif (!empty($s['old'])) {
+            $this->pointTo($s['old']);
+        } elseif (is_link(config('sitemaps.link')) && is_file(dirname(config('sitemaps.link')).'/sitemap.xml')) {
+            unlink(config('sitemaps.link'));
+        } else {
+            throw new RuntimeException('No previous generation');
+        }
+        $s['rolledBack'] = true;
+        $this->db->beginTransaction();
+        $this->save();
+    }
+
+    private function purge(): int
+    {
+        $retry = "$this->root/purge-after";
+        if (is_file($retry) && (int)file_get_contents($retry) > time()) {
+            return (int)file_get_contents($retry);
+        }
+        if (!$this->budget() || microtime(true)-$this->start > 1.7) {
+            return 0;
+        }
+        $names = $this->sql('SELECT name FROM purge ORDER BY name LIMIT 30')->fetchAll(PDO::FETCH_COLUMN);
+        $response = null;
+        $zone = config('public_pages.zone');
+        try {
+            if (!$zone || !config('public_pages.purge_token')) {
+                throw new RuntimeException('Missing Cloudflare credentials');
+            }
+            $response = Http::withToken(config('public_pages.purge_token'))->timeout(1)->connectTimeout(1)
+                ->post("https://api.cloudflare.com/client/v4/zones/$zone/purge_cache", [
+                    'files'=>array_map(fn ($name) => SitemapXml::BASE.$name, $names),
+                ]);
+            if ($response->successful() && $response->json('success') === true) {
+                $this->sql('DELETE FROM purge WHERE name IN (SELECT name FROM purge ORDER BY name LIMIT 30)');
+                return 0;
+            }
+        } catch (\Throwable $e) {
+            // Never log credentials or raw upstream error bodies.
+        }
+        $after = time()+max(900, (int)($response?->header('Retry-After') ?? 0));
+        file_put_contents($retry, (string)$after);
+        logger()->warning('Targeted sitemap purge deferred');
+        return $after;
     }
 }

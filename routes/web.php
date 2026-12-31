@@ -308,6 +308,8 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
     Route::get('/admin-dashboard/translations/templates/export-json', [TranslationsController::class, 'exportTemplatesJson'])->name('translations.templates.export-json');
     Route::post('/admin-dashboard/translations/templates/import-json', [TranslationsController::class, 'importTemplatesJson'])->name('translations.templates.import-json');
     Route::get('/admin-dashboard/translations/batch-jobs', [TranslationsController::class, 'batchJobs'])->name('translations.batch-jobs');
+    Route::post('/admin-dashboard/translations/batch-jobs/download-bulk', [TranslationsController::class, 'bulkDownload'])->name('translations.batch-jobs.bulk-download');
+    Route::post('/admin-dashboard/translations/batch-jobs/upload-bulk', [TranslationsController::class, 'bulkUpload'])->name('translations.batch-jobs.bulk-upload');
     Route::get('/admin-dashboard/translations/batch-jobs/{batch}/download', [TranslationsController::class, 'downloadBatchJson'])->name('translations.batch-jobs.download');
     Route::post('/admin-dashboard/translations/batch-jobs/upload-result', [TranslationsController::class, 'uploadBatchResult'])->name('translations.batch-jobs.upload-result');
     Route::get('/admin-dashboard/translations/poll-status', [TranslationsController::class, 'pollStatusNow'])->name('translations.poll-status');
@@ -741,24 +743,6 @@ Route::get('/claim-business/verify-link/{token}', [BusinessClaimController::clas
 Route::post('/claim-business/resend-code', [BusinessClaimController::class, 'resendCode']);
 Route::get('/claim-business/{slug?}', [BusinessClaimController::class, 'index']);
 
-// Central and Sub-Sitemap Routes
-Route::get('/sitemap.xml', function () {
-    $path = public_path('sitemap.xml');
-    if (!file_exists($path)) {
-        app(\App\Services\SitemapService::class)->generateAll();
-    }
-    return response(file_get_contents($path), 200, ['Content-Type' => 'application/xml']);
-});
-
-Route::get('/sitemap-{any}.xml', function ($any) {
-    $filename = 'sitemap-' . $any . '.xml';
-    $path = public_path($filename);
-    if (file_exists($path)) {
-        return response(file_get_contents($path), 200, ['Content-Type' => 'application/xml']);
-    }
-    abort(404);
-})->where('any', '.*');
-
 // --------------- USER ROUTES ----------------------
 // Match before the optional locale homepage, which otherwise redirects this request.
 $refreshCsrf = static function () {
@@ -820,6 +804,9 @@ Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically'
         ->where(['alternatives_slug' => 'alternatives', 'page' => '[0-9]+'])
         ->name('business.alternatives.page');
 
+    // Match articles before both generic feature routes, including numeric article slugs.
+    Route::get('/expert-guides/{cat_slug}/{art_slug}', [MetaPagesController::class, 'expertGuideArticle'])->name('expert-guide-article');
+
     Route::get('/{slug}/{feature_slug}/{page}', [CategoryController::class, 'categoryFeaturePage'])
         ->where('page', '[0-9]+')
         ->name('category.feature.page');
@@ -880,7 +867,6 @@ Route::group(['prefix' => '{locale?}', 'middleware' => ['AddLocaleAutomatically'
     // SiteMetaPages Controller
     Route::get('/expert-guides', [MetaPagesController::class, 'expertGuide'])->name('expert-guide');
     Route::get('/expert-guides/{slug}', [MetaPagesController::class, 'expertGuideCategory'])->name('expert-guide-category');
-    Route::get('/expert-guides/{cat_slug}/{art_slug}', [MetaPagesController::class, 'expertGuideArticle'])->name('expert-guide-article');
 
 
     Route::get('/help-center', [MetaPagesController::class, 'helpCenter'])->name('help-center');

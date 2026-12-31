@@ -763,7 +763,6 @@
                                     <div class="accor-btn">
                                         <button type="submit" class="blue-btn cta cta_white">Continue</button>
                                     </div>
-                                    @include('partials.recaptcha-disclosure')
                                 </form>
                             </div>
                         </div>

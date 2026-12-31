@@ -263,11 +263,15 @@
         display: block;
     }
     .cat-card-title {
-        margin: 0;
-        font-size: 22px;
-        font-weight: 700;
-        line-height: 1.25;
-        color: #002347;
+        margin: 0 !important;
+        padding: 0 !important;
+        font-size: 22px !important;
+        font-weight: 700 !important;
+        line-height: 1.2 !important;
+        color: #002347 !important;
+        display: inline-flex;
+        align-items: center;
+        text-align: left;
     }
     .cat-see-all {
         display: inline-flex;
@@ -404,9 +408,6 @@
                     </div>
                 </div>
             </div>
-            <div class="cat-hero-media">
-                <img src="{{ $bannerSrc }}" alt="Browse all categories" loading="eager" decoding="async">
-            </div>
         </div>
 
         <div class="sfwr_content">
@@ -491,7 +492,6 @@
                                    data-search="{{ mb_strtolower($popName) }}">{{ $popName }}</a>
                             @endif
                         @endforeach
-                        <a href="#catBoxesGrid" class="cat-popular-pill is-view-all" id="catViewAllBtn">View all</a>
                     </div>
                     @endif
 
@@ -617,6 +617,11 @@
                                         </div>
                                         @endif
                                     </div>
+                                    <span class="comparison-box-arrow flex-shrink-0 d-inline-flex align-items-center justify-content-center ms-1" style="color: #1e3050;" aria-hidden="true">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                            <polyline points="9 18 15 12 9 6"></polyline>
+                                        </svg>
+                                    </span>
                                 </a>
                                 @endif
                                 @endforeach
@@ -637,7 +642,6 @@
 (function () {
     const input = document.getElementById('catPageSearch');
     const clearBtn = document.getElementById('catPageSearchClear');
-    const viewAllBtn = document.getElementById('catViewAllBtn');
     const emptyEl = document.getElementById('catEmptySearch');
     if (!input) return;
 
@@ -664,12 +668,6 @@
             input.value = '';
             applyFilter();
             input.focus();
-        });
-    }
-    if (viewAllBtn) {
-        viewAllBtn.addEventListener('click', () => {
-            input.value = '';
-            applyFilter();
         });
     }
 })();

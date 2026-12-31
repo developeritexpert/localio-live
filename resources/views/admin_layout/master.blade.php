@@ -255,11 +255,6 @@
                                                 <span class="nk-menu-text">Templates</span>
                                             </a>
                                         </li>
-                                        <li class="nk-menu-item {{ request()->routeIs('translations.batch-jobs*') ? 'active' : '' }}">
-                                            <a href="{{ route('translations.batch-jobs') }}" class="nk-menu-link">
-                                                <span class="nk-menu-text">Batch Jobs</span>
-                                            </a>
-                                        </li>
                                     </ul>
                                 </li>
 

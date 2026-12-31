@@ -13,12 +13,11 @@
         background: #ffffff;
     }
     .tr-section-title {
-        font-size: clamp(1.35rem, 2.2vw, 1.65rem);
-        font-weight: 800;
+        font-size: 24px;
+        font-weight: 700;
         color: var(--color-dark-blue-text, #002347);
-        letter-spacing: -0.015em;
         margin: 0 0 6px;
-        line-height: 1.25;
+        line-height: 1.3;
     }
     .tr-section-sub {
         font-size: 14.5px;
@@ -94,7 +93,7 @@
     }
     .tr-toolbar {
         display: grid;
-        grid-template-columns: minmax(220px, 1.45fr) repeat(3, minmax(150px, 1fr)) auto;
+        grid-template-columns: minmax(220px, 1.5fr) repeat(2, minmax(160px, 1fr));
         gap: 10px;
         padding: 16px 20px;
         background: #fcfdff;
@@ -200,6 +199,14 @@
         height: 48px !important;
         border-radius: 10px !important;
     }
+    .tr-row-logo .business-initial-logo {
+        background-color: #D9E7FE;
+        color: #007BFF;
+        font-size: 25px;
+        font-weight: 700;
+        line-height: 1;
+        border-radius: 10px;
+    }
     .tr-row-identity {
         min-width: 0;
     }
@@ -290,21 +297,23 @@
         align-items: center;
         gap: 6px;
         padding: 10px 24px;
-        background: #e9f2ff;
-        color: #0b4a9c;
-        border: 1px solid #cfe0fa;
-        border-radius: 8px;
+        background: var(--color-primary-blue, #06498b);
+        color: #ffffff;
+        border: 1px solid var(--color-primary-blue, #06498b);
+        border-radius: var(--radius-sm, 8px);
         font-size: 14px;
-        font-weight: 700;
+        font-weight: 600;
         cursor: pointer;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
     }
     .tr-view-more-btn:disabled {
         opacity: 0.65;
         cursor: wait;
     }
     .tr-view-more-btn:hover:not(:disabled) {
-        background: #dbeaff;
-        border-color: #93c5fd;
+        background: var(--color-blue-hover, #033b74);
+        border-color: var(--color-blue-hover, #033b74);
+        color: #ffffff;
     }
     .tr-list-footer {
         margin-top: 16px;
@@ -477,10 +486,10 @@
         padding: 22px 26px;
     }
     .tr-trust-title {
-        font-size: 18px;
-        font-weight: 800;
+        font-size: 24px;
+        font-weight: 700;
         color: var(--color-dark-blue-text, #002347);
-        line-height: 1.25;
+        line-height: 1.3;
         margin: 0 0 6px;
     }
     .tr-trust-link {
@@ -587,6 +596,9 @@
         .tr-row-logo > * {
             width: 42px !important;
             height: 42px !important;
+        }
+        .tr-row-logo .business-initial-logo {
+            font-size: 22px;
         }
         .tr-row-rating {
             grid-column: 1 / -1;
@@ -710,58 +722,6 @@
                             <option value="{{ $subOpt['id'] }}">{{ $subOpt['name'] }}</option>
                         @endforeach
                     </select>
-
-                    <select class="tr-select"
-                            aria-label="Filter by user rating"
-                            wire:change="setRatingFilter($event.target.value)">
-                        <option value="" {{ $currentRatingFilter === '' ? 'selected' : '' }}>{{ static_text('user_rating') ?: 'User Rating' }}: All</option>
-                        <option value="4" {{ $currentRatingFilter === '4' ? 'selected' : '' }}>{{ static_text('user_rating') ?: 'User Rating' }}: 4.0+</option>
-                        <option value="3" {{ $currentRatingFilter === '3' ? 'selected' : '' }}>{{ static_text('user_rating') ?: 'User Rating' }}: 3.0+</option>
-                    </select>
-
-                    @php
-                        $sortOptionsMap = [
-                            'highest_rated' => 'Highest rated',
-                            'most_reviewed' => 'Most reviewed',
-                            'most_recommended' => 'Most recommended',
-                            'price_low_high' => 'Price: low to high',
-                            'price_high_low' => 'Price: high to low',
-                            'name_a_z' => 'Name: A–Z',
-                            'name_z_a' => 'Name: Z–A',
-                        ];
-                        $currentSort = $sortBy ?? 'highest_rated';
-                        $currentLabel = $sortOptionsMap[$currentSort] ?? 'Highest rated';
-                    @endphp
-                    <div class="dropdown">
-                        <button type="button"
-                                class="tr-sort-btn d-inline-flex align-items-center justify-content-between gap-2 w-100"
-                                id="topRatedSortDropdownBtn"
-                                data-bs-toggle="dropdown"
-                                aria-expanded="false">
-                            <span>Sort: <strong>{{ $currentLabel }}</strong></span>
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#475569" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <polyline points="6 9 12 15 18 9"></polyline>
-                            </svg>
-                        </button>
-                        <div class="dropdown-menu dropdown-menu-end shadow-sm"
-                             aria-labelledby="topRatedSortDropdownBtn"
-                             role="menu"
-                             style="min-width: 220px; border-radius: 12px; border: 1px solid #e2e8f0; padding: 6px 0; margin-top: 6px;">
-                            @foreach($sortOptionsMap as $val => $label)
-                                <button type="button"
-                                        wire:click="setSortBy('{{ $val }}')"
-                                        class="dropdown-item d-flex align-items-center justify-content-between px-3 py-2"
-                                        style="font-size: 13px; color: #002347; background: {{ $currentSort === $val ? '#f8fafc' : 'transparent' }};">
-                                    <span>{{ $label }}</span>
-                                    @if($currentSort === $val)
-                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#1e3050" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                                            <polyline points="20 6 9 17 4 12"></polyline>
-                                        </svg>
-                                    @endif
-                                </button>
-                            @endforeach
-                        </div>
-                    </div>
                 </div>
 
                 @if($hasActiveToolbarFilters || !empty($categorySlug))
@@ -1046,7 +1006,13 @@
         {{-- 5. Community Discussions Section (reuses existing component) --}}
         <section class="category-discussions-sec py-5" id="topRatedDiscussionsSection" style="background: #ffffff; border-top: 1px solid #e2e8f0;">
             <div class="container">
-                <x-community-discussion :isTopRated="true" bName="Top Rated" promptPlaceholder="Ask questions or share something with other Localio users…" emptyHeadline="No discussions yet." />
+                <x-community-discussion
+                    :isTopRated="true"
+                    bName="Top Rated"
+                    subtext="Explore questions, experiences, and opinions shared by Localio users."
+                    promptPlaceholder="Ask questions or share something with other Localio users…"
+                    emptyHeadline="No discussions yet."
+                />
             </div>
         </section>
 

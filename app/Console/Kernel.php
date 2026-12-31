@@ -80,11 +80,13 @@ class Kernel extends ConsoleKernel
             ->dailyAt('03:45')
             ->withoutOverlapping();
 
-        // -- Daily XML Sitemap Sync -----------------------------------------
-        $schedule->command('sitemap:generate')
-            ->dailyAt('04:00')
-            ->withoutOverlapping()
-            ->appendOutputTo(storage_path('logs/sitemap_generate.log'));
+        if (config('sitemaps.enabled')) {
+            $schedule->command('sitemap:generate')
+                ->everyMinute()
+                ->when(fn () => \App\Services\SitemapService::due())
+                ->withoutOverlapping(5);
+        }
+
     }
 
     /**
