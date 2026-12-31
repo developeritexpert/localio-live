@@ -1,8 +1,8 @@
 @once
 <style>
-    .faq-rating {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px;color:#52677a;font-size:14px;line-height:1.5}
-    .faq-rating button {background:#fff;color:#214787;border:1px solid #cedaed;border-radius:8px;font:inherit;font-weight:600;min-width:58px;padding:6px 15px}
-    .faq-rating button:enabled:hover,.faq-rating button:focus-visible {background:#edf4ff;border-color:#214787}
+    .faq-rating {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:14px;color:#52677a;font-size:14px;line-height:1.5}
+    .faq-rating button {background:#fff;color:#214787;border:1px solid #cedaed;border-radius:6px;font:inherit;font-size:13px;font-weight:600;line-height:1.3;min-width:46px;padding:4px 12px;transition:background-color .15s ease,color .15s ease,border-color .15s ease}
+    .faq-rating button:enabled:hover,.faq-rating button:focus-visible {background:#214787;color:#fff;border-color:#214787}
     .faq-rating button[aria-pressed="true"] {background:#214787;color:white;border-color:#214787;opacity:1}
     .faq-rating button:disabled {cursor:default}
     .faq-rating [role=status]:empty {display:none}
