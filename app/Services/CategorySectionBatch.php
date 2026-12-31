@@ -101,7 +101,7 @@ final class CategorySectionBatch
 
     public static function payload(Batch $batch, array $codes): array
     {
-        $rows = $batch->entityTranslations()->where('entity_type', 'category')->where('lang_id', '>', 1)->get();
+        $rows = $batch->entityTranslations->where('entity_type', 'category')->where('lang_id', '>', 1);
         self::check($rows->count() === $batch->request_count, 'Batch contents changed. Recreate this batch.');
         $items = [];
         foreach ($rows as $row) {

@@ -448,15 +448,17 @@ class BusinessTranslationService
     /**
      * Build clean JSON payload for a business translation batch to download for ChatGPT / Claude.
      */
-    public static function buildBusinessBatchPayload(TranslationBatch $batch): array
+    public static function buildBusinessBatchPayload(TranslationBatch $batch, ?array $codes = null): array
     {
-        $sections = EntitySectionTranslation::where('batch_id', $batch->id)
-            ->where('entity_type', 'business')
-            ->get();
+        $sections = $batch->entityTranslations->where('entity_type', 'business');
+        if ($codes === null) {
+            $codes = Language::with('bcp47Language')->whereKey($sections->pluck('lang_id')->unique()->all())
+                ->get()->mapWithKeys(fn ($l) => [$l->id => $l->bcp47Language?->code ?? $l->lang_code])->all();
+        }
 
         $items = [];
         foreach ($sections as $sec) {
-            $locale = self::resolveLocaleCode($sec->lang_id);
+            $locale = $codes[$sec->lang_id] ?? throw new \DomainException('Business target language is unavailable.');
             $customId = "biz_{$sec->entity_id}_{$sec->field_key}_{$locale}";
 
             $items[] = [
@@ -479,6 +481,61 @@ class BusinessTranslationService
             'instructions' => "Translate each english_text into natural, fluent {$batch->target_locale} or the item's target_locale. Maintain professional tone, Markdown or HTML formatting where present, and marketing clarity. Populate translated_text and return the full JSON.",
             'items'        => $items,
         ];
+    }
+
+    /** Called inside the manual import transaction, with the batch locked. */
+    public static function completeManualBatch(TranslationBatch $batch, array $items, array $codes): void
+    {
+        $sections = $batch->entityTranslations()->where('entity_type', 'business')->where('lang_id', '>', 1)
+            ->lockForUpdate()->get()->keyBy(function ($section) use ($codes) {
+                $locale = $codes[$section->lang_id] ?? throw new \DomainException('Unsupported business locale.');
+                return "biz_{$section->entity_id}_{$section->field_key}_{$locale}";
+            });
+        if ($sections->count() !== count($items)) throw new \DomainException('Business job contents changed.');
+        $translations = BusinessTranslation::where(function ($query) use ($sections) {
+            foreach ($sections->groupBy('entity_id') as $businessId => $rows) {
+                $query->orWhere(fn ($q) => $q->where('business_id', $businessId)
+                    ->whereIn('lang_id', $rows->pluck('lang_id')->push(1)->unique()));
+            }
+        })->lockForUpdate()->get()->keyBy(fn ($t) => "$t->business_id:$t->lang_id");
+        $changes = [];
+        foreach ($items as $item) {
+            $key = $item['custom_id'] ?? null;
+            if (!$key && is_int($item['business_id'] ?? null) && is_string($item['field_key'] ?? null)
+                && is_string($item['target_locale'] ?? null)) {
+                $key = "biz_{$item['business_id']}_{$item['field_key']}_{$item['target_locale']}";
+            }
+            $row = is_string($key) ? $sections->pull($key) : null;
+            $text = $item['translated_text'] ?? $item['translation'] ?? $item['text'] ?? null;
+            if (!$row || $row->status !== EntitySectionTranslation::STATUS_BATCHED || filled($row->translated_subtext)
+                || !isset(self::TRANSLATABLE_FIELDS[$row->field_key])
+                || ($item['business_id'] ?? $row->entity_id) !== $row->entity_id
+                || ($item['field_key'] ?? $row->field_key) !== $row->field_key
+                || ($item['target_locale'] ?? $codes[$row->lang_id]) !== $codes[$row->lang_id]
+                || !is_string($text) || blank($text) || strlen($text) > 32000 || strip_tags($text) !== $text) {
+                throw new \DomainException('Invalid, duplicate or mismatched business translation.');
+            }
+            $english = $translations->get("$row->entity_id:1");
+            $field = $row->field_key;
+            if (!$english || self::computeFieldHash($english->$field) !== $row->source_hash) {
+                throw new \DomainException('Business source text changed. Create a fresh job.');
+            }
+            $target = "$row->entity_id:$row->lang_id";
+            $model = $translations->get($target) ?? new BusinessTranslation([
+                'business_id' => $row->entity_id, 'lang_id' => $row->lang_id, 'name' => $english->name,
+            ]);
+            if (filled($model->$field)) throw new \DomainException('Business translation already exists. Review it manually.');
+            $model->$field = trim($text);
+            $translations->put($target, $model);
+            $row->translated_subtext = trim($text);
+            $row->status = EntitySectionTranslation::STATUS_COMPLETED;
+            $changes[] = $row->getAttributes();
+        }
+        // Keep the existing per-business saved observers and targeted invalidation.
+        foreach ($translations as $model) if ($model->isDirty()) $model->save();
+        EntitySectionTranslation::upsert($changes, ['id'], ['translated_subtext','status']);
+        $batch->update(['successful_count'=>count($items), 'failed_count'=>0,
+            'status'=>TranslationBatch::STATUS_COMPLETED, 'completed_at'=>now()]);
     }
 
     /**

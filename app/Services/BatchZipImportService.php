@@ -588,7 +588,7 @@ class BatchZipImportService
         return (bool) preg_match('/^[A-Za-z]:/', $name);
     }
 
-    private function isValidJsonEntry($name): bool
+    public function isValidJsonEntry($name): bool
     {
         if (!is_string($name) || $name === '' || str_ends_with($name, '/')) {
             return false;

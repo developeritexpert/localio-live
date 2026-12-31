@@ -308,6 +308,8 @@ Route::group(['middleware' => ['auth', 'admin']], function () {
     Route::get('/admin-dashboard/translations/templates/export-json', [TranslationsController::class, 'exportTemplatesJson'])->name('translations.templates.export-json');
     Route::post('/admin-dashboard/translations/templates/import-json', [TranslationsController::class, 'importTemplatesJson'])->name('translations.templates.import-json');
     Route::get('/admin-dashboard/translations/batch-jobs', [TranslationsController::class, 'batchJobs'])->name('translations.batch-jobs');
+    Route::post('/admin-dashboard/translations/batch-jobs/download-bulk', [TranslationsController::class, 'bulkDownload'])->name('translations.batch-jobs.bulk-download');
+    Route::post('/admin-dashboard/translations/batch-jobs/upload-bulk', [TranslationsController::class, 'bulkUpload'])->name('translations.batch-jobs.bulk-upload');
     Route::get('/admin-dashboard/translations/batch-jobs/{batch}/download', [TranslationsController::class, 'downloadBatchJson'])->name('translations.batch-jobs.download');
     Route::post('/admin-dashboard/translations/batch-jobs/upload-result', [TranslationsController::class, 'uploadBatchResult'])->name('translations.batch-jobs.upload-result');
     Route::get('/admin-dashboard/translations/poll-status', [TranslationsController::class, 'pollStatusNow'])->name('translations.poll-status');

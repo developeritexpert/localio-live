@@ -208,13 +208,12 @@ class ReviewTranslationService
      */
     public static function buildCleanBatchPayload(TranslationBatch $batch): array
     {
-        $translations = ReviewTranslation::with(['review.business'])
-            ->where('batch_id', $batch->id)
-            ->get();
+        $translations = $batch->translations;
+        $translations->loadMissing('review.original');
 
         $requests = [];
         foreach ($translations as $tr) {
-            $orig = $tr->review?->original ?? $tr->review?->translations?->first();
+            $orig = $tr->review?->original;
             $customId = "review_{$tr->reviews_id}_{$tr->target_locale}";
 
             $requests[] = [
@@ -287,6 +286,39 @@ class ReviewTranslationService
      * Process result items uploaded via manual JSON or returned from OpenAI Batch.
      * Expects an array of items or result objects with custom_id, translated_title, translated_text.
      */
+    public static function completeManualBatch(TranslationBatch $batch, array $items): void
+    {
+        $rows = $batch->translations()->lockForUpdate()->get()->keyBy('openai_custom_id');
+        $updates = [];
+        foreach ($items as $item) {
+            $id = $item['custom_id'] ?? null;
+            if (!$id && is_int($item['review_id'] ?? null) && is_string($item['target_locale'] ?? null)) {
+                $id = "review_{$item['review_id']}_{$item['target_locale']}";
+            }
+            $row = is_string($id) ? $rows->pull($id) : null;
+            $title = $item['translated_title'] ?? $item['title'] ?? '';
+            $text = $item['translated_text'] ?? $item['text'] ?? $item['description'] ?? '';
+            if (!$row || $row->status !== ReviewTranslation::STATUS_BATCHED || !empty($item['error'])
+                || $id !== "review_{$row->reviews_id}_{$row->target_locale}"
+                || filled($row->translated_title) || filled($row->translated_text)
+                || (filled($row->title) && blank($title)) || (filled($row->description) && blank($text))
+                || ($item['target_locale'] ?? $row->target_locale) !== $row->target_locale
+                || ($item['review_id'] ?? (int) $row->reviews_id) !== (int) $row->reviews_id
+                || !is_string($title) || !is_string($text) || (blank($title) && blank($text))
+                || strlen($title) > 255 || strlen($text) > 32000 || strip_tags($title.$text) !== $title.$text) {
+                throw new \DomainException('Invalid, duplicate or mismatched review translation.');
+            }
+            $row->translated_title = $title;
+            $row->translated_text = $text;
+            $row->translated_at = now();
+            $row->status = ReviewTranslation::STATUS_COMPLETED;
+            $updates[] = $row->getAttributes();
+        }
+        ReviewTranslation::upsert($updates, ['id'], ['translated_title','translated_text','translated_at','status']);
+        $batch->update(['status'=>TranslationBatch::STATUS_COMPLETED, 'successful_count'=>count($items),
+            'failed_count'=>0, 'completed_at'=>now()]);
+    }
+
     public static function processBatchResultItems(TranslationBatch $batch, array $items): array
     {
         $successCount = 0;
