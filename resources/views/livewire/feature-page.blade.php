@@ -149,14 +149,14 @@
 
                     <div class="host-parra row align-items-stretch">
                         <div class="col-md-6 text-start">
-                            <p class="text-meta">Last updated {{ now()->subDay()->format('F j, Y') }}</p>
+                            <p class="size-16 txt-gry">Last updated {{ now()->subDay()->format('F j, Y') }}</p>
                             <div class="category-description-text">
                                 @php
                                     $definition = !empty($featureContent->description) ? $featureContent->description : $featureDescription;
                                 @endphp
                                 {!! $lockedFeatureObj
                                     ? \App\Services\ContentTemplateService::resolveFeatureIntro($lockedFeatureObj, $category, $definition, $currentLangId)
-                                    : $definition !!}
+                                    : ($definition ?: \App\Services\ContentTemplateService::resolveCategoryIntro($category, $currentLangId)) !!}
                             </div>
                         </div>
                         <div class="col-md-6 mt-4 mt-md-0 text-end cat_img_header">

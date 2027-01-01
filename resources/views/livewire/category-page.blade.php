@@ -1610,8 +1610,8 @@
                                         </div>
                                         @if($comp['business_1_show_rating'] ?? ($comp['business_1']->should_show_rating ?? false))
                                         <div class="d-flex align-items-center gap-1" style="font-size: 12px; color: #64748b;">
-                                            <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                            <span class="fw-semibold">{{ formatRating($comp['business_1_rating'] ?? ($comp['business_1']->display_rating ?? null)) }}</span>
+                                            <i class="fas fa-star text-warning" style="font-size: 10px;"></i>
+                                            <span style="font-weight: 600; color: #475569;">{{ formatRating($comp['business_1_rating'] ?? ($comp['business_1']->display_rating ?? null)) }}</span>
                                         </div>
                                         @endif
                                     </div>
@@ -1631,8 +1631,8 @@
                                         </div>
                                         @if($comp['business_2_show_rating'] ?? ($comp['business_2']->should_show_rating ?? false))
                                         <div class="d-flex align-items-center gap-1" style="font-size: 12px; color: #64748b;">
-                                            <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                            <span class="fw-semibold">{{ formatRating($comp['business_2_rating'] ?? ($comp['business_2']->display_rating ?? null)) }}</span>
+                                            <i class="fas fa-star text-warning" style="font-size: 10px;"></i>
+                                            <span style="font-weight: 600; color: #475569;">{{ formatRating($comp['business_2_rating'] ?? ($comp['business_2']->display_rating ?? null)) }}</span>
                                         </div>
                                         @endif
                                     </div>
