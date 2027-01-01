@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
+use App\Services\ComparisonTable;
 use App\Services\ReviewDisplayService;
 use App\Services\BusinessRatingStats;
 use App\Models\Business;
@@ -490,7 +491,10 @@ return view('User.product.top_rated_faqs', compact('faqLanguage', 'topProductCon
     {
         $lang_id=getCurrentLanguageID();
         $comparedProductIds = session()->get('compared_products', []);
-        $businesses = Business::with([
+        $businesses = Business::with(ComparisonTable::fragment()
+            ? ['translations' => fn ($q) => $q->where('lang_id', $lang_id)->select('business_id','name','slug','lang_id')]
+            : [
+            'subCategories:id,parent_id',
             'websites',
             'category.parent.translations' => function ($query) use ($lang_id) {
                 $query->where('lang_id', $lang_id);
@@ -514,57 +518,12 @@ return view('User.product.top_rated_faqs', compact('faqLanguage', 'topProductCon
             'reviews.translations' => function ($query) use ($lang_id) {
                 $query->where('language_id', $lang_id);
             },
-            'features.translations' => function ($query) use ($lang_id) {
-                $query->where('lang_id', $lang_id);
-            },
-            'offerProducts.plans.planFeatures',
         ])
+        ->when(ComparisonTable::fragment(), fn ($q) => $q->select('id','category_id'))
         ->frontendVisible($lang_id)
         ->whereIn('id', $comparedProductIds)
         ->get();
-            // dd($businesses);
-        $firstBiz = $businesses->first();
-        $catId = $firstBiz ? $firstBiz->category_id : null;
-        $availableCategoryBusinesses = collect();
-        if ($catId) {
-            $catObj = \App\Models\Category::find($catId);
-            $catIds = [$catId];
-            if ($catObj) {
-                if ($catObj->parent_id === null) {
-                    $childIds = \App\Models\Category::where('parent_id', $catObj->id)->pluck('id')->toArray();
-                    $catIds = array_merge($catIds, $childIds);
-                } else {
-                    $catIds[] = $catObj->parent_id;
-                    $siblingIds = \App\Models\Category::where('parent_id', $catObj->parent_id)->pluck('id')->toArray();
-                    $catIds = array_merge($catIds, $siblingIds);
-                }
-            }
-            $catIds = array_unique(array_filter($catIds));
-
-            $availableCategoryBusinesses = Business::where(function ($q) use ($catIds) {
-                    $q->whereIn('category_id', $catIds)
-                      ->orWhereHas('subCategories', function ($subQ) use ($catIds) {
-                          $subQ->whereIn('categories.id', $catIds);
-                      });
-                })
-                ->frontendVisible($lang_id)
-                ->select('id', 'icon_id')
-                ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)
-                    ->select('business_id', 'lang_id', 'name', 'slug')])
-                ->get()
-                ->map(function($b) use ($lang_id) {
-                    $t = $b->translations->firstWhere('lang_id', $lang_id) ?? $b->translations->first();
-                    return [
-                        'id' => $b->id,
-                        'name' => $t->name ?? $b->name ?? $b->slug,
-                        'slug' => $t->slug ?? $b->slug,
-                        'icon' => $b->getRawOriginal('icon_id') ?? $b->icon_id ?? null,
-                    ];
-                })
-                ->values();
-        }
-
-        return view('User.product.product_comparison', compact('businesses', 'availableCategoryBusinesses'));
+        return app(ComparisonTable::class)->render($businesses, $lang_id);
     }
 
     public function productComparisonSeo($locale = null, $comparison_slug = null, $comparison_businesses = null)
@@ -626,7 +585,10 @@ return view('User.product.top_rated_faqs', compact('faqLanguage', 'topProductCon
             return app(\App\Http\Controllers\User\ViewController::class)->handleBusinessSubPage(request(), $locale, $comparison_slug, $comparison_businesses);
         }
         
-        $businesses = Business::with([
+        $businesses = Business::with(ComparisonTable::fragment()
+            ? ['translations' => fn ($q) => $q->where('lang_id', $lang_id)->select('business_id','name','slug','lang_id')]
+            : [
+            'subCategories:id,parent_id',
             'websites',
             'category.ratingCriteria',
             'category.translations' => function ($query) use ($lang_id) {
@@ -647,11 +609,8 @@ return view('User.product.top_rated_faqs', compact('faqLanguage', 'topProductCon
             'reviews.translations' => function ($query) use ($lang_id) {
                 $query->where('language_id', $lang_id);
             },
-            'features.translations' => function ($query) use ($lang_id) {
-                $query->where('lang_id', $lang_id);
-            },
-            'offerProducts.plans.planFeatures',
         ])
+        ->when(ComparisonTable::fragment(), fn ($q) => $q->select('id','category_id'))
         ->frontendVisible($lang_id)
         ->whereHas('translations', function($query) use ($slugs) {
             $query->whereIn('slug', $slugs);
@@ -672,48 +631,7 @@ return view('User.product.top_rated_faqs', compact('faqLanguage', 'topProductCon
 
         // We deliberately do not store compare session on SEO comparison pages so compare-bar doesn't leak to category/top-rated pages
 
-        $firstBiz = $businesses->first();
-        $catId = $firstBiz ? $firstBiz->category_id : ($categoryTranslation ? $categoryTranslation->category_id : null);
-        $availableCategoryBusinesses = collect();
-        if ($catId) {
-            $catObj = \App\Models\Category::find($catId);
-            $catIds = [$catId];
-            if ($catObj) {
-                if ($catObj->parent_id === null) {
-                    $childIds = \App\Models\Category::where('parent_id', $catObj->id)->pluck('id')->toArray();
-                    $catIds = array_merge($catIds, $childIds);
-                } else {
-                    $catIds[] = $catObj->parent_id;
-                    $siblingIds = \App\Models\Category::where('parent_id', $catObj->parent_id)->pluck('id')->toArray();
-                    $catIds = array_merge($catIds, $siblingIds);
-                }
-            }
-            $catIds = array_unique(array_filter($catIds));
-
-            $availableCategoryBusinesses = Business::where(function ($q) use ($catIds) {
-                    $q->whereIn('category_id', $catIds)
-                      ->orWhereHas('subCategories', function ($subQ) use ($catIds) {
-                          $subQ->whereIn('categories.id', $catIds);
-                      });
-                })
-                ->frontendVisible($lang_id)
-                ->select('id', 'icon_id')
-                ->with(['translations' => fn($q) => $q->where('lang_id', $lang_id)
-                    ->select('business_id', 'lang_id', 'name', 'slug')])
-                ->get()
-                ->map(function($b) use ($lang_id) {
-                    $t = $b->translations->firstWhere('lang_id', $lang_id) ?? $b->translations->first();
-                    return [
-                        'id' => $b->id,
-                        'name' => $t->name ?? $b->name ?? $b->slug,
-                        'slug' => $t->slug ?? $b->slug,
-                        'icon' => $b->getRawOriginal('icon_id') ?? $b->icon_id ?? null,
-                    ];
-                })
-                ->values();
-        }
-
-        return view('User.product.product_comparison', compact('businesses', 'availableCategoryBusinesses', 'comparison_slug', 'categoryTranslation'));
+        return app(ComparisonTable::class)->render($businesses, $lang_id, $categoryTranslation, $comparison_slug);
     }
     protected function getComparisonRedirectUrl(array $productIds, $compSlug = null)
     {

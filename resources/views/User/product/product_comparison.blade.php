@@ -61,109 +61,6 @@
     $finalFeaturesHeadline = !empty($featuresCompData['headline']) ? $featuresCompData['headline'] : 'Compare features';
     $finalFeaturesSubtext = !empty($featuresCompData['subtext']) ? $featuresCompData['subtext'] : 'Explore the features and capabilities offered by each provider. Switch between feature groups to compare the areas most relevant to you.';
 
-    // Feature Comparison matrix preparation
-    $catId = $firstBiz ? $firstBiz->category_id : ($categoryTranslation ? $categoryTranslation->category_id : null);
-    $allCatFeatures = collect();
-    if ($catId) {
-        $allCatFeatures = \App\Models\Feature::with(['translations' => function($q) use ($curLangId) {
-            $q->where('lang_id', $curLangId);
-        }])
-        ->where('category_id', $catId)
-        ->where('status', 1)
-        ->get();
-    }
-    if ($allCatFeatures->isEmpty()) {
-        $bizFeatIds = $businesses->flatMap(function($b) {
-            return $b->features ? $b->features->pluck('id') : collect();
-        })->unique();
-        if ($bizFeatIds->isNotEmpty()) {
-            $allCatFeatures = \App\Models\Feature::with(['translations' => function($q) use ($curLangId) {
-                $q->where('lang_id', $curLangId);
-            }])
-            ->whereIn('id', $bizFeatIds)
-            ->where('status', 1)
-            ->get();
-        }
-    }
-
-    $bizFeatureLookup = [];
-    $bizFeatureValues = [];
-    foreach ($businesses as $b) {
-        $bizFeatureLookup[$b->id] = [];
-        $bizFeatureValues[$b->id] = [];
-        if ($b->features) {
-            foreach ($b->features as $bf) {
-                $bizFeatureLookup[$b->id][$bf->id] = true;
-            }
-        }
-        if ($b->relationLoaded('offerProducts')) {
-            foreach ($b->offerProducts as $op) {
-                foreach ($op->plans as $pl) {
-                    foreach ($pl->planFeatures as $pf) {
-                        $bizFeatureLookup[$b->id][$pf->feature_id] = true;
-                        if (!empty($pf->value) && !isset($bizFeatureValues[$b->id][$pf->feature_id])) {
-                            $bizFeatureValues[$b->id][$pf->feature_id] = $pf->value;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    $groupMap = [
-        'Plans'       => 'Key features',
-        'Tools'       => 'Management tools',
-        'Build'       => 'Management tools',
-        'DNS'         => 'Hosting & performance',
-        'Domains'     => 'Hosting & performance',
-        'Performance' => 'Hosting & performance',
-        'Security'    => 'Security & backups',
-        'Support'     => 'Support',
-    ];
-    $defaultTabOrder = ['Key features', 'Hosting & performance', 'Management tools', 'Security & backups', 'Support'];
-    $groupedFeatures = [];
-    foreach ($allCatFeatures as $feat) {
-        $rawGroup = $feat->group_key ?: 'Other';
-        $grp = $groupMap[$rawGroup] ?? $rawGroup;
-        $priority = intval($feat->key_priority ?? ($feat->translations->first()?->key_priority ?? 0));
-        $name = $feat->translations->first()?->name ?? $feat->name ?? "Feature #{$feat->id}";
-        
-        $groupedFeatures[$grp][] = [
-            'id'       => $feat->id,
-            'name'     => $name,
-            'priority' => $priority,
-            'group'    => $grp,
-        ];
-    }
-    foreach ($groupedFeatures as $grp => &$gItems) {
-        usort($gItems, function($a, $b) {
-            if ($b['priority'] === $a['priority']) {
-                return strcmp($a['name'], $b['name']);
-            }
-            return $b['priority'] <=> $a['priority'];
-        });
-    }
-    unset($gItems);
-
-    $featureTabs = [];
-    foreach ($defaultTabOrder as $tabName) {
-        if (!empty($groupedFeatures[$tabName])) {
-            $featureTabs[] = [
-                'name'     => $tabName,
-                'slug'     => \Illuminate\Support\Str::slug($tabName),
-                'features' => $groupedFeatures[$tabName],
-            ];
-        }
-    }
-    foreach ($groupedFeatures as $tabName => $gItems) {
-        if (!in_array($tabName, $defaultTabOrder) && !empty($gItems)) {
-            $featureTabs[] = [
-                'name'     => $tabName,
-                'slug'     => \Illuminate\Support\Str::slug($tabName),
-                'features' => $gItems,
-            ];
-        }
-    }
 @endphp
 @if(isset($businesses) && count($businesses) > 0)
 <!-- Sticky Comparison Top Banner (Shows on scroll as sticky header) -->
@@ -472,10 +369,7 @@
 .comp-feat-toggle-btn {
     cursor: pointer;
 }
-@keyframes compFadeIn {
-    from { opacity: 0; transform: translateY(-4px); }
-    to { opacity: 1; transform: translateY(0); }
-}
+
 
 .sticky-comparison-bar {
     position: fixed;
@@ -723,34 +617,7 @@
                         <input type="text" class="add-comp-search-input" id="addCompSearchInput" placeholder="Search product to add..." autocomplete="off">
                     </div>
                     <div class="add-comp-items-list" id="addCompItemsList">
-                        @if(isset($availableCategoryBusinesses) && count($availableCategoryBusinesses) > 0)
-                            @php $unselectedCount = 0; @endphp
-                            @foreach($availableCategoryBusinesses as $avail)
-                                @if(!$businesses->pluck('id')->contains($avail['id']))
-                                    @php $unselectedCount++; @endphp
-                                    <div class="add-comp-item-row" data-id="{{ $avail['id'] }}" data-name="{{ strtolower($avail['name']) }}">
-                                        <div class="item-left">
-                                            @if(!empty($avail['icon']))
-                                                <img src="{{ asset($avail['icon']) }}" class="item-logo" alt="{{ $avail['name'] }}">
-                                            @else
-                                                <div class="item-logo item-logo-initial">
-                                                    {{ mb_strtoupper(mb_substr(trim($avail['name']), 0, 1)) }}
-                                                </div>
-                                            @endif
-                                            <span class="item-name" title="{{ $avail['name'] }}">{{ $avail['name'] }}</span>
-                                        </div>
-                                        <span class="item-add-icon">
-                                            <i class="fas fa-plus"></i>
-                                        </span>
-                                    </div>
-                                @endif
-                            @endforeach
-                            @if($unselectedCount === 0)
-                                <div class="p-3 text-muted small text-center">{{ static_text('all_products_already_added') ?: 'All products in this category are already added' }}</div>
-                            @endif
-                        @else
-                            <div class="p-3 text-muted small text-center">{{ static_text('no_other_products_in_category') ?: 'No other products found in this category' }}</div>
-                        @endif
+                        <div class="p-3 text-muted small text-center" role="status">&hellip;</div>
                     </div>
                 </div>
             </div>
@@ -840,7 +707,7 @@
                                             );
                                             $finalUspHeadline = !empty($resolvedUspHeader['headline']) ? $resolvedUspHeader['headline'] : 'What stands out';
                                             $uspsList = ($business->usps && $business->usps->count() > 0) ? $business->usps : collect();
-                                            $featsList = ($business->features && $business->features->count() > 0) ? $business->features : collect();
+                                            $featsList = $fallbackFeatures[$business->id] ?? collect();
                                         @endphp
                                         <div class="w-100 text-start d-flex flex-column" style="flex: 1 1 auto;">
                                             <h6 style="font-size: 16px; font-weight: 700; margin-bottom: 14px; color: #002347;">
@@ -865,7 +732,7 @@
                                                             <span class="d-inline-flex align-items-center justify-content-center" style="flex-shrink: 0; width: 20px; margin-top: 2px;">
                                                                 <img src="{{ asset('front/img/pros-tick.svg') }}" alt="Tick" style="width: 18px; height: 14px; object-fit: contain;">
                                                             </span>
-                                                            <span style="font-size: 14.5px; font-weight: 500; color: #002347; line-height: 1.4;">{{ $feature->translations->first()?->name ?? $feature->name }}</span>
+                                                            <span style="font-size: 14.5px; font-weight: 500; color: #002347; line-height: 1.4;">{{ $feature->name }}</span>
                                                         </li>
                                                     @endforeach
                                                 @else
@@ -1138,48 +1005,17 @@
                                                     </tr>
                                                 </thead>
                                                 <tbody>
-                                                    @foreach($tabData['features'] as $fIdx => $feat)
-                                                        @php $isExtra = $fIdx >= 10; @endphp
-                                                        <tr class="comp-feat-row {{ $isExtra ? 'comp-feat-extra d-none' : '' }}" style="border-bottom: 1px solid #f1f5f9;">
-                                                            <td style="font-size: 14px; color: #334155; padding: 14px 16px; font-weight: 400; border-bottom: 1px solid #f1f5f9;">
-                                                                {{ $feat['name'] }}
-                                                            </td>
-                                                            @foreach($businesses as $b)
-                                                                @php
-                                                                    $hasFeature = isset($bizFeatureLookup[$b->id][$feat['id']]);
-                                                                    $customVal = $bizFeatureValues[$b->id][$feat['id']] ?? null;
-                                                                @endphp
-                                                                <td class="text-center" style="padding: 14px 16px; font-size: 13.5px; color: #475569; border-bottom: 1px solid #f1f5f9;">
-                                                                    @php
-                                                                    $isYes = $hasFeature || (is_string($customVal) && in_array(strtolower(trim($customVal)), ['yes', 'true', '1']));
-                                                                    $isNo = !$hasFeature || (is_string($customVal) && in_array(strtolower(trim($customVal)), ['no', 'false', '0']));
-                                                                    $hasCustomText = !empty($customVal) && !in_array(strtolower(trim($customVal)), ['yes', 'no', 'true', 'false', '1', '0']);
-                                                                @endphp
-                                                                @if($hasCustomText)
-                                                                    <span style="font-weight: 500; color: #334155;">{{ $customVal }}</span>
-                                                                @elseif($isYes)
-                                                                    <span class="d-inline-flex align-items-center justify-content-center" style="width: 22px; height: 22px; border-radius: 50%; background: #ecfdf5;">
-                                                                        <i class="fas fa-check" style="font-size: 11px; color: #10b981;"></i>
-                                                                    </span>
-                                                                @else
-                                                                    <span class="d-inline-flex align-items-center justify-content-center" style="width: 22px; height: 22px; border-radius: 50%; background: #fef2f2;">
-                                                                        <i class="fas fa-times" style="font-size: 11px; color: #ef4444;"></i>
-                                                                    </span>
-                                                                @endif
-                                                                </td>
-                                                            @endforeach
-                                                        </tr>
-                                                    @endforeach
+                                                    @include('User.product.partials.comparison_rows', ['features' => $tabData['features']])
                                                 </tbody>
                                             </table>
                                         </div>
 
-                                        @if(count($tabData['features']) > 10)
+                                        @if($tabData['total'] > count($tabData['features']))
                                             <div class="text-center pt-3 border-top" style="border-color: #f1f5f9 !important;">
-                                                <a href="javascript:void(0);" class="btn-g-link comp-feat-toggle-btn d-inline-flex align-items-center justify-content-center" data-pane="pane-comp-feat-{{ $tabData['slug'] }}" data-total="{{ count($tabData['features']) }}" data-expanded="false" style="cursor: pointer; gap: 6px;">
-                                                    <span class="btn-text">Show all ({{ count($tabData['features']) }})</span>
+                                                <a href="{{ \App\Services\ComparisonTable::link($tabData['name'], count($tabData['features'])) }}" class="btn-g-link comp-feat-toggle-btn d-inline-flex align-items-center justify-content-center" data-pane="pane-comp-feat-{{ $tabData['slug'] }}" data-total="{{ $tabData['total'] }}" aria-expanded="false" style="cursor: pointer; gap: 6px;">
+                                                    <span class="btn-text">Show all ({{ $tabData['total'] }})</span>
+                                                    <i class="fas fa-chevron-down btn-icon" style="font-size: 11px; color:#002655 !important"></i>
                                                 </a>
-                                                <i class="fas fa-chevron-down btn-icon" style="font-size: 11px; transition: transform 0.2s ease; color:#002655 !important"></i>
                                             </div>
                                         @endif
                                     </div>
@@ -1794,7 +1630,6 @@
 
     <!-- Alternatives Section (Native Localio Design) -->
     @php
-        $comparedIds = $businesses->pluck('id')->toArray();
         $currentLocale = app()->getLocale();
         $langObj = pageLanguage($currentLocale);
         $expectedAlternativesSlug = !empty($langObj->alternatives_slug) ? $langObj->alternatives_slug : 'alternatives';
@@ -1821,29 +1656,7 @@
                             $bName = $business->translations->first()?->name ?? 'Business';
                             $bizSlug = $business->translations->where('lang_id', getCurrentLanguageID())->first()?->slug ?? $business->translations->first()?->slug ?? $business->slug;
                             
-                            // Query alternatives from same category or fallback to other active businesses
-                            $categoryIds = array_filter([$business->category_id]);
-                            $subCategoryIds = $business->subCategories->pluck('id')->toArray();
-                            $allRelatedCatIds = array_unique(array_merge($categoryIds, $subCategoryIds));
-
-                            $altsQuery = \App\Models\Business::whereNotIn('id', $comparedIds);
-                            if (!empty($allRelatedCatIds)) {
-                                $altsQuery->where(function($q) use ($allRelatedCatIds) {
-                                    $q->whereIn('category_id', $allRelatedCatIds)
-                                      ->orWhereHas('subCategories', function($sq) use ($allRelatedCatIds) {
-                                          $sq->whereIn('categories.id', $allRelatedCatIds);
-                                      });
-                                });
-                            }
-                            $alts = $altsQuery->take(4)->get();
-
-                            if ($alts->isEmpty()) {
-                                $alts = \App\Models\Business::whereNotIn('id', $comparedIds)->take(4)->get();
-                            }
-                            $activeReviews = fn ($q) => $q->whereIn('status', ['published', 'active']);
-                            $alts->load(['translations:business_id,name,slug', 'products:id'])
-                                ->loadCount(['reviews as active_reviews_count' => $activeReviews])
-                                ->loadAvg(['reviews as average_rating' => $activeReviews], 'rating');
+                            $alts = $alternatives->get($business->id) ?? $alternatives->get(0, collect());
                         @endphp
 
                         <div class="col-lg-{{ count($businesses) == 4 ? 3 : (count($businesses) == 3 ? 4 : 6) }} col-md-6 col-12">
@@ -2031,6 +1844,7 @@
             function openAddCompDropdown() {
                 if (!dropdown) return;
                 dropdown.style.display = 'block';
+                loadChoices();
                 const wrapper = document.querySelector('.your-comparison-wrapper');
                 if (wrapper) {
                     wrapper.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2046,6 +1860,7 @@
                     const isVisible = dropdown.style.display === 'block';
                     dropdown.style.display = isVisible ? 'none' : 'block';
                     if (!isVisible && searchInput) {
+                        loadChoices();
                         setTimeout(() => searchInput.focus(), 100);
                     }
                 });
@@ -2065,24 +1880,7 @@
                 });
             }
 
-            // Real-time filter inside add products dropdown
-            if (searchInput && itemsList) {
-                searchInput.addEventListener('input', function() {
-                    const q = this.value.toLowerCase().trim();
-                    const rows = itemsList.querySelectorAll('.add-comp-item-row');
-                    rows.forEach(row => {
-                        const name = row.getAttribute('data-name') || '';
-                        row.style.display = name.includes(q) ? 'flex' : 'none';
-                    });
-                });
-            }
-
-            // Click to add product to comparison
-            document.querySelectorAll('.add-comp-item-row').forEach(row => {
-                row.addEventListener('click', function() {
-                    submitAddToComparison(this.getAttribute('data-id'));
-                });
-            });
+            @include('User.product.partials.comparison_search')
 
             // Remove from comparison
             document.querySelectorAll('.remove-from-comparison').forEach(function(btn) {
@@ -2264,6 +2062,7 @@
 }
 
 /* Compare Features section styles */
+@include('User.product.partials.comparison_styles')
 .comp-feat-tab-btn:hover:not(.active) {
     background: #f8fafc !important;
     color: #0f172a !important;
@@ -2278,10 +2077,7 @@
 .comp-feat-toggle-btn {
     cursor: pointer;
 }
-@keyframes compFadeIn {
-    from { opacity: 0; transform: translateY(-4px); }
-    to { opacity: 1; transform: translateY(0); }
-}
+
 
    
 </style>
@@ -2476,37 +2272,12 @@ document.addEventListener('DOMContentLoaded', function () {
             const targetPane = document.getElementById(targetPaneId);
             if (targetPane) {
                 targetPane.classList.remove('d-none');
+                if (!targetPane.querySelector('tbody tr')) targetPane.querySelector('.comp-feat-toggle-btn')?.click();
             }
         });
     });
 
-    // Feature comparison "Show all" / "Show less" toggle
-    document.querySelectorAll('.comp-feat-toggle-btn').forEach(btn => {
-        btn.addEventListener('click', function (e) {
-            e.preventDefault();
-            const paneId = this.getAttribute('data-pane');
-            const total = this.getAttribute('data-total');
-            const isExpanded = this.getAttribute('data-expanded') === 'true';
-            const pane = document.getElementById(paneId);
-            if (!pane) return;
-
-            const extraRows = pane.querySelectorAll('.comp-feat-extra');
-            const btnText = this.querySelector('.btn-text');
-            const btnIcon = this.querySelector('.btn-icon');
-
-            if (isExpanded) {
-                extraRows.forEach(r => r.classList.add('d-none'));
-                this.setAttribute('data-expanded', 'false');
-                if (btnText) btnText.textContent = `Show all (${total})`;
-                if (btnIcon) btnIcon.style.transform = 'rotate(0deg)';
-            } else {
-                extraRows.forEach(r => { r.classList.remove('d-none'); r.style.animation = 'compFadeIn 0.25s ease'; });
-                this.setAttribute('data-expanded', 'true');
-                if (btnText) btnText.textContent = 'Show less';
-                if (btnIcon) btnIcon.style.transform = 'rotate(180deg)';
-            }
-        });
-    });
+    @include('User.product.partials.comparison_expand')
 
     // Mobile tap support for pro-con tooltips
     document.querySelectorAll('.pro-con-info-btn').forEach(btn => {
