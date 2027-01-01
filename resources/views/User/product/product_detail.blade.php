@@ -2190,13 +2190,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                                 {!! \App\Services\ContentTemplateService::cleanHeading($finalBizFaqH2) !!}
                                                             </h2>
                                                             @if(!empty($finalBizFaqSubtext))
-                                                                @if(str_starts_with(trim($finalBizFaqSubtext), '<'))
+                                                                <div class="faq-section-subtext" style="font-size: 16px; font-weight: 400; color: #475569; margin: 0;">
                                                                     {!! $finalBizFaqSubtext !!}
-                                                                @else
-                                                                    <p style="font-size: 15px; margin-bottom: 0;">
-                                                                        {!! $finalBizFaqSubtext !!}
-                                                                    </p>
-                                                                @endif
+                                                                </div>
                                                             @endif
                                                         </div>
 

@@ -2021,11 +2021,11 @@
                                     {!! \App\Services\ContentTemplateService::cleanHeading($faqHeadline) !!}
                                 </h2>
                                 @if(!empty($faqSubtext))
-                                    <div class="category-faqs-subtext" style="color: #475569; margin: 0; font-size: 15px;">
+                                    <div class="category-faqs-subtext" style="color: #475569; margin: 0; font-size: 16px; font-weight: 400;">
                                         {!! $faqSubtext !!}
                                     </div>
                                 @else
-                                    <p style="color: #475569; margin: 0; font-size: 15px;">
+                                    <p style="color: #475569; margin: 0; font-size: 16px; font-weight: 400;">
                                         Common questions and answers about {{ strtolower($catFaqName) }} solutions and comparison criteria.
                                     </p>
                                 @endif

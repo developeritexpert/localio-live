@@ -3575,7 +3575,10 @@ class ContentTemplateService
         $p1 = trim($cleanedIntro);
         $p2 = '';
         if ($cleanedQuestion !== '') {
-            $p2 = $cleanedQuestion;
+            $unboldedQuestion = trim(preg_replace('/<\/?(?:strong|b)\b[^>]*>/i', '', $cleanedQuestion));
+            if ($unboldedQuestion !== '') {
+                $p2 = '<strong>' . $unboldedQuestion . '</strong>';
+            }
         }
         if ($cleanedSecondText !== '') {
             if ($p2 !== '') {
