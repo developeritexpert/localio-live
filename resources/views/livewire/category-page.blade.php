@@ -1610,8 +1610,8 @@
                                         </div>
                                         @if($comp['business_1_show_rating'] ?? ($comp['business_1']->should_show_rating ?? false))
                                         <div class="d-flex align-items-center gap-1" style="font-size: 12px; color: #64748b;">
-                                            <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                            <span class="fw-semibold">{{ formatRating($comp['business_1_rating'] ?? ($comp['business_1']->display_rating ?? null)) }}</span>
+                                            <i class="fas fa-star text-warning" style="font-size: 10px;"></i>
+                                            <span style="font-weight: 600; color: #475569;">{{ formatRating($comp['business_1_rating'] ?? ($comp['business_1']->display_rating ?? null)) }}</span>
                                         </div>
                                         @endif
                                     </div>
@@ -1631,8 +1631,8 @@
                                         </div>
                                         @if($comp['business_2_show_rating'] ?? ($comp['business_2']->should_show_rating ?? false))
                                         <div class="d-flex align-items-center gap-1" style="font-size: 12px; color: #64748b;">
-                                            <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                            <span class="fw-semibold">{{ formatRating($comp['business_2_rating'] ?? ($comp['business_2']->display_rating ?? null)) }}</span>
+                                            <i class="fas fa-star text-warning" style="font-size: 10px;"></i>
+                                            <span style="font-weight: 600; color: #475569;">{{ formatRating($comp['business_2_rating'] ?? ($comp['business_2']->display_rating ?? null)) }}</span>
                                         </div>
                                         @endif
                                     </div>
@@ -2021,11 +2021,11 @@
                                     {!! \App\Services\ContentTemplateService::cleanHeading($faqHeadline) !!}
                                 </h2>
                                 @if(!empty($faqSubtext))
-                                    <div class="category-faqs-subtext" style="color: #475569; margin: 0; font-size: 15px;">
+                                    <div class="category-faqs-subtext" style="color: #475569; margin: 0; font-size: 16px; font-weight: 400;">
                                         {!! $faqSubtext !!}
                                     </div>
                                 @else
-                                    <p style="color: #475569; margin: 0; font-size: 15px;">
+                                    <p style="color: #475569; margin: 0; font-size: 16px; font-weight: 400;">
                                         Common questions and answers about {{ strtolower($catFaqName) }} solutions and comparison criteria.
                                     </p>
                                 @endif

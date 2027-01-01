@@ -1,8 +1,8 @@
 @once
 <style>
-    .faq-rating {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:14px;color:#52677a;font-size:14px;line-height:1.5}
-    .faq-rating button {background:#fff;color:#214787;border:1px solid #cedaed;border-radius:6px;font:inherit;font-size:13px;font-weight:600;line-height:1.3;min-width:46px;padding:4px 12px;transition:background-color .15s ease,color .15s ease,border-color .15s ease}
-    .faq-rating button:enabled:hover,.faq-rating button:focus-visible {background:#214787;color:#fff;border-color:#214787}
+    .faq-rating {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:14px;color:var(--color-dark-blue-text,#002347);font-size:14px;line-height:1.5}
+    .faq-rating button {display:inline-flex;align-items:center;justify-content:center;background:#f8fafc;color:#174889;border:1px solid #dbe4f0;border-radius:8px;font:inherit;font-size:13px;font-weight:500;line-height:1.2;min-width:46px;padding:6px 12px;transition:background-color .15s ease,color .15s ease,border-color .15s ease}
+    .faq-rating button:enabled:hover,.faq-rating button:focus-visible {border-color:#007BFF;background:#eaf2ff;color:#0056b3}
     .faq-rating button[aria-pressed="true"] {background:#214787;color:white;border-color:#214787;opacity:1}
     .faq-rating button:disabled {cursor:default}
     .faq-rating [role=status]:empty {display:none}

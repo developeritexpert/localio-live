@@ -1736,6 +1736,31 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 </script>
                                 @endpush
 
+                                @push('styles')
+                                <style>
+                                    #featureTabContent .feature-pill-btn {
+                                        display: inline-flex;
+                                        align-items: center;
+                                        padding: 6px 12px;
+                                        border: 1px solid #dbe4f0;
+                                        border-radius: 8px;
+                                        background: #f8fafc;
+                                        color: #174889;
+                                        font-size: 13px;
+                                        font-weight: 500;
+                                        text-decoration: none;
+                                        line-height: 1.2;
+                                        transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+                                    }
+                                    #featureTabContent .feature-pill-btn:hover,
+                                    #featureTabContent .feature-pill-btn:focus-visible {
+                                        border-color: #007BFF;
+                                        background: #eaf2ff;
+                                        color: #0056b3;
+                                        text-decoration: none;
+                                    }
+                                </style>
+                                @endpush
                                 <div class="tab-content" id="featureTabContent">
                                     {{-- Key Features Pane --}}
                                     <div class="tab-pane fade show active" id="pane-feat-key" role="tabpanel" aria-labelledby="tab-feat-key">
@@ -1747,7 +1772,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                             $featSlug = Str::slug($featName);
                                             $featUrl = url("/{$langCode}/{$featureCategoryPath}/{$featSlug}");
                                             @endphp
-                                            <a href="{{ $featUrl }}" class="badge rounded-pill bg-light text-dark border px-3 py-2 text-decoration-none" style="font-weight: 500; font-size: 13px;">
+                                            <a href="{{ $featUrl }}" class="feature-pill-btn">
                                                 {{ $featName }}
                                             </a>
                                             @endforeach
@@ -1766,7 +1791,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                             $featSlug = Str::slug($featName);
                                             $featUrl = url("/{$langCode}/{$featureCategoryPath}/{$featSlug}");
                                             @endphp
-                                            <a href="{{ $featUrl }}" class="badge rounded-pill bg-light text-dark border px-3 py-2 text-decoration-none" style="font-weight: 500; font-size: 13px;">
+                                            <a href="{{ $featUrl }}" class="feature-pill-btn">
                                                 {{ $featName }}
                                             </a>
                                             @endforeach
@@ -2190,13 +2215,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                                 {!! \App\Services\ContentTemplateService::cleanHeading($finalBizFaqH2) !!}
                                                             </h2>
                                                             @if(!empty($finalBizFaqSubtext))
-                                                                @if(str_starts_with(trim($finalBizFaqSubtext), '<'))
+                                                                <div class="faq-section-subtext" style="font-size: 16px; font-weight: 400; color: #475569; margin: 0;">
                                                                     {!! $finalBizFaqSubtext !!}
-                                                                @else
-                                                                    <p style="font-size: 15px; margin-bottom: 0;">
-                                                                        {!! $finalBizFaqSubtext !!}
-                                                                    </p>
-                                                                @endif
+                                                                </div>
                                                             @endif
                                                         </div>
 
@@ -3542,6 +3563,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     <!-- here we start sticky part -->
                                     @push('styles')
                                     <style>
+                                        #section1 .asn_dv .asn_dv_contnt {
+                                            gap: 16px !important;
+                                        }
                                         #stickySidebarNav .sticky-nav-header {
                                             max-height: 0;
                                             opacity: 0;
@@ -3596,7 +3620,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                         }
                                         @media (min-width: 576px) {
                                             .comparison-box-grid {
-                                                grid-template-columns: minmax(0, 0.75fr) auto minmax(0, 1.25fr) auto;
+                                                grid-template-columns: minmax(0, 0.70fr) auto minmax(0, 1.30fr) auto;
                                             }
                                         }
                                         #stickySidebarNav .sticky-nav-logo .top-product-medium-logo {

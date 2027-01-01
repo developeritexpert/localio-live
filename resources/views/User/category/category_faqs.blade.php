@@ -21,21 +21,47 @@
             background: #f8fafc;
             box-shadow: none;
         }
-        .faq-top-list .top-product-small-logo { width: 38px; height: 38px; border-radius: 8px; }
+        .faq-top-list .top-product-small-logo { width: 44px; height: 44px; border-radius: 8px; flex-shrink: 0; }
         .faq-top-list .business-initial-logo {
             width: 100%;
             height: 100%;
-            font-size: 17px;
-            font-weight: 400;
-            background: #e5ebf3;
-            color: #174889;
+            font-size: 22px;
+            font-weight: 700;
+            line-height: 1;
+            border-radius: 8px;
+            background: #D9E7FE;
+            color: #007BFF;
         }
         .faq-top-content, .faq-top-details { min-width: 0; }
-        .faq-top-details { min-height: 38px; gap: 5px; }
-        .faq-top-name { font-size: 14px; font-weight: 600; line-height: 1.1; color: #002347; overflow-wrap: anywhere; }
+        .faq-top-details { min-height: 44px; gap: 5px; justify-content: center; }
+        .faq-top-name { font-size: 15px; font-weight: 700; line-height: 1.2; color: #002347; overflow-wrap: anywhere; }
         .faq-top-name:only-child { margin-block: auto !important; }
-        .faq-top-rating { font-size: 12px; line-height: 1; color: #64748b; }
-        .faq-top-stars, .faq-top-stars i { font-size: 10px; line-height: 1; color: #ff5722; }
+        .faq-top-rating { font-size: 13px; font-weight: 600; line-height: 1; color: #002347; }
+        .faq-top-stars { gap: 2px; }
+        .faq-top-stars, .faq-top-stars i { font-size: 12px; line-height: 1; color: var(--color-primary-orange, #fb5c28); }
+        .faq-top-visit-btn {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 8px 12px;
+            border-radius: 8px;
+            background: var(--color-primary-orange, #fb5c28);
+            color: #ffffff !important;
+            font-size: 12.5px;
+            font-weight: 600;
+            line-height: 1.2;
+            text-decoration: none !important;
+            white-space: nowrap;
+        }
+        .faq-top-visit-btn:hover,
+        .faq-top-visit-btn:focus-visible {
+            background: #e34d1d;
+            color: #ffffff !important;
+            text-decoration: none !important;
+        }
+        .faq-top-visit-btn i { font-size: 10px; }
 
       .top-rated-heading-sec {
         margin-top: 95px;
@@ -659,16 +685,20 @@
                                     $topBizName = $topBizTrans->name ?? $topBiz->name ?? 'Business';
                                     $topBizRating = $topBiz->display_rating;
                                     $affiliateUrl = $topBiz->getTrackedUrl();
+                                    $visitLabel = (function_exists('static_text') && static_text('visit_website'))
+                                        ? static_text('visit_website')
+                                        : 'Visit website';
                                 @endphp
-                                <a href="{{ $affiliateUrl }}" target="_blank" rel="nofollow noopener" class="top-biz-sidebar-item d-flex align-items-center gap-2 text-decoration-none">
+                                <div class="top-biz-sidebar-item d-flex align-items-center gap-2">
                                     <div class="d-flex align-items-center gap-2 flex-grow-1 faq-top-content">
                                         <div class="top-product-small-logo">
                                             <x-business-logo :business="$topBiz" :name="$topBizName" />
                                         </div>
-                                        <div class="faq-top-details d-flex flex-column justify-content-between">
+                                        <div class="faq-top-details d-flex flex-column">
                                             <p class="m-0 faq-top-name">{{ $topBizName }}</p>
                                             @if($topBiz->should_show_rating)
                                             <div class="d-flex align-items-center gap-2 faq-top-rating">
+                                                <span>{{ formatRating($topBizRating) }}</span>
                                                 <div class="d-flex align-items-center faq-top-stars" aria-hidden="true">
                                                     @for ($i = 1; $i <= 5; $i++)
                                                         @if ($topBizRating >= $i)
@@ -680,13 +710,17 @@
                                                         @endif
                                                     @endfor
                                                 </div>
-                                                <span>{{ formatRating($topBizRating) }}</span>
                                             </div>
                                             @endif
                                         </div>
                                     </div>
-                                    <i class="fas fa-chevron-right" style="font-size: 10px; color: #174889;" aria-hidden="true"></i>
-                                </a>
+                                    @if($affiliateUrl)
+                                    <a href="{{ $affiliateUrl }}" target="_blank" rel="sponsored noopener" class="faq-top-visit-btn">
+                                        <span>{{ $visitLabel }}</span>
+                                        <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                                    </a>
+                                    @endif
+                                </div>
                             @endforeach
                         </div>
                     </div>

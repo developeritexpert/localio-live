@@ -918,7 +918,7 @@ class ContentTemplateService
         'header_intro' => [
             'label' => 'HEADER',
             'type' => 'combined',
-            'field1_label' => 'Header Question (ends paragraph 1)',
+            'field1_label' => 'Header Question (starts paragraph 2)',
             'field2_label' => 'Second Header Text (paragraph 2)',
             'description' => 'Combines individual feature intro with question and second overview paragraph.',
         ],
@@ -3575,7 +3575,10 @@ class ContentTemplateService
         $p1 = trim($cleanedIntro);
         $p2 = '';
         if ($cleanedQuestion !== '') {
-            $p2 = $cleanedQuestion;
+            $unboldedQuestion = trim(preg_replace('/<\/?(?:strong|b)\b[^>]*>/i', '', $cleanedQuestion));
+            if ($unboldedQuestion !== '') {
+                $p2 = '<strong>' . $unboldedQuestion . '</strong>';
+            }
         }
         if ($cleanedSecondText !== '') {
             if ($p2 !== '') {
@@ -3764,6 +3767,10 @@ class ContentTemplateService
     public static function resolveFeatureIntro(Feature $feature, ?Category $category = null, ?string $individualIntro = null, int $langId = 1): string
     {
         $template = self::getTemplateForResolution('feature', $feature->id, 'header_intro', $langId, 'features');
+
+        if (!$template && $category) {
+            $template = self::getTemplateForResolution('category', $category->id, 'header_intro', $langId, 'category');
+        }
 
         if (!$template) {
             return $individualIntro ?: '<p>Browse and compare the best options</p>';
