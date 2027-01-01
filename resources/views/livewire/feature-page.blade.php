@@ -151,7 +151,12 @@
                         <div class="col-md-6 text-start">
                             <p class="text-meta">Last updated {{ now()->subDay()->format('F j, Y') }}</p>
                             <div class="category-description-text">
-                                {!! !empty($featureContent->description) ? $featureContent->description : (!empty($featureDescription) ? $featureDescription : ($lockedFeatureObj ? \App\Services\ContentTemplateService::resolveFeatureIntro($lockedFeatureObj, $category, null, $currentLangId) : \App\Services\ContentTemplateService::resolveCategoryIntro($category, $currentLangId))) !!}
+                                @php
+                                    $definition = !empty($featureContent->description) ? $featureContent->description : $featureDescription;
+                                @endphp
+                                {!! $lockedFeatureObj
+                                    ? \App\Services\ContentTemplateService::resolveFeatureIntro($lockedFeatureObj, $category, $definition, $currentLangId)
+                                    : $definition !!}
                             </div>
                         </div>
                         <div class="col-md-6 mt-4 mt-md-0 text-end cat_img_header">

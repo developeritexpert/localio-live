@@ -3557,6 +3557,11 @@ class ContentTemplateService
         $question = self::replacePlaceholders($template->headline, $category, null, $langId);
         $secondText = self::replacePlaceholders($template->subtext, $category, null, $langId);
 
+        return self::formatHeaderIntro($individualIntro, $question, $secondText);
+    }
+
+    private static function formatHeaderIntro(string $individualIntro, string $question, string $secondText): string
+    {
         // Format paragraph 1: individual intro text
         // Format paragraph 2: question + space + second header text
         // Strip outer <p>...</p> tags if present to merge smoothly
@@ -3761,37 +3766,14 @@ class ContentTemplateService
         $template = self::getTemplateForResolution('feature', $feature->id, 'header_intro', $langId, 'features');
 
         if (!$template) {
-            if (!empty($individualIntro)) {
-                return $individualIntro;
-            }
-            return $category ? self::resolveCategoryIntro($category, $langId) : '<p>Browse and compare the best options</p>';
+            return $individualIntro ?: '<p>Browse and compare the best options</p>';
         }
 
-        $question = self::replacePlaceholders($template->headline, $category, $feature, $langId);
-        $secondText = self::replacePlaceholders($template->subtext, $category, $feature, $langId);
-
-        $cleanedIntro = preg_replace('/^<p>(.*?)<\/p>$/is', '$1', trim($individualIntro ?? ''));
-        $cleanedQuestion = preg_replace('/^<p>(.*?)<\/p>$/is', '$1', trim($question));
-
-        $p1 = trim($cleanedIntro);
-        if ($cleanedQuestion !== '') {
-            if ($p1 !== '') {
-                $p1 .= ' ' . $cleanedQuestion;
-            } else {
-                $p1 = $cleanedQuestion;
-            }
-        }
-
-        $output = '';
-        if ($p1 !== '') {
-            $output .= '<p>' . $p1 . '</p>';
-        }
-
-        if ($secondText) {
-            $output .= '<p>' . $secondText . '</p>';
-        }
-
-        return $output ?: '<p>Browse and compare the best options</p>';
+        return self::formatHeaderIntro(
+            $individualIntro ?? '',
+            self::replacePlaceholders($template->headline, $category, $feature, $langId) ?? '',
+            self::replacePlaceholders($template->subtext, $category, $feature, $langId) ?? ''
+        );
     }
 
     /**
