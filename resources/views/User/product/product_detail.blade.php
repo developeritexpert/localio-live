@@ -1500,15 +1500,23 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                         'group'    => $grp,
                                     ];
                                     
-                                    if ($grp !== '') {
-                                        $featuresByGroup[$grp][] = $item;
+                                    // Different categories can supply the same localized feature.
+                                    // Keep its highest priority in each tab before selecting the top ten.
+                                    $label = Str::lower(Str::squish((string) $item['name']));
+                                    if ($label === '') {
+                                        continue;
                                     }
-                                    $allFeatList[] = $item;
+                                    if ($grp !== '' && (!isset($featuresByGroup[$grp][$label]) || $priority > $featuresByGroup[$grp][$label]['priority'])) {
+                                        $featuresByGroup[$grp][$label] = $item;
+                                    }
+                                    if (!isset($allFeatList[$label]) || $priority > $allFeatList[$label]['priority']) {
+                                        $allFeatList[$label] = $item;
+                                    }
                                 }
 
                                 // Sort each group's features by priority DESC, then name
                                 foreach ($featuresByGroup as $grp => &$gItems) {
-                                    usort($gItems, function($a, $b) {
+                                    uasort($gItems, function($a, $b) {
                                         if ($b['priority'] === $a['priority']) {
                                             return strcmp($a['name'], $b['name']);
                                         }
@@ -1519,37 +1527,27 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                                 // Compute top ~10 Key Features with a balanced mix across groups
                                 $keyFeatures = [];
-                                $selectedIds = [];
                                 $maxKeyFeatures = 10;
 
                                 if (count($allFeatList) <= $maxKeyFeatures) {
                                     usort($allFeatList, fn($a, $b) => $b['priority'] <=> $a['priority']);
                                     $keyFeatures = $allFeatList;
                                 } else {
-                                    // Step 1: Pick top feature from each group first to guarantee representation
-                                    foreach ($featuresByGroup as $grp => $gItems) {
-                                        if (!empty($gItems)) {
-                                            $top = $gItems[0];
-                                            $keyFeatures[] = $top;
-                                            $selectedIds[$top['model']->id] = true;
-                                            if (count($keyFeatures) >= $maxKeyFeatures) break;
-                                        }
-                                    }
-
-                                    // Step 2: Fill remaining slots up to 10 by overall priority
-                                    if (count($keyFeatures) < $maxKeyFeatures) {
-                                        $rem = [];
-                                        foreach ($allFeatList as $item) {
-                                            if (!isset($selectedIds[$item['model']->id])) {
-                                                $rem[] = $item;
+                                    // Pick the first unselected label from each group, then fill by priority.
+                                    $remaining = $allFeatList;
+                                    foreach ($featuresByGroup as $gItems) {
+                                        foreach ($gItems as $label => $item) {
+                                            if (isset($remaining[$label])) {
+                                                $keyFeatures[] = $remaining[$label];
+                                                unset($remaining[$label]);
+                                                break;
                                             }
                                         }
-                                        usort($rem, fn($a, $b) => $b['priority'] <=> $a['priority']);
-                                        foreach ($rem as $item) {
-                                            $keyFeatures[] = $item;
-                                            $selectedIds[$item['model']->id] = true;
-                                            if (count($keyFeatures) >= $maxKeyFeatures) break;
-                                        }
+                                        if (count($keyFeatures) >= $maxKeyFeatures) break;
+                                    }
+                                    if (count($keyFeatures) < $maxKeyFeatures) {
+                                        usort($remaining, fn($a, $b) => $b['priority'] <=> $a['priority']);
+                                        $keyFeatures = array_merge($keyFeatures, array_slice($remaining, 0, $maxKeyFeatures - count($keyFeatures)));
                                     }
 
                                     // Sort key features by priority DESC
