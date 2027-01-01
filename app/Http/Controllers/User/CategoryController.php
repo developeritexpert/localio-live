@@ -395,27 +395,12 @@ class CategoryController extends Controller
             $catIds[] = $category->parent_id;
         }
 
-        $topBusinesses = \App\Models\Business::where(function ($q) use ($catIds) {
-            $q->whereIn('category_id', $catIds)
-              ->orWhereHas('subCategories', function ($subQ) use ($catIds) {
-                  $subQ->whereIn('categories.id', $catIds);
-              });
-        })
-        ->frontendVisible($lang_id)
-        ->whereHas('translations', function ($q) use ($lang_id) {
-            $q->where('lang_id', $lang_id);
-        })
-        ->withCount(['reviews as active_reviews_count' => fn($q) => $q->whereIn('status', ['published', 'active'])])
-        ->withAvg(['reviews as average_rating' => fn($q) => $q->whereIn('status', ['published', 'active'])], 'rating')
-        ->with([
-            'translations' => fn($q) => $q->where('lang_id', $lang_id),
-            'category.translations' => fn($q) => $q->where('lang_id', $lang_id),
-        ])
-        ->orderByDesc('is_affiliate')
-        ->orderByDesc('average_rating')
-        ->orderByDesc('active_reviews_count')
-        ->take(3)
-        ->get();
+        $topBusinesses = \App\Services\AffiliatedBusinessService::recommendedForCategory(
+            (int) $category->id,
+            (int) $lang_id,
+            (int) getCurrentCountry(),
+            3
+        );
 
         $recentReviews = \App\Models\Review::whereHas('business', function ($q) use ($catIds) {
             $q->whereIn('category_id', $catIds)
