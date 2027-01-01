@@ -278,7 +278,12 @@
 
                 <!-- here both new section come -->
                  <!-- Section 2: Popular {{ $bName }} comparisons (Top 6 Most Clicked/Popular) -->
-                @if(isset($popularComparisons) && count($popularComparisons) > 0)
+                @php
+                    $ratedPopularComparisons = $business->should_show_rating
+                        ? collect($popularComparisons ?? [])->filter(fn ($item) => (bool) ($item->should_show_rating ?? false))->take(6)
+                        : collect();
+                @endphp
+                @if($ratedPopularComparisons->isNotEmpty())
                 @php
                     $resolvedCompPop = \App\Services\ContentTemplateService::resolveBusinessSection(
                         $business,
@@ -302,7 +307,7 @@
                         </div>
 
                         <div class="row g-4">
-                            @foreach($popularComparisons->take(6) as $popItem)
+                            @foreach($ratedPopularComparisons as $popItem)
                                 @php
                                     $popItemName = $popItem->translations->first()->name ?? 'Business';
                                     $popItemRating = $popItem->display_rating ?? 0;
@@ -372,28 +377,28 @@
                 @endphp
                 <div class="p-4 bg-white rounded-3 border" style="border-radius: 14px !important; border: 1px solid #e2e8f0 !important; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
                     <div class="review-header-box top_review_bx cxcx" style="display: flex; justify-content: space-between; gap: 15px; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid #f0f0f0;">
-                        <div class="d-flex align-items-center gap-2">
-                            <div class="top-product-medium-logo">
-                                <x-business-logo :business="$business" :name="$bName" />
+                        <div class="d-flex align-items-center" style="gap: 10px;">
+                            <div class="top-product-medium-logo" style="width: 50px; height: 50px; border-radius: 6px; flex-shrink: 0;">
+                                <x-business-logo :business="$business" :name="$bName" style="font-size: 26px; font-weight: 700; border-radius: 6px; line-height: 1;" />
                             </div>
-                            <div>
-                                <p style="font-size: 16px !important; font-weight: 700 !important; margin: 0 0 4px 0; line-height: 1 !important;">{{ $bName }}</p>
+                            <div style="min-width: 0; text-align: left;">
+                                <p style="font-size: 22px !important; font-weight: 700 !important; color: #002347 !important; margin: 0 0 4px 0 !important; line-height: 1.25 !important;">{{ $bName }}</p>
                                 @if($business->should_show_rating)
-                                <div class="rating-group" style="display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 1;">
-                                    <span style="font-weight: 600; color: #002347;">{{ formatRating($averageRating) }}</span>
+                                <div class="rating-group" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0;">
+                                    <span style="font-size: 16px; font-weight: 600; color: #002347; line-height: 1;">{{ formatRating($averageRating) }}</span>
                                     <div class="rating-star" style="display: inline-flex; align-items: center; gap: 2px; margin-bottom: 0; line-height: 1;">
                                         @for ($i = 1; $i <= 5; $i++)
                                             @if ($i <= floor($averageRating))
-                                                <i class="fas fa-star" style="font-size: 14px; line-height: 1; color: var(--color-primary-orange, #fb5c28) !important;"></i>
+                                                <i class="fas fa-star" style="font-size: 15px !important; line-height: 1; color: var(--color-primary-orange, #fb5c28) !important;"></i>
                                             @elseif ($i - 0.5 <= $averageRating)
-                                                <i class="fas fa-star-half-alt" style="font-size: 14px; line-height: 1; color: var(--color-primary-orange, #fb5c28) !important;"></i>
+                                                <i class="fas fa-star-half-alt" style="font-size: 15px !important; line-height: 1; color: var(--color-primary-orange, #fb5c28) !important;"></i>
                                             @else
-                                                <i class="far fa-star" style="font-size: 14px; line-height: 1; color: var(--color-primary-orange, #fb5c28) !important;"></i>
+                                                <i class="far fa-star" style="font-size: 15px !important; line-height: 1; color: var(--color-primary-orange, #fb5c28) !important;"></i>
                                             @endif
                                         @endfor
                                     </div>
                                     @if($business->should_show_review_count)
-                                    <span style="color: #334155;">({{ number_format($totalReviews) }})</span>
+                                    <span style="font-size: 14px; font-weight: 500; color: #334155; line-height: 1;">({{ number_format($totalReviews) }})</span>
                                     @endif
                                 </div>
                                 @endif
@@ -454,7 +459,12 @@
 
 
 <!-- Section 3: Recently viewed comparisons (3-6 items) -->
-@if(isset($recentlyViewedComparisons) && count($recentlyViewedComparisons) > 0)
+@php
+    $ratedRecentComparisons = $business->should_show_rating
+        ? collect($recentlyViewedComparisons ?? [])->filter(fn ($item) => (bool) ($item->should_show_rating ?? false))->take(6)
+        : collect();
+@endphp
+@if($ratedRecentComparisons->isNotEmpty())
 @php
     $resolvedCompRec = \App\Services\ContentTemplateService::resolveBusinessSection(
         $business,
@@ -478,7 +488,7 @@
         </div>
 
         <div class="row g-4">
-            @foreach($recentlyViewedComparisons->take(6) as $recentItem)
+            @foreach($ratedRecentComparisons as $recentItem)
                 @php
                     $recItemName = $recentItem->translations->first()->name ?? 'Business';
                     $recItemRating = $recentItem->display_rating ?? 0;
