@@ -11,8 +11,8 @@
                     <div class="position-relative">
                         <select
                             class="form-control @error('languages_supported') is-invalid @enderror pe-5"
-                            wire:model.live="languages_supported">
-                            <option value="">Select Region</option>
+                            wire:model.live="languages_supported" wire:loading.attr="disabled" wire:target="languages_supported">
+                            <option value="" disabled>Select Region</option>
                             @foreach ($languages as $language)
                             <option value="{{ $language->id }}">{{ $language->name }}</option>
                             @endforeach
@@ -37,35 +37,7 @@
     {{-- @if ($businessId) --}}
     <form wire:submit.prevent="{{ $businessId ? 'updateBusiness' : 'storeBusiness' }}" method="POST"
         enctype="multipart/form-data"
-        x-data="{
-                isAffiliate: @entangle('is_affiliate').live,
-                editing: false,
-                originalUrl: @entangle('affiliate_link').live,
-                tempUrl: @entangle('affiliate_link').live,
-                validationError: '',
-                startEdit() {
-                    this.editing = true;
-                    this.originalUrl = this.tempUrl;
-                    this.validationError = '';
-                    this.$nextTick(() => this.$refs.urlInput && this.$refs.urlInput.focus());
-                },
-                saveEdit() {
-                    this.validationError = '';
-                    const urlPattern = /^(https?:\/\/)?(localhost(:\d+)?|[\da-z\.-]+\.[a-z\.]{2,6})(:[0-9]+)?(\/[\/\w \.-]*)*\/?(\?[;&a-z\d%_\.~+=-]*)?(#[a-z\d_-]*)?$/i;
-
-                    if (this.tempUrl && this.tempUrl.trim() !== '' && !urlPattern.test(this.tempUrl)) {
-                        this.validationError = 'Please enter a valid URL';
-                        return;
-                    }
-
-                    this.editing = false;
-                },
-                cancelEdit() {
-                    this.tempUrl = this.originalUrl;
-                    this.validationError = '';
-                    this.editing = false;
-                }
-            }">
+        x-data="{ isAffiliate: @entangle('is_affiliate') }">
         @if($is_affiliate == 0)
         <div x-show="!isAffiliate" x-cloak class="alert alert-warning py-2 px-3 mb-3 d-flex align-items-center"
             role="alert"
@@ -341,7 +313,6 @@
                                                     editor.model.document.on('change:data', () => {
                                                         const data = editor.getData();
                                                         this.$wire.long_preview_description = data;
-                                                        this.$wire.set('long_preview_description', data);
                                                     });
                                                     window.addEventListener('ai-content-applied', function(e) {
                                                         if (e.detail && e.detail.fields && e.detail.fields.long_preview_description !== undefined) {
@@ -439,7 +410,6 @@
                                                     editor.model.document.on('change:data', () => {
                                                         const data = editor.getData();
                                                         this.$wire.business_description = data;
-                                                        this.$wire.set('business_description', data);
                                                     });
                                                     // AI Output Upload listener
                                                     window.addEventListener('ai-content-applied', function(e) {
@@ -497,7 +467,6 @@
                                                     editor.model.document.on('change:data', () => {
                                                         const data = editor.getData();
                                                         this.$wire.reviews_description = data;
-                                                        this.$wire.set('reviews_description', data);
                                                     });
                                                     // AI Output Upload listener
                                                     window.addEventListener('ai-content-applied', function(e) {
@@ -744,7 +713,7 @@
                                                             }
                                                             editor.model.document.on('change:data', () => {
                                                                 const data = editor.getData();
-                                                                this.$wire.set('businessOfferings.0.top_text', data);
+                                                                this.$wire.set('businessOfferings.0.top_text', data, false);
                                                             });
                                                             window.addEventListener('ai-content-applied', function(e) {
                                                                 if (e.detail && e.detail.fields && e.detail.fields.offerings_top_text !== undefined) {
@@ -795,7 +764,6 @@
                                                             editor.model.document.on('change:data', () => {
                                                                 const data = editor.getData();
                                                                 this.$wire.service_guide_html = data;
-                                                                this.$wire.set('service_guide_html', data);
                                                             });
                                                             window.addEventListener('ai-content-applied', function(e) {
                                                                 if (e.detail && e.detail.fields && e.detail.fields.service_guide_html !== undefined) {
@@ -863,8 +831,7 @@
                                                             editor.model.document.on('change:data', () => {
                                                                 const data = editor.getData();
                                                                 this.$wire.after_image_description = data;
-                                                                this.$wire.set('after_image_description', data);
-                                                                this.$wire.set('businessOfferings.0.bottom_text', data);
+                                                                this.$wire.set('businessOfferings.0.bottom_text', data, false);
                                                             });
                                                             window.addEventListener('ai-content-applied', function(e) {
                                                                 if (e.detail && e.detail.fields && e.detail.fields.after_image_description !== undefined) {
@@ -917,8 +884,8 @@
                                     <a href="#" class="btn btn-link text-center disabled" style="opacity: 0.5; pointer-events: none;" onclick="return false;"><span><b>View Page</b></span></a>
                                     @endif
                                     <button type="submit" class="btn btn-primary btn-localio" wire:loading.attr="disabled">
-                                        <span wire:loading.remove>{{ $businessId ? 'Update' : 'Save' }}</span>
-                                        <span wire:loading><span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Saving...</span>
+                                        <span wire:loading.remove wire:target="updateBusiness,storeBusiness">{{ $businessId ? 'Update' : 'Save' }}</span>
+                                        <span wire:loading wire:target="updateBusiness,storeBusiness"><span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Saving...</span>
                                     </button>
                                 </div>
                                 <div class="form-group">
@@ -1281,10 +1248,7 @@
                                             <div class="d-flex flex-wrap gap-2" style="height:150px;">
                                                 @foreach ($selectedCountries as $countryId)
                                                 @php
-                                                $selectedCountry = collect($countries)->firstWhere(
-                                                'id',
-                                                $countryId,
-                                                );
+                                                $selectedCountry = $countriesById->get($countryId);
                                                 $selectedDisplayName = '';
                                                 if ($selectedCountry) {
                                                 $rawName = $selectedCountry->name;
@@ -1351,7 +1315,7 @@
                                 <div class="form-check form-switch m-0">
                                     <input class="form-check-input" type="checkbox" role="switch"
                                         x-model="isAffiliate"
-                                        @change="$wire.set('is_affiliate', isAffiliate ? 1 : 0); $wire.set('is_affiliate_partner', isAffiliate ? 1 : 0)"
+                                        @change="$wire.is_affiliate_partner = $event.target.checked ? 1 : 0"
                                         id="affiliateToggleMain" style="cursor: pointer; width: 2.75rem; height: 1.35rem;">
                                 </div>
                             </div>
@@ -1373,7 +1337,7 @@
                         <div x-show="isAffiliate" class="mb-3">
                             <h6 class="mb-2 fs-6 text-muted fw-bold">Default</h6>
                             <div class="form-control-wrap">
-                                <input type="url" class="form-control" wire:model.live="affiliate_link"
+                                <input type="url" class="form-control" wire:model="affiliate_link"
                                     placeholder="https://example.com/redirect-link">
                             </div>
                             @error('affiliate_link')
@@ -1390,12 +1354,11 @@
                                     <div class="form-group mb-3">
                                         <label class="form-label">Select Country / Region</label>
                                         @php
-                                        $footerLangs = \App\Models\Language::where('status', 1)
+                                        $footerLangs = $languages->where('status', 1)
                                         ->whereNotNull('country_id')
-                                        ->get()
                                         ->sortBy('name', SORT_NATURAL|SORT_FLAG_CASE);
                                         @endphp
-                                        <select class="form-control" wire:model.live="selectedCountryForUrl">
+                                        <select class="form-control" wire:model="selectedCountryForUrl">
                                             <option value="">Choose a country / region</option>
                                             @foreach ($footerLangs as $fLang)
                                             <option value="{{ $fLang->country_id }}">{{ $fLang->name }}</option>
@@ -1468,7 +1431,7 @@
                             $isAff = isset($setting['is_affiliate']) ? !empty($setting['is_affiliate']) : (!empty($setting['url']) || (is_string($urlData) && !empty($urlData)));
                             $uVal = $setting['url'] ?? (is_string($urlData) ? $urlData : null);
 
-                            $country = collect($countries)->firstWhere('id', $countryId) ?? \App\Models\Country::find($countryId);
+                            $country = $countriesById->get($countryId);
                             $countryDisplayName = $country ? $country->name : ('Country #' . $countryId);
                             @endphp
                             @if ($country)
@@ -1863,7 +1826,7 @@
             console.log(selected);
 
             @this.set('selectedFeatures', selected);
-            //   $el.val(selected).trigger('change');
+            //   $el.val(selected).trigger('change.select2');
 
         });
 
@@ -1873,7 +1836,7 @@
             width: '100%',
         });
 
-        $el.val(@this.get('selectedFeatures')).trigger('change');
+        $el.val(@this.get('selectedFeatures')).trigger('change.select2');
 
     }
 
@@ -1911,7 +1874,7 @@
 
         // Re-apply the selected values (preserve selections)
         const currentValues = $featuresSelect.val() || [];
-        $featuresSelect.val(currentValues).trigger('change');
+        $featuresSelect.val(currentValues).trigger('change.select2');
     }
 
     /**
@@ -2096,7 +2059,7 @@
             }
 
             setupEventListeners() {
-                Livewire.hook('morph.updated', () => {
+                Livewire.hook('morphed', () => {
                     this.initializeDragAndDrop();
                 });
 

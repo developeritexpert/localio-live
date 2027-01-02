@@ -6608,6 +6608,17 @@
         font-size: 25px;
     }
 
+    .top-product-logo .business-initial-logo,
+    .top-product-logo .business-logo-initial {
+        font-size: 36px !important;
+        line-height: 1;
+    }
+
+    .asn_dv_contnt .top-product-logo {
+        width: 60px;
+        height: 60px;
+    }
+
     .community-rating {
         font-size: 16px;
     }
