@@ -46,6 +46,17 @@
     background-color: #f7f9fb;
     border-bottom: 1px solid #e8eef6;
 }
+        @media (max-width: 575.98px) {
+            .listing-toolbar .showing-p {
+                font-size: 13px !important;
+                white-space: nowrap;
+            }
+            .listing-toolbar .sorting {
+                padding: 6px 12px !important;
+                font-size: 13px !important;
+                white-space: nowrap;
+            }
+        }
 
     </style>
 
@@ -205,7 +216,7 @@
                         <div class="flex-shrink-0 mt-3 mt-md-0" style="width: 100%; max-width: 500px;">
                             <div class="verified-insights-card">
                                 <div class="d-flex align-items-center justify-content-between mb-1 gap-2">
-                                    <p style="margin: 0; font-weight: 600; color: #002347; font-size: 16px;">{{ static_text('community_insights_title') ?: 'Real user ratings' }}</p>
+                                    <p class="verified-insights-title" style="margin: 0; font-weight: 600; color: #002347; font-size: 16px;">{{ static_text('community_insights_title') ?: 'Real user ratings' }}</p>
                                     <img src="{{ asset('front/img/top_rated_img.png') }}" alt="Real users" style="height: 30px; width: auto; object-fit: contain;">
                                 </div>
                                 <p>
@@ -742,8 +753,8 @@
                                 $to = $products->lastItem();
                                 @endphp
                                 @endif
-                                <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                                    <div class="d-flex align-items-center gap-2">
+                                <div class="listing-toolbar d-flex justify-content-between align-items-center mb-3 flex-nowrap gap-2">
+                                    <div class="d-flex align-items-center gap-2 min-w-0">
                                         <!-- Mobile Filter Button (matching Image 2) -->
                                         <button type="button" class="mobile-filter-btn d-inline-flex d-lg-none" onclick="openMobileFilterDrawer()" aria-label="Open filters">
                                             <svg width="22" height="16" viewBox="0 0 24 18" fill="none" xmlns="http://www.w3.org/2000/svg" style="vertical-align: middle;">
@@ -759,11 +770,9 @@
                                         </button>
 
                                         @if ($products->count() > 0)
-                                        <p class="m-0 showing-p d-none d-sm-block">
+                                        <p class="m-0 showing-p text-nowrap">
                                             Showing {{$from}}-{{$to}}
                                         </p>
-                                        @elseif($products->count() > 0)
-                                        <p class="m-0 showing-p d-none d-sm-block">Showing {{ $products->count() }} results</p>
                                         @endif
                                     </div>
                                     @php
@@ -816,11 +825,6 @@
                                         </div>
                                     </div>
                                 </div>
-                                @if ($products->count() > 0)
-                                <p class="m-0 showing-p d-block d-sm-none mb-3" style="font-size: 13.5px; color: #64748b;">
-                                    Showing {{$from}}-{{$to}}
-                                </p>
-                                @endif
                                 @if (!empty($products))
                                 @foreach ($products as $index => $item)
                                 <div class="automotive-card business-listing-card"
@@ -993,10 +997,11 @@
                                                     <!-- Buttons -->
                                                     <div class="auto-choice-btn d-flex flex-column gap-2 mt-3"
                                                         style="width: 100%; margin: 0;">
-                                                        @if($item->is_affiliate)
-                                                        <a href="{{ $item->getEffectiveWebsiteUrl() ?: ($item->affiliate_link ?: $item->permanent_url) }}"
+                                                        @if($item->isAffiliatedForCountry() && $item->getTrackedUrl())
+                                                        <a href="{{ $item->getTrackedUrl() }}"
                                                             class="btn-orng cta cta_orange justify-content-center"
                                                             target="_blank"
+                                                            rel="sponsored"
                                                             style="display: flex !important; width: 100%; align-items: center;">
                                                             {{ static_text('visit_website') ?: 'Visit website' }}
                                                             <svg xmlns="http://www.w3.org/2000/svg" width="24"
@@ -1250,7 +1255,7 @@
                                             $firstImg = Str::startsWith($sliderImages[0], ['http://', 'https://']) ? $sliderImages[0] : asset($sliderImages[0]);
                                         @endphp
                                         <div class="business-main-preview mb-3">
-                                            <a href="{{ $affiliateUrl }}" target="_blank" rel="sponsored" class="d-block border rounded-3 overflow-hidden" style="box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
+                                            <a href="{{ $affiliateUrl }}" @if($hasBizTrackedUrl) target="_blank" rel="sponsored" @endif class="d-block border rounded-3 overflow-hidden" style="box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
                                                 <img src="{{ $firstImg }}" alt="{{ $bName }}" id="main-preview-img-{{ $biz->id }}" class="img-fluid w-100 preview-main-display" >
                                             </a>
                                         </div>
@@ -1459,7 +1464,8 @@
                                         @php
                                             $bName = $biz->translations->first()->name ?? $biz->name ?? '';
                                             $bSlug = $biz->translations->first()->slug ?? $biz->slug ?? '';
-                                            $affiliateUrl = $biz->getTrackedUrl() ?? $biz->affiliate_link ?? $biz->permanent_url ?? route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bSlug]);
+                                            $bizTrackedUrl = $biz->isAffiliatedForCountry() ? $biz->getTrackedUrl() : null;
+                                            $affiliateUrl = $bizTrackedUrl ?: route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bSlug]);
                                             $recommendPercent = $biz->reviews_count ? round(100 * $biz->recommended_count / $biz->reviews_count) : 0;
 
                                             $bizStartingPrice = $allStartingPrices->get($biz->id)['starting_price'] ?? null;
@@ -1479,7 +1485,7 @@
                                         @endphp
                                     <tr style="border-bottom: 1px solid #f1f5f9; {{ $loop->first ? 'background-color: #f8fafc;' : '' }}">
                                         <td style="padding: 14px 18px; font-weight: 500; color: #002347;">
-                                            <a href="{{ $affiliateUrl }}" target="_blank" rel="sponsored noopener" class="table-business-link d-flex align-items-center gap-2 text-decoration-none" style="color: inherit;">
+                                            <a href="{{ $affiliateUrl }}" @if($bizTrackedUrl) target="_blank" rel="sponsored noopener" @endif class="table-business-link d-flex align-items-center gap-2 text-decoration-none" style="color: inherit;">
                                                 <div class="top-product-small-logo">
                                                     <x-business-logo :business="$biz" :name="$bName" />
                                                 </div>
@@ -1567,11 +1573,11 @@
                                         .community-says-subtext p { margin-bottom: 0 !important; }
                                         .community-says-subtext p:not(:last-child) { margin-bottom: 10px !important; }
                                     </style>
-                                    <div style="font-size: 16px; color: #64748b; margin: 0;" class="community-says-subtext ck-content">
+                                    <div style="color: #64748b; margin: 0;" class="community-says-subtext ck-content">
                                         {!! $applyDynamicVars($commFeedbackSubtext) !!}
                                     </div>
                                 @else
-                                    <p style="font-size: 16px; color: #64748b; margin: 0;">{{ static_text('most_mentioned_pros_cons_subtext') ?: 'Most mentioned pros and cons shared by real users.' }}</p>
+                                    <p style="color: #64748b; margin: 0;" class="community-says-subtext">{{ static_text('most_mentioned_pros_cons_subtext') ?: 'Most mentioned pros and cons shared by real users.' }}</p>
                                 @endif
                             </div>
                             
@@ -1590,7 +1596,8 @@
                                             @php
                                                 $bName = $biz->translations->first()->name ?? $biz->name ?? '';
                                                 $bSlug = $biz->translations->first()->slug ?? $biz->slug ?? '';
-                                                $affiliateUrl = $biz->getTrackedUrl() ?? $biz->affiliate_link ?? $biz->permanent_url ?? route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bSlug]);
+                                                $bizTrackedUrl = $biz->isAffiliatedForCountry() ? $biz->getTrackedUrl() : null;
+                                                $affiliateUrl = $bizTrackedUrl ?: route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $bSlug]);
                                                 
                                                 $bReviewCount = $biz->approved_reviews_count;
 
@@ -1600,7 +1607,7 @@
                                             @endphp
                                         <tr style="border-bottom: 1px solid #f1f5f9; {{ $loop->first ? 'background-color: #f8fafc;' : '' }}">
                                             <td style="padding: 14px 18px; font-weight: 500; color: #002347;">
-                                                <a href="{{ $affiliateUrl }}" target="_blank" rel="sponsored noopener" class="table-business-link d-flex align-items-center gap-2 text-decoration-none" style="color: inherit;">
+                                                <a href="{{ $affiliateUrl }}" @if($bizTrackedUrl) target="_blank" rel="sponsored noopener" @endif class="table-business-link d-flex align-items-center gap-2 text-decoration-none" style="color: inherit;">
                                                     <div class="top-product-small-logo">
                                                         <x-business-logo :business="$biz" :name="$bName" />
                                                     </div>

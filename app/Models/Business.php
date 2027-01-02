@@ -339,27 +339,21 @@ class Business extends Model
     {
         $countryId = $countryId ?: (function_exists('getCurrentCountry') ? getCurrentCountry() : null);
 
+        if (!$this->isAffiliatedForCountry($countryId)) {
+            return null;
+        }
+
         if ($countryId) {
             $countryWebsite = $this->relationLoaded('websites')
                 ? $this->websites->firstWhere('country_id', $countryId)
                 : $this->websites()->where('country_id', $countryId)->first();
 
-            if ($countryWebsite) {
-                // If country explicitly has affiliate disabled (0), it is non-affiliated for this country
-                if (isset($countryWebsite->is_affiliate) && !$countryWebsite->is_affiliate) {
-                    return null;
-                }
-                if (!empty($countryWebsite->website_url)) {
-                    return $countryWebsite->website_url;
-                }
+            if ($countryWebsite && !empty($countryWebsite->website_url)) {
+                return $countryWebsite->website_url;
             }
         }
 
-        if ($this->is_affiliate || !empty($this->affiliate_link)) {
-            return $this->affiliate_link ?: $this->permanent_url;
-        }
-
-        return $this->permanent_url ?: $this->affiliate_link;
+        return $this->affiliate_link ?: ($this->permanent_url ?: null);
     }
 
     public function getTrackedUrl($locale = null)
@@ -395,7 +389,9 @@ class Business extends Model
             }
         }
 
-        return !empty($this->is_affiliate) || !empty($this->affiliate_link);
+        // Only consider the business's own global affiliate status (do not leak from another country's row)
+        $rawIsAffiliate = $this->attributes['is_affiliate'] ?? 0;
+        return !empty($rawIsAffiliate) || !empty($this->affiliate_link);
     }
 
 

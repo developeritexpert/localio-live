@@ -213,7 +213,7 @@
     @php
         $bizSlug = $business->translations->first()?->slug ?: ($business->id ?? '');
         $compareAllUrl = url(app()->getLocale() . '/' . $bizSlug . '/pricing');
-        $viewPlanUrl = $business->is_affiliate ? $business->getTrackedUrl() : ($business->permanent_url ?: 'javascript:void(0)');
+        $viewPlanUrl = $business->isAffiliatedForCountry() ? $business->getTrackedUrl() : null;
         $localeShort = strtolower(explode('-', app()->getLocale())[0]);
         $localeFull = strtolower(app()->getLocale());
     @endphp
@@ -313,14 +313,16 @@
                     </div>
 
                     {{-- View Plan Button --}}
+                    @if($viewPlanUrl)
                     <div>
-                        <a href="{{ $viewPlanUrl }}" target="_blank" @if($business->is_affiliate) rel="sponsored noopener" @else rel="noopener noreferrer" @endif class="plan-view-link">
+                        <a href="{{ $viewPlanUrl }}" target="_blank" rel="sponsored noopener" class="plan-view-link">
                             <span>View plan</span>
                             <svg style="width: 12px; height: 12px;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
                             </svg>
                         </a>
                     </div>
+                    @endif
                 </div>
                 @endforeach
             </div>
@@ -384,14 +386,16 @@
                         <div class="plan-renewal-val">—</div>
                     </div>
 
+                    @if($viewPlanUrl)
                     <div>
-                        <a href="{{ $viewPlanUrl }}" target="_blank" @if($business->is_affiliate) rel="sponsored noopener" @else rel="noopener noreferrer" @endif class="plan-view-link">
+                        <a href="{{ $viewPlanUrl }}" target="_blank" rel="sponsored noopener" class="plan-view-link">
                             <span>Get product</span>
                             <svg style="width: 12px; height: 12px;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
                             </svg>
                         </a>
                     </div>
+                    @endif
                 </div>
             </div>
 
@@ -413,9 +417,11 @@
                 <p class="small text-muted mb-3">
                     Plans and pricing for this category will be available soon.
                 </p>
-                <a href="{{ $viewPlanUrl }}" target="_blank" @if($business->is_affiliate) rel="sponsored noopener" @else rel="noopener noreferrer" @endif class="btn btn-sm btn-outline-dark" style="border-radius: 6px; font-weight: 500;">
+                @if($viewPlanUrl)
+                <a href="{{ $viewPlanUrl }}" target="_blank" rel="sponsored noopener" class="btn btn-sm btn-outline-dark" style="border-radius: 6px; font-weight: 500;">
                     Visit official website ↗
                 </a>
+                @endif
             </div>
         @endif
 

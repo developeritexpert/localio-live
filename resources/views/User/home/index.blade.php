@@ -249,8 +249,9 @@
                                                                         {{ static_text('profile_and_reviews') ?: ($homeContents['profile_and_reviews'] ?? 'Profile & reviews') }}
                                                                     </a>
                                                                 </div>
+                                                                @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                                                                 <div class="top-pro-btn" style="flex: 1;">
-                                                                    <a href="{{ $business->affiliate_link ?? $business->permanent_url ?? '#' }}"
+                                                                    <a href="{{ $business->getTrackedUrl() }}"
                                                                         class="btn-orng cta cta_orange d-flex align-items-center justify-content-center"
                                                                         target="_blank" rel="sponsored noopener noreferrer"
                                                                         style="width:100%; white-space: nowrap;">
@@ -258,6 +259,7 @@
                                                                         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;margin-left:6px;flex-shrink:0;"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>
                                                                     </a>
                                                                 </div>
+                                                                @endif
                                                             </div>
                                                         </div>
                                                     </div>

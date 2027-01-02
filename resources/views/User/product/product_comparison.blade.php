@@ -113,8 +113,8 @@
                             class="sticky-comp-btn-outline">
                             {{ static_text('profile_and_reviews') ?: 'Profile & reviews' }}
                         </a>
-                        @if(!empty($business->is_affiliate))
-                            <a href="{{ $business->getTrackedUrl() ?? $business->affiliate_link ?? $business->permanent_url ?? 'javascript:void(0)' }}"
+                        @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
+                            <a href="{{ $business->getTrackedUrl() }}"
                                 target="_blank"
                                 rel="sponsored"
                                 class="sticky-comp-btn-orange">
@@ -679,8 +679,8 @@
                                                     style="white-space: nowrap;">
                                                     {{ static_text('profile_and_reviews') ?: 'Profile & reviews' }}
                                                 </a>
-                                                @if(!empty($business->is_affiliate))
-                                                <a href="{{ $business->getTrackedUrl() ?? $business->affiliate_link ?? $business->permanent_url ?? 'javascript:void(0)' }}"
+                                                @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
+                                                <a href="{{ $business->getTrackedUrl() }}"
                                                     target="_blank"
                                                     rel="sponsored"
                                                     class="btn-orng  cta cta_orange  d-flex align-items-center justify-content-center"
@@ -1108,9 +1108,11 @@
                                                         <p class="starting-price-text">{{ static_text('custom_subscription_label') ?: 'Custom subscription' }}</p>
                                                     @endif
                                                 </div>
+                                                @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                                                 <div class="starting-price-link">
-                                                    <a href="{{ $business->getTrackedUrl() ?? $business->affiliate_link ?? $business->permanent_url ?? 'javascript:void(0)' }}" target="_blank" rel="sponsored" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">{{ static_text('view_pricing_link') ?: 'View pricing' }}</a>
+                                                    <a href="{{ $business->getTrackedUrl() }}" target="_blank" rel="sponsored" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">{{ static_text('view_pricing_link') ?: 'View pricing' }}</a>
                                                 </div>
+                                                @endif
                                             </div>
                                         </div>
 
@@ -1123,9 +1125,11 @@
                                                     </div>
                                                     <h6 class="blue-text big-bld mt-2">{{ static_text('free_trial_label') ?: 'Free Trial' }}<br>{{ static_text('available_label') ?: 'Available' }}</h6>
                                                 </div>
+                                                @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                                                 <div class="mt-3">
-                                                    <a href="{{ $business->getTrackedUrl() ?? $business->affiliate_link ?? $business->permanent_url ?? 'javascript:void(0)' }}" target="_blank" rel="sponsored" class="blue-btn blue_t_org_btn btn text-white w-100 fw-semibold" style=" border-radius: 50px; font-size: 13px; padding: 8px 16px; text-decoration: none;">Claim Now</a>
+                                                    <a href="{{ $business->getTrackedUrl() }}" target="_blank" rel="sponsored" class="blue-btn blue_t_org_btn btn text-white w-100 fw-semibold" style=" border-radius: 50px; font-size: 13px; padding: 8px 16px; text-decoration: none;">Claim Now</a>
                                                 </div>
+                                                @endif
                                             </div>
                                         </div>
                                     </div>
@@ -1208,7 +1212,7 @@
                                 </div>
 
                                 {{-- Show Visit website button ONLY if affiliated --}}
-                                @if(!empty($business->is_affiliate))
+                                @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                                     <a href="{{ $business->getTrackedUrl() }}" class="cta btn-orng justify-content-center ms-2 flex-shrink-0" target="_blank" rel="sponsored" style="display: inline-flex !important; align-items: center;  padding: 8px 18px; font-size: 12px;  white-space: nowrap; text-decoration: none;">
                                         {{ static_text('visit_website') ?: 'Visit website' }}
                                         <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-left: 5px; flex-shrink:0;"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>

@@ -73,8 +73,9 @@
                                 <p class="m-0 value-p"><span>N/A</span></p>
                             @endif
                         </div>
+                        @if($item->business && $item->business->isAffiliatedForCountry() && $item->business->getTrackedUrl())
                             <div class="visit-btn">
-                                <a class="unq_btn d-flex g-5" href="{{ $item->business->affiliate_link }}">
+                                <a class="unq_btn d-flex g-5" href="{{ $item->business->getTrackedUrl() }}" target="_blank" rel="sponsored">
                                     {{ static_text('visit_website') ?: 'Visit website' }}
                                     <div class="srrw-svg">
                                         <svg width="16" height="12" viewBox="0 0 16 12" fill="none"
@@ -86,6 +87,7 @@
                                     </div>
                                 </a>
                             </div>
+                        @endif
                         </div>
 
                         <div class="cross-icon" onclick="removeProduct({{ $item->id }}, this)">

@@ -20444,7 +20444,7 @@ h6.t_condition a:hover {
 }
 
 .search-box input[type="text"]::placeholder {
-    font-size: 17px !important
+    font-size: 14px !important
 }
 
 .auto-choice-lft .search-box input {
@@ -21195,6 +21195,10 @@ header .menu li.menu-item a {
 
 .banner_text_col .search-box input::placeholder {
     font-size: 14px !important
+}
+
+.sec_head .search-box input {
+    font-size: 15px !important
 }
 
 .sec_head .search-box input::placeholder {
@@ -23260,6 +23264,7 @@ button.btn-vote-faq i.far:hover {
 .category-description-text,
 .category-description-text p,
 .top-rated-subtext-container.ck-content p,
+.community-says-subtext,
 .rich-text-content p,
 .ck-content,
 .legal-document-content {
@@ -31466,7 +31471,8 @@ button.action-icon-btn.share-trigger-btn:hover {
     }
 
     .product_sec .inner_banner_sec {
-        padding-top: 60px
+        padding-top: 132px !important;
+        padding-bottom: 8px
     }
 
     #section1 .asn_dv .asn_dv_contnt .asn-img {
@@ -34198,8 +34204,20 @@ button.action-icon-btn.share-trigger-btn:hover {
         margin-bottom: 4px !important
     }
 
+    .top-rated-heading-block p,
+    .top-rated-heading-block .category-description-text,
+    .top-rated-heading-block .category-description-text p,
+    .top-rated-subtext-container,
+    .top-rated-subtext-container p,
+    .compare-alternatives-subtext,
+    .compare-alternatives-subtext p,
+    .community-says-subtext,
+    .community-says-subtext p {
+        font-size: 15px !important;
+        line-height: 1.5
+    }
+
     .top-rated-heading-block p {
-        font-size: 15px;
         color: #7a8ea8;
         margin: 0;
         font-weight: 400
@@ -36429,6 +36447,17 @@ button.action-icon-btn.share-trigger-btn:hover {
         font-size: 12px !important
     }
 
+    .verified-insights-card .verified-insights-title,
+    .verified-insights-card > div > p {
+        font-size: 13px !important;
+        font-weight: 600 !important
+    }
+
+    .verified-insights-card .learn_mre_btn {
+        font-size: 12px !important;
+        font-weight: 600 !important
+    }
+
     .verified-insights-card img {
         height: 23px !important
     }
@@ -36466,7 +36495,9 @@ button.action-icon-btn.share-trigger-btn:hover {
         padding: 10px 10px !important
     }
 
-    #myID input[type="text"]::placeholder {
+    #myID input[type="text"]::placeholder,
+    .sec_head .search-box input::placeholder,
+    .mobile-search-container .search-box input::placeholder {
         font-size: 12px !important
     }
 
@@ -36617,9 +36648,40 @@ button.action-icon-btn.share-trigger-btn:hover {
     }
 
     .product_sec .inner_banner_sec {
-        padding: 0 10px;
-        padding-top: 45px;
-        margin-bottom: 10px
+        padding: 130px 10px 8px !important;
+        margin-bottom: 0
+    }
+
+    .product_sec .inner_banner_sec .container-fluid {
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 8px !important
+    }
+
+    .product_sec .inner_banner_sec .inner_banr_content {
+        flex: 1 1 0%;
+        min-width: 0
+    }
+
+    .product_sec .inner_banner_sec .breadcrumb {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        margin-bottom: 0
+    }
+
+    .product_sec .inner_banner_sec .breadcrumb::-webkit-scrollbar {
+        display: none
+    }
+
+    .product_sec .inner_banner_sec .breadcrumb-item {
+        flex: 0 0 auto;
+        white-space: nowrap
+    }
+
+    .product_sec .inner_banner_sec .inside_sec_text {
+        flex-shrink: 0
     }
 
     .most-populr-sec {

@@ -216,7 +216,8 @@
                                                 $rTrans = $rowBiz->translations->firstWhere('lang_id', $lang_id) ?? $rowBiz->translations->first();
                                                 $rName = $rTrans->name ?? $rowBiz->name ?? 'Business';
                                                 $rSlug = $rTrans->slug ?? $rowBiz->slug ?? 'business-' . $rowBiz->id;
-                                                $affiliateUrl = $rowBiz->getTrackedUrl() ?? $rowBiz->affiliate_link ?? $rowBiz->permanent_url ?? route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $rSlug]);
+                                                $rowTrackedUrl = $rowBiz->isAffiliatedForCountry() ? $rowBiz->getTrackedUrl() : null;
+                                                $affiliateUrl = $rowTrackedUrl ?: route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $rSlug]);
                                                 $rRevs = ($rowBiz->relationLoaded('reviews') && $rowBiz->reviews->whereIn('status', ['published', 'active'])->isNotEmpty()) ? $rowBiz->reviews->whereIn('status', ['published', 'active']) : $rowBiz->reviews()->whereIn('status', ['published', 'active'])->get();
                                                 $rCount = $rRevs->count();
                                                 $recommendPercent = ($rowBiz->should_show_detailed_ratings && $rCount > 0)
@@ -240,7 +241,7 @@
                                             @endphp
                                             <tr style="border-bottom: 1px solid #f1f5f9; {{ $rowBiz->id === $business->id ? 'background-color: #f8fafc;' : '' }}">
                                                 <td style="padding: 14px 18px; font-weight: 500; color: #002347;">
-                                                    <a href="{{ $affiliateUrl }}" target="_blank" rel="sponsored noopener" class="table-business-link d-flex align-items-center gap-2 text-decoration-none" style="color: inherit;">
+                                                    <a href="{{ $affiliateUrl }}" @if($rowTrackedUrl) target="_blank" rel="sponsored noopener" @endif class="table-business-link d-flex align-items-center gap-2 text-decoration-none" style="color: inherit;">
                                                         <div class="top-product-small-logo">
                                                             <x-business-logo :business="$rowBiz" :name="$rName" />
                                                         </div>
@@ -383,7 +384,8 @@
                                                     $rTrans = $rowBiz->translations->firstWhere('lang_id', $lang_id) ?? $rowBiz->translations->first();
                                                     $rName = $rTrans->name ?? $rowBiz->name ?? 'Business';
                                                     $rSlug = $rTrans->slug ?? $rowBiz->slug ?? 'business-' . $rowBiz->id;
-                                                    $affiliateUrl = $rowBiz->getTrackedUrl() ?? $rowBiz->affiliate_link ?? $rowBiz->permanent_url ?? route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $rSlug]);
+                                                    $rowTrackedUrl = $rowBiz->isAffiliatedForCountry() ? $rowBiz->getTrackedUrl() : null;
+                                                    $affiliateUrl = $rowTrackedUrl ?: route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $rSlug]);
                                                     $rRevs = ($rowBiz->relationLoaded('reviews') && $rowBiz->reviews->whereIn('status', ['published', 'active'])->isNotEmpty()) ? $rowBiz->reviews->whereIn('status', ['published', 'active']) : $rowBiz->reviews()->whereIn('status', ['published', 'active'])->get();
                                                     $rCount = $rRevs->count();
                                                     $rRating = $rCount > 0 ? round($rRevs->avg('rating'), 1) : (float)($rowBiz->admin_rating ?? 0);
@@ -402,7 +404,7 @@
                                                 @endphp
                                                 <tr style="border-bottom: 1px solid #f1f5f9; {{ $rowBiz->id === $business->id ? 'background-color: #f8fafc;' : '' }}">
                                                     <td style="padding: 14px 18px; font-weight: 500; color: #002347;">
-                                                        <a href="{{ $affiliateUrl }}" target="_blank" rel="sponsored noopener" class="table-business-link d-flex align-items-center gap-2 text-decoration-none" style="color: inherit;">
+                                                        <a href="{{ $affiliateUrl }}" @if($rowTrackedUrl) target="_blank" rel="sponsored noopener" @endif class="table-business-link d-flex align-items-center gap-2 text-decoration-none" style="color: inherit;">
                                                             <div class="top-product-small-logo">
                                                                 <x-business-logo :business="$rowBiz" :name="$rName" />
                                                             </div>
@@ -969,8 +971,8 @@
                                                             <div  class="rgt_rgt_bx" style="  flex: 0 0 250px; min-width: 250px; display: flex; flex-direction: column; justify-content: space-between; align-items: stretch; margin-top: 10px;">
                                                                 <!-- Buttons -->
                                                                 <div class="auto-choice-btn d-flex flex-column gap-2" style="width: 100%; margin: 0;">
-                                                                    @if(!empty($item->is_affiliate))
-                                                                    <a href="{{ $item->getEffectiveWebsiteUrl() ?: ($item->affiliate_link ?: $item->permanent_url) }}"
+                                                                    @if($item->isAffiliatedForCountry() && $item->getTrackedUrl())
+                                                                    <a href="{{ $item->getTrackedUrl() }}"
                                                                         class="cta cta_orange justify-content-center"
                                                                         target="_blank" rel="sponsored" style="display: flex !important; width: 100%; align-items: center;">
                                                                         {{ static_text('visit_website') ?: 'Visit website' }}
@@ -1177,7 +1179,7 @@
                                     $firstImg = \Illuminate\Support\Str::startsWith($sliderImages[0], ['http://', 'https://']) ? $sliderImages[0] : asset($sliderImages[0]);
                                 @endphp
                                 <div class="business-main-preview mb-3">
-                                    <a href="{{ $affiliateUrl }}" target="_blank" rel="sponsored" class="d-block border rounded-3 overflow-hidden" style="box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
+                                    <a href="{{ $affiliateUrl }}" @if($hasBizTrackedUrl) target="_blank" rel="sponsored" @endif class="d-block border rounded-3 overflow-hidden" style="box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
                                         <img src="{{ $firstImg }}" alt="{{ $bizName }}" id="main-preview-img-{{ $biz->id }}" class="img-fluid w-100 preview-main-display">
                                     </a>
                                 </div>
