@@ -253,6 +253,7 @@ class ProductController extends Controller
                     'translations' => fn($q) => $q->where('lang_id', $lang_id),
                     'reviews' => fn($q) => $q->whereIn('status', ['published', 'active']),
                     'websites' => fn($q) => $q->where('country_id', getCurrentCountry()),
+                    'usps' => fn($q) => $q->orderBy('sort_order'),
                 ])
                 ->withCount([
                     'reviews as average_rating' => function ($query) {
@@ -320,6 +321,34 @@ class ProductController extends Controller
         $aggregatedPros = $resolvedProsCons['pros'];
         $aggregatedCons = $resolvedProsCons['cons'];
 
+        $otherDiscussions = \App\Models\BusinessDiscussion::query()
+            ->where('status', 'active')
+            ->where(function ($q) use ($business) {
+                $q->whereNull('business_id')->orWhere('business_id', '!=', $business->id);
+            })
+            ->when(!empty($bizCategoryIds), function ($q) use ($bizCategoryIds) {
+                $q->orderByRaw('CASE WHEN category_id IN (' . implode(',', array_map('intval', $bizCategoryIds)) . ') THEN 0 ELSE 1 END');
+            })
+            ->orderByDesc('is_pinned')
+            ->latest()
+            ->with(['user', 'business.translations' => fn($q) => $q->where('lang_id', $lang_id)])
+            ->limit(3)
+            ->get();
+
+        $otherDiscussionCategoryIds = $otherDiscussions->pluck('category_id')->filter()->unique()->values()->all();
+        $otherDiscussionCategories = !empty($otherDiscussionCategoryIds)
+            ? \App\Models\Category::with(['translations' => fn($q) => $q->where('lang_id', $lang_id)])
+                ->whereIn('id', $otherDiscussionCategoryIds)
+                ->get()
+                ->keyBy('id')
+            : collect();
+
+        $recParentCategory = $business->category?->parent ?? $business->category;
+        $recParentTrans = $recParentCategory?->translations instanceof \Illuminate\Support\Collection
+            ? ($recParentCategory->translations->firstWhere('lang_id', $lang_id) ?? $recParentCategory->translations->first())
+            : ($recParentCategory?->translations ?? $recParentCategory?->translation);
+        $recommendedParentCategoryName = $recParentTrans?->name ?? $recParentCategory?->name ?? '';
+
         $default_image=WebSetting::where('key','user_default_image')->value('value');
         return view('User.product.product_detail', compact(
             'business','alternativeBusiness','additional_info','link','default_image',
@@ -346,7 +375,10 @@ class ProductController extends Controller
             'ratingTexts',
             'featuresUnder10Text',
             'aggregatedPros',
-            'aggregatedCons'
+            'aggregatedCons',
+            'otherDiscussions',
+            'otherDiscussionCategories',
+            'recommendedParentCategoryName'
         ));
     }
 

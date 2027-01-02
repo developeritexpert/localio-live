@@ -640,6 +640,32 @@
         </div>
     </div>
 
+    <!-- Public User Ratings / How Ratings Work Modal -->
+    @php
+        $publicRatingsModalTitle = static_text('public_ratings_modal_title') ?: 'How ratings work';
+        $publicRatingsModalDesc = static_text('public_ratings_modal_desc') ?: "Localio displays ratings based on publicly available user ratings until sufficient ratings have been submitted directly on Localio.\n\nOnce sufficient Localio user ratings are available, the displayed score is based exclusively on ratings submitted directly on our platform.\n\nRatings are based exclusively on user feedback. Editorial opinions and commercial partnerships do not influence ratings.";
+        $publicRatingsParagraphs = array_values(array_filter(array_map('trim', preg_split('/\r?\n\r?\n+/', $publicRatingsModalDesc))));
+    @endphp
+    <div class="modal-overlay" id="publicRatingsModal" role="dialog" aria-modal="true" aria-labelledby="publicRatingsModalTitle">
+        <div class="circle_11">
+            <button type="button" class="modal-close" onclick="closePublicRatingsModal()" aria-label="Close">✕</button>
+            <div class="modal-content" style="position: relative !important; transform: none !important; top: auto !important; left: auto !important; display: block !important; opacity: 1 !important; visibility: visible !important; width: 100% !important; height: auto !important; overflow: visible !important;">
+                <div class="modal-header" style="display: block !important; margin-bottom: 15px;">
+                    <h2 id="publicRatingsModalTitle" class="modal-title" style="width: max-content; max-width: 100%; font-size: 20px; font-weight: 700; color: #1e3050; margin: 0;">
+                        {{ $publicRatingsModalTitle }}
+                    </h2>
+                </div>
+                <div class="modal-body" style="display: block !important; padding: 0;">
+                    @foreach($publicRatingsParagraphs as $prPara)
+                        <p style="font-size: 15px; color: #4a5568; line-height: 1.6; margin-bottom: {{ $loop->last ? '0' : '14px' }};">
+                            {!! nl2br(e($prPara)) !!}
+                        </p>
+                    @endforeach
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- How Rankings Work Modal -->
     <div class="modal-overlay" id="howRankingsWorkModal">
         <div class="circle_11">
@@ -1196,11 +1222,35 @@ window.addEventListener('load', function() {
         }
     });
 
+    // Public Ratings Info Modal Functions
+    function openPublicRatingsModal() {
+        const modal = document.getElementById('publicRatingsModal');
+        if (modal) {
+            modal.classList.add('active');
+            document.body.style.overflow = 'hidden';
+        }
+    }
+
+    function closePublicRatingsModal() {
+        const modal = document.getElementById('publicRatingsModal');
+        if (modal) {
+            modal.classList.remove('active');
+            document.body.style.overflow = 'auto';
+        }
+    }
+
+    document.getElementById('publicRatingsModal')?.addEventListener('click', function(e) {
+        if (e.target === this) {
+            closePublicRatingsModal();
+        }
+    });
+
     // Close modal with Escape key
     document.addEventListener('keydown', function(e) {
         if (e.key === 'Escape') {
             closeModal();
             closeRankingsModal();
+            closePublicRatingsModal();
         }
     });
     </script>

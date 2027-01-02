@@ -308,6 +308,13 @@ class StaticContentController extends Controller
                     'no_comparisons_available',
                     'no_reviews_found',
                     'view_original_translation',
+                    'based_on_public_ratings_label',
+                    'based_on_public_ratings_tooltip',
+                    'public_ratings_modal_title',
+                    'public_ratings_modal_desc',
+                    'share_and_discuss_write_review_btn',
+                    'share_and_discuss_start_discussion_btn',
+                    'view_more_discussions',
                 ],
             ],
             'product_navigation_tabs' => [

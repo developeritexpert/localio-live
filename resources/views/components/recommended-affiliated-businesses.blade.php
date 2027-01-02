@@ -7,7 +7,7 @@
 ])
 
 @php
-    $items = collect($businesses)->filter(fn ($b) => $b && (int) ($b->getRawOriginal('is_affiliate') ?? 0) === 1)->values();
+    $items = collect($businesses)->filter(fn ($b) => $b && $b->isAffiliatedForCountry() && $b->getTrackedUrl($locale ?: app()->getLocale()))->values();
     $resolvedLocale = $locale ?: app()->getLocale();
     $resolvedLangId = (int) ($langId ?: (function_exists('getCurrentLanguageID') ? getCurrentLanguageID() : 1));
     $cleanCategory = trim((string) $categoryName);
@@ -41,8 +41,20 @@
                 display: flex;
                 align-items: center;
                 justify-content: space-between;
-                gap: 16px;
-                padding: 18px 0;
+                gap: 12px;
+                padding: 14px 0;
+                text-decoration: none;
+                color: inherit;
+                cursor: pointer;
+                transition: background-color 0.15s ease;
+            }
+            .rec-aff-row:hover {
+                text-decoration: none;
+                color: inherit;
+            }
+            .rec-aff-row:hover .rec-aff-btn {
+                background: #e34d1d;
+                color: #ffffff;
             }
             .rec-aff-row + .rec-aff-row {
                 border-top: 1px solid #eef2f7;
@@ -126,11 +138,12 @@
                 align-items: center;
                 justify-content: center;
                 gap: 8px;
-                padding: 11px 20px;
+                min-height: 44px;
+                padding: 12px 18px;
                 border-radius: 8px;
                 background: var(--color-primary-orange, #fb5c28);
                 color: #ffffff;
-                font-size: 15px;
+                font-size: 14px;
                 font-weight: 600;
                 line-height: 1.2;
                 text-decoration: none;
@@ -173,7 +186,8 @@
                     $bizRating = $biz->display_rating;
                     $trackedUrl = $biz->getTrackedUrl($resolvedLocale);
                 @endphp
-                <div class="rec-aff-row">
+                @if ($trackedUrl)
+                <a href="{{ $trackedUrl }}" target="_blank" rel="sponsored noopener" class="rec-aff-row">
                     <div class="rec-aff-identity">
                         <div class="rec-aff-logo">
                             <x-business-logo :business="$biz" :name="$bizName" />
@@ -198,13 +212,12 @@
                             @endif
                         </div>
                     </div>
-                    @if ($trackedUrl)
-                        <a href="{{ $trackedUrl }}" target="_blank" rel="sponsored noopener" class="rec-aff-btn">
-                            <span>{{ $visitLabel }}</span>
-                            <i class="fas fa-chevron-right" aria-hidden="true"></i>
-                        </a>
-                    @endif
-                </div>
+                    <span class="rec-aff-btn">
+                        <span>{{ $visitLabel }}</span>
+                        <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                    </span>
+                </a>
+                @endif
             @endforeach
         </div>
     </div>
