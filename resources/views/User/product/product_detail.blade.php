@@ -260,7 +260,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                     <div class="site_vsit">
                                         <ul class="list-unstyled">
                                         </ul>
-                                        @if($business->is_affiliate)
+                                        @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                                         <div class="top-pro-btn tp_visit new-visit-anc top-vist">
                                             <a href="{{ $business->getTrackedUrl() }}"
                                                 data-track="{{ json_encode([
@@ -335,8 +335,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                         {{ number_format($ratingCount) }} {{ $ratingCount == 1 ? 'review' : 'reviews' }}
                                                     </span>
                                                     @endif
+                                                    @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                                                     <div class="top-pro-btn tp_visit new-visit-anc review-visit">
-                                                        <a href="{{ isset($business) && method_exists($business, 'getTrackedUrl') ? $business->getTrackedUrl() : 'javascript:void(0)' }}" data-track="{{ json_encode(['type' => 'click', 'business_id' => $business->id ?? null, 'action' => 'visit_website', 'label' => 'Visit Website']) }}" class="btn-orng cta cta_orange d-flex align-items-center" target="_blank" rel="sponsored" tabindex="0">
+                                                        <a href="{{ $business->getTrackedUrl() }}" data-track="{{ json_encode(['type' => 'click', 'business_id' => $business->id ?? null, 'action' => 'visit_website', 'label' => 'Visit Website']) }}" class="btn-orng cta cta_orange d-flex align-items-center" target="_blank" rel="sponsored" tabindex="0">
                                                             {{ static_text('visit_website') ?: 'Visit website' }}
                                                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;margin-left:6px;flex-shrink:0;">
                                                                 <path d="M15 3h6v6"></path>
@@ -345,6 +346,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                             </svg>
                                                         </a>
                                                     </div>
+                                                    @endif
                                                 </div>
 
                                                 @if(($ratingCount ?? 0) >= 10)
@@ -1138,19 +1140,30 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                         @php
                                         $imgSrc = Str::startsWith($image, ['http://', 'https://']) ? $image : asset($image);
                                         @endphp
+                                        @php
+                                            $previewTrackedUrl = $business->isAffiliatedForCountry() ? $business->getTrackedUrl() : null;
+                                        @endphp
                                         <div class="asan-slider-inr">
-                                            <a href="{{ $business->is_affiliate ? $business->getTrackedUrl() : ($business->permanent_url ?: 'javascript:void(0)') }}"
+                                            @if($previewTrackedUrl)
+                                            <a href="{{ $previewTrackedUrl }}"
                                                 data-track="{{ json_encode([
                                                                             'type' => 'click',
                                                                             'business_id' => $business->id,
                                                                             'action' => 'visit_website',
                                                                             'label' => 'Visit Website',
                                                                         ]) }}"
-                                                target="_blank" @if($business->is_affiliate) rel="sponsored" @else rel="noopener noreferrer" @endif class="d-block border rounded-3 overflow-hidden" style="box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); outline: none;">
+                                                target="_blank" rel="sponsored" class="d-block border rounded-3 overflow-hidden" style="box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); outline: none;">
                                                 <img src="{{ $imgSrc }}"
                                                     alt="Business Image {{ $index + 1 }}" class="img-fluid w-100 preview-main-display"
                                                     style="width: 100%; max-height: 650px; min-height: 250px; object-fit: cover; border-radius: 8px;">
                                             </a>
+                                            @else
+                                            <div class="d-block border rounded-3 overflow-hidden" style="box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); outline: none;">
+                                                <img src="{{ $imgSrc }}"
+                                                    alt="Business Image {{ $index + 1 }}" class="img-fluid w-100 preview-main-display"
+                                                    style="width: 100%; max-height: 650px; min-height: 250px; object-fit: cover; border-radius: 8px;">
+                                            </div>
+                                            @endif
                                         </div>
                                         @endforeach
                                     </div>
@@ -3274,6 +3287,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 </p>
                             @endif
 
+                            @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                             <a href="{{ $business->getTrackedUrl() }}"
                                 data-track="{{ json_encode([
                                     'type' => 'click',
@@ -3286,6 +3300,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 class="starting-price-link">
                                 {{ static_text('view_pricing_link') ?: 'View pricing' }}
                             </a>
+                            @endif
 
                         </div>
                     </div>
@@ -3720,7 +3735,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
 
 
-                                                @if ($business->is_affiliate)
+                                                @if ($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                                                 <a href="{{ $business->getTrackedUrl() }}"
                                                     data-track="{{ json_encode([
                                                                 'type' => 'click',
@@ -3838,7 +3853,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                                         <!-- Right side: Visit CTA -->
                                         <div class="msbn-right" style="flex: 1; min-width: 0;">
-                                            @if ($business->is_affiliate)
+                                            @if ($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                                             <a href="{{ $business->getTrackedUrl() }}"
                                                 data-track="{{ json_encode([
                                                 'type' => 'click',
@@ -4607,9 +4622,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                     </div>
                 </div>
 
-                @if($business->is_affiliate)
+                @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                 <div class="gallery-header-cta">
-                    <a href="{{ $business->affiliate_link ?? $business->permanent_url }}"
+                    <a href="{{ $business->getTrackedUrl() }}"
                         target="_blank"
                         rel="sponsored"
                         class="cta cta_orange"

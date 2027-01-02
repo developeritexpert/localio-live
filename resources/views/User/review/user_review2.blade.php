@@ -150,7 +150,7 @@
                     </div>
                 </div>
             </div>
-            @if(!empty($business->is_affiliate))
+            @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
             <div class="col-md-4 col-12 text-md-end text-end is_affiliate_btn">
                 <a href="{{ $business->getTrackedUrl() }}" target="_blank" rel="sponsored" class="btn" style="background-color: #ff5722; color: #ffffff; font-weight: 600; font-size: 15px; padding: 12px 28px; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; transition:unset;" onmouseover="this.style.backgroundColor='#e64a19';" onmouseout="this.style.backgroundColor='#ff5722';">
                     {{ static_text('visit_website') ?: 'Visit website' }} <i class="fas fa-external-link-alt" style="font-size: 13px;"></i>
@@ -1372,7 +1372,7 @@
                                         </div>
                                     </div>
 
-                                    @if ($business->is_affiliate)
+                                    @if ($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                                         <a href="{{ $business->getTrackedUrl() }}"
                                             data-track="{{ json_encode([
                                                 'type' => 'click',
@@ -1443,7 +1443,7 @@
 
                             <!-- Right side: Visit CTA or Write Review -->
                             <div class="msbn-right" style="flex: 1; min-width: 0;">
-                                @if ($business->is_affiliate)
+                                @if ($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                                     <a href="{{ $business->getTrackedUrl() }}"
                                         data-track="{{ json_encode([
                                             'type' => 'click',

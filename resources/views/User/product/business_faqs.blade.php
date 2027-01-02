@@ -187,7 +187,7 @@
                     </div>
                 </div>
             </div>
-            @if(!empty($business->is_affiliate))
+            @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
             <div class="col-md-4 col-12 text-md-end text-start mt-md-0 mt-3">
                 <a href="{{ $business->getTrackedUrl() }}" target="_blank" rel="sponsored" class="btn" style="background-color: #ff5722; color: #ffffff; font-weight: 600; font-size: 15px; padding: 12px 28px; display: inline-flex; align-items: center; gap: 8px; text-decoration: none" onmouseover="this.style.backgroundColor='#e64a19';" onmouseout="this.style.backgroundColor='#ff5722';">
                     {{ static_text('visit_website') ?: 'Visit website' }} <i class="fas fa-external-link-alt" style="font-size: 13px;"></i>
@@ -435,7 +435,7 @@
                                     </div>
                                 </div>
 
-                                @if ($business->is_affiliate)
+                                @if ($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                                     <a href="{{ $business->getTrackedUrl() }}"
                                         target="_blank" rel="sponsored" class="btn-orng cta cta_orange w-100 mb-3"
                                         style="font-size: 14px; font-weight: 600; padding: 9px 18px; display: flex; align-items: center; justify-content: center; text-decoration: none;">
@@ -614,9 +614,11 @@
                                     <img src="{{ asset('front/img/new-grn-chk.svg') }}" width="24">
                                 </div>
                                 <h6 class="blue-text big-bld" style="font-size: 16px; font-weight: 700; color: #002347;">Free trial available</h6>
+                                @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                                 <div class="accor-btn mt-2">
                                     <a href="{{ $business->getTrackedUrl() }}" target="_blank" rel="sponsored" class="blue-btn cta" style="text-transform:none !important; padding: 6px 20px;">Claim now</a>
                                 </div>
+                                @endif
                             </div>
                             @endif
                         </div>

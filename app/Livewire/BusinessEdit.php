@@ -218,8 +218,6 @@ class BusinessEdit extends Component
         ]);
     }
     // Data lists
-    public $businesses = [];
-    public $categories = [];
     public $languages = [];
     public $selectedPricingOptions = [];
     public $lang_id = 1;
@@ -286,51 +284,8 @@ class BusinessEdit extends Component
             $this->showAddForm();
         }
 
-        $this->selectedPricingOptions = [];
-        $this->selectedFeatures = [];
         $this->ai_reference_url = '';
         $this->loadInitialData();
-
-        if ($id) {
-            $business = Business::with(['countries', 'websites', 'pricingOptions', 'features'])->findOrFail($id);
-
-            $this->selectedPricingOptions = $business->pricingOptions->pluck('id')->toArray();
-            $this->selectedFeatures = $business->features->pluck('id')->toArray();
-            $this->selectedCountries = $business->countries->pluck('id')->toArray();
-
-            $this->screenshotCategories = $business->screenshot_categories ?? [];
-
-            $this->countryWebsiteUrls = [];
-
-            foreach ($business->websites as $website) {
-                $this->countryWebsiteUrls[$website->country_id] = [
-                    'url' => $website->website_url,
-                    'is_affiliate' => !empty($website->is_affiliate),
-                    'status' => $website->status ?? 1
-                ];
-            }
-
-            if ($business && $business->business_images) {
-                $this->business_images = $business->business_images;
-            }
-
-
-            $this->screenshotCategories = $business->screenshot_categories ?? [];
-
-            $this->selectedScreenshotCategory = $business->screenshot_display_category ?? null;
-        }
-
-        $this->countries = Country::with('language')->get();
-
-        if ($this->selected_category) {
-            $this->loadCategoryFeatures($this->selected_category);
-            $this->loadCategoryTopics($this->selected_category);
-            $this->loadCategoryProCons($this->selected_category);
-        }
-
-        // slug is loaded directly from translation in editBusiness()
-
-
     }
 
     public function render()
@@ -406,7 +361,16 @@ class BusinessEdit extends Component
         $glanceOption3Label = !empty($glanceLabels['option_3']) ? $glanceLabels['option_3'] : null;
         $glanceOption4Label = !empty($glanceLabels['option_4']) ? $glanceLabels['option_4'] : null;
 
+        // Livewire restores Eloquent collections without their eager-loaded relations.
+        $this->countries->loadMissing('language');
+        $countriesById = $this->countries->keyBy('id');
+        $missingIds = array_diff(array_keys($this->countryWebsiteUrls), $countriesById->keys()->all());
+        if ($missingIds) {
+            $countriesById = $countriesById->union(Country::whereKey($missingIds)->get()->keyBy('id'));
+        }
+
         return view('livewire.business-edit', [
+            'countriesById' => $countriesById,
             'glanceOption3Label' => $glanceOption3Label,
             'glanceOption4Label' => $glanceOption4Label,
             'countries' => $this->countries,
@@ -962,20 +926,10 @@ class BusinessEdit extends Component
     protected function loadInitialData()
     {
         $this->lang_id = getCurrentLanguageID();
-        $this->loadCategories();
-        $this->loadLanguages();
-        $this->loadCountries();
-        $this->loadBusinesses();
+        if (!$this->businessId) {
+            $this->loadLanguages();
+        }
         $this->loadPricingOptions();
-    }
-
-    protected function loadCategories()
-    {
-        $this->categories = Category::with(['categoryTranslations' => function ($query) {
-            $query->where('lang_id', $this->lang_id);
-        }])->whereHas('categoryTranslations', function ($query) {
-            $query->where('lang_id', $this->lang_id);
-        })->get();
     }
 
     // Show Add URL Form
@@ -1072,16 +1026,6 @@ class BusinessEdit extends Component
     protected function loadCountries()
     {
         $this->countries = Country::with('language')->get();
-    }
-
-    protected function loadBusinesses()
-    {
-        $this->businesses = Business::whereHas('translations', function ($query) {
-            $query->where([['lang_id', $this->lang_id], ['status', 1]]);
-        })->with(['translations' => function ($query) {
-            $query->where('lang_id', $this->lang_id);
-        }])->get();
-        $this->dispatch('businessLoaded');
     }
 
     public function updatedCountrySearch()
@@ -1293,13 +1237,14 @@ class BusinessEdit extends Component
         if ($this->selected_category) {
             $this->loadCategoryTopics($this->selected_category);
             $this->loadCategoryFeatures($this->selected_category);
-            $this->selectedFeatures = $business->features->pluck('id')->toArray();
         }
-        // Fetch the translation data for the selected language
-        $translation = $business->translations->firstWhere('lang_id', $this->lang_id)
-            ?? $business->translations->first();
+        $this->selectedFeatures = $business->features->pluck('id')->toArray();
+        $this->screenshotCategories = $business->screenshot_categories ?? [];
+        $this->selectedScreenshotCategory = $business->screenshot_display_category ?? null;
+
+        $this->loadLanguages();
+        $this->loadInitialTranslation($business);
         $this->status = (int) $business->status;
-        $this->name = $translation->name ?? '';
         $this->affiliate_partner = $business->affiliate_partner;
         $this->affiliate_link = $business->affiliate_link;
         $this->is_affiliate = (bool) $business->is_affiliate ?? '';
@@ -1311,66 +1256,10 @@ class BusinessEdit extends Component
         //Add this line to load business images array from
         $this->business_images = $business->business_images ?? [];
 
-        $this->headquaters = $translation->headquarters ?? '';
         $this->year_found = $business->year_found;
-        $this->languages_supported = $business->languages_supported;
-        $this->support_options = $translation->support_options ?? '';
-        $this->description_title = $translation->description_title ?? '';
-        $this->business_description = $translation->description ?? '';
-        $this->long_preview_description = $translation->long_preview_description ?? '';
-        $this->alternatives_title = $translation->alternatives_title ?? '';
-        $this->alternatives_description = $translation->alternatives_description ?? '';
-        $this->alternatives_title_2 = $translation->alternatives_title_2 ?? '';
-        $this->alternatives_description_2 = $translation->alternatives_description_2 ?? '';
-        $this->compare_alternatives_headline = $translation->compare_alternatives_headline ?? '';
-        $this->compare_alternatives_subtext = $translation->compare_alternatives_subtext ?? '';
-        $this->compare_alternatives_under_10_headline = $translation->compare_alternatives_under_10_headline ?? '';
-        $this->compare_alternatives_under_10_subtext = $translation->compare_alternatives_under_10_subtext ?? '';
-        $this->community_says_headline = $translation->community_says_headline ?? '';
-        $this->community_says_subtext = $translation->community_says_subtext ?? '';
-        $this->community_says_under_10_headline = $translation->community_says_under_10_headline ?? '';
-        $this->community_says_under_10_subtext = $translation->community_says_under_10_subtext ?? '';
-        $this->all_alternatives_headline = $translation->all_alternatives_headline ?? '';
-        $this->all_alternatives_subtext = $translation->all_alternatives_subtext ?? '';
-        $this->reviews_title = $translation->reviews_title ?? '';
-        $this->reviews_description = $translation->reviews_description ?? '';
-        $this->reviews_title_2 = $translation->reviews_title_2 ?? '';
-        $this->reviews_description_2 = $translation->reviews_description_2 ?? '';
-        $this->reviews_pro_cons_intro = $translation->reviews_pro_cons_intro ?? '';
-        $this->reviews_pro_cons_summary = $translation->reviews_pro_cons_summary ?? '';
-        $this->faqs_title = $translation->faqs_title ?? '';
-        $this->faqs_description = $translation->faqs_description ?? '';
-        $this->faqs_title_2 = $translation->faqs_title_2 ?? '';
-        $this->faqs_description_2 = $translation->faqs_description_2 ?? '';
-        $this->comparison_title = $translation->comparison_title ?? '';
-        $this->comparison_description = $translation->comparison_description ?? '';
-        $this->comparison_title_2 = $translation->comparison_title_2 ?? '';
-        $this->comparison_description_2 = $translation->comparison_description_2 ?? '';
-        $this->alternatives_meta_title = $translation->alternatives_meta_title ?? '';
-        $this->alternatives_meta_description = $translation->alternatives_meta_description ?? '';
-        $this->reviews_meta_title = $translation->reviews_meta_title ?? '';
-        $this->reviews_meta_description = $translation->reviews_meta_description ?? '';
-        $this->faqs_meta_title = $translation->faqs_meta_title ?? '';
-        $this->faqs_meta_description = $translation->faqs_meta_description ?? '';
-        $this->comparison_meta_title = $translation->comparison_meta_title ?? '';
-        $this->comparison_meta_description = $translation->comparison_meta_description ?? '';
-        $this->short_description = $translation->short_description ?? '';
-        $this->main_offering = $translation->main_offering ?? '';
-        $this->suitable_for = $translation->suitable_for ?? '';
-        $this->glance_option_3 = $translation->glance_option_3 ?? '';
-        $this->glance_option_4 = $translation->glance_option_4 ?? '';
-        $this->after_image_description = $translation->after_image_description ?? '';
-        $this->service_guide_html = $translation->service_guide_html ?? '';
-        $this->comparison_fit_summary = $translation->comparison_fit_summary ?? '';
         $this->permanent_url = $business->permanent_url ?? '';
         $this->admin_business_url = $business->adminWebsiteUrl() ?? '';
-        $this->slug = $translation->slug ?? '';
-        $this->isSlugCustomized = !empty($this->slug) && !empty($this->name) && $this->slug !== Str::slug($this->name);
         $this->is_affiliate_partner = $business->is_affiliate ? 1 : 0;
-        $this->primary_keywords = $translation->primary_keywords ?? '';
-        $this->secondary_keywords = $translation->secondary_keywords ?? '';
-        $this->long_tail_keywords = $translation->long_tail_keywords ?? '';
-        $this->high_intent_keywords = $translation->high_intent_keywords ?? '';
         // Load website URLs grouped by country
         $this->countryWebsiteUrls = [];
         foreach ($business->websites as $website) {
@@ -1932,73 +1821,89 @@ class BusinessEdit extends Component
             );
         }
     }
-    public function updatedLanguagesSupported($value)
+    private function loadInitialTranslation(Business $business): void
     {
-        if (!$value) {
-            return;
-        }
+        $usEnglish = $this->languages->first(fn ($language) => strtolower(str_replace('_', '-', $language->lang_code ?? '')) === 'en-us');
+        $defaultId = $usEnglish?->id ?? $this->languages->firstWhere('id', $this->lang_id)?->id
+            ?? $this->languages->first()?->id;
+        // Keep the save destination aligned with the displayed translation.
+        $translations = $business->translations->whereIn('lang_id', $this->languages->modelKeys());
+        $translation = $translations->firstWhere('lang_id', $defaultId)
+            ?? $translations->firstWhere('lang_id', $business->languages_supported)
+            ?? $translations->first();
+        $this->languages_supported = $translation?->lang_id ?? $defaultId;
+        $this->fillTranslation($translation);
+    }
 
-        // Sirf edit mode mein hi translation switch karo
-        if (!$this->businessId) {
-            return;
-        }
-
-        $business = Business::with('translations')->find($this->businessId);
-
-        if (!$business) {
-            return;
-        }
-
-        // Us language ki translation dhundo — agar nahi mili to empty rakho
-        // taaki naya translation manually likha ja sake
-        $translation = $business->translations->firstWhere('lang_id', $value);
-
-        $this->name                     = $translation->name ?? '';
-        $this->headquaters               = $translation->headquarters ?? '';
-        $this->support_options           = $translation->support_options ?? '';
-        $this->description_title         = $translation->description_title ?? '';
-        $this->business_description      = $translation->description ?? '';
+    private function fillTranslation(?BusinessTranslation $translation): void
+    {
+        $this->name = $translation->name ?? '';
+        $this->headquaters = $translation->headquarters ?? '';
+        $this->support_options = $translation->support_options ?? '';
+        $this->description_title = $translation->description_title ?? '';
+        $this->business_description = $translation->description ?? '';
         $this->long_preview_description = $translation->long_preview_description ?? '';
-        $this->alternatives_title        = $translation->alternatives_title ?? '';
-        $this->alternatives_description  = $translation->alternatives_description ?? '';
-        $this->alternatives_title_2      = $translation->alternatives_title_2 ?? '';
+        $this->alternatives_title = $translation->alternatives_title ?? '';
+        $this->alternatives_description = $translation->alternatives_description ?? '';
+        $this->alternatives_title_2 = $translation->alternatives_title_2 ?? '';
         $this->alternatives_description_2 = $translation->alternatives_description_2 ?? '';
         $this->compare_alternatives_headline = $translation->compare_alternatives_headline ?? '';
-        $this->compare_alternatives_subtext  = $translation->compare_alternatives_subtext ?? '';
+        $this->compare_alternatives_subtext = $translation->compare_alternatives_subtext ?? '';
         $this->compare_alternatives_under_10_headline = $translation->compare_alternatives_under_10_headline ?? '';
-        $this->compare_alternatives_under_10_subtext  = $translation->compare_alternatives_under_10_subtext ?? '';
-        $this->community_says_headline       = $translation->community_says_headline ?? '';
-        $this->community_says_subtext        = $translation->community_says_subtext ?? '';
-        $this->community_says_under_10_headline       = $translation->community_says_under_10_headline ?? '';
-        $this->community_says_under_10_subtext        = $translation->community_says_under_10_subtext ?? '';
-        $this->all_alternatives_headline     = $translation->all_alternatives_headline ?? '';
-        $this->all_alternatives_subtext      = $translation->all_alternatives_subtext ?? '';
-        $this->reviews_title             = $translation->reviews_title ?? '';
-        $this->reviews_description       = $translation->reviews_description ?? '';
-        $this->reviews_title_2           = $translation->reviews_title_2 ?? '';
-        $this->reviews_description_2     = $translation->reviews_description_2 ?? '';
-        $this->reviews_pro_cons_intro     = $translation->reviews_pro_cons_intro ?? '';
-        $this->reviews_pro_cons_summary   = $translation->reviews_pro_cons_summary ?? '';
-        $this->faqs_title                = $translation->faqs_title ?? '';
-        $this->faqs_description          = $translation->faqs_description ?? '';
-        $this->faqs_title_2              = $translation->faqs_title_2 ?? '';
-        $this->faqs_description_2        = $translation->faqs_description_2 ?? '';
-        $this->comparison_title          = $translation->comparison_title ?? '';
-        $this->comparison_description    = $translation->comparison_description ?? '';
-        $this->comparison_title_2        = $translation->comparison_title_2 ?? '';
-        $this->comparison_description_2  = $translation->comparison_description_2 ?? '';
-        $this->short_description         = $translation->short_description ?? '';
-        $this->main_offering             = $translation->main_offering ?? '';
-        $this->suitable_for              = $translation->suitable_for ?? '';
-        $this->glance_option_3           = $translation->glance_option_3 ?? '';
-        $this->glance_option_4           = $translation->glance_option_4 ?? '';
-        $this->after_image_description   = $translation->after_image_description ?? '';
-        $this->service_guide_html        = $translation->service_guide_html ?? '';
-        $this->comparison_fit_summary    = $translation->comparison_fit_summary ?? '';
-        $this->primary_keywords          = $translation->primary_keywords ?? '';
-        $this->secondary_keywords        = $translation->secondary_keywords ?? '';
-        $this->long_tail_keywords        = $translation->long_tail_keywords ?? '';
-        $this->high_intent_keywords      = $translation->high_intent_keywords ?? '';
+        $this->compare_alternatives_under_10_subtext = $translation->compare_alternatives_under_10_subtext ?? '';
+        $this->community_says_headline = $translation->community_says_headline ?? '';
+        $this->community_says_subtext = $translation->community_says_subtext ?? '';
+        $this->community_says_under_10_headline = $translation->community_says_under_10_headline ?? '';
+        $this->community_says_under_10_subtext = $translation->community_says_under_10_subtext ?? '';
+        $this->all_alternatives_headline = $translation->all_alternatives_headline ?? '';
+        $this->all_alternatives_subtext = $translation->all_alternatives_subtext ?? '';
+        $this->reviews_title = $translation->reviews_title ?? '';
+        $this->reviews_description = $translation->reviews_description ?? '';
+        $this->reviews_title_2 = $translation->reviews_title_2 ?? '';
+        $this->reviews_description_2 = $translation->reviews_description_2 ?? '';
+        $this->reviews_pro_cons_intro = $translation->reviews_pro_cons_intro ?? '';
+        $this->reviews_pro_cons_summary = $translation->reviews_pro_cons_summary ?? '';
+        $this->faqs_title = $translation->faqs_title ?? '';
+        $this->faqs_description = $translation->faqs_description ?? '';
+        $this->faqs_title_2 = $translation->faqs_title_2 ?? '';
+        $this->faqs_description_2 = $translation->faqs_description_2 ?? '';
+        $this->comparison_title = $translation->comparison_title ?? '';
+        $this->comparison_description = $translation->comparison_description ?? '';
+        $this->comparison_title_2 = $translation->comparison_title_2 ?? '';
+        $this->comparison_description_2 = $translation->comparison_description_2 ?? '';
+        $this->alternatives_meta_title = $translation->alternatives_meta_title ?? '';
+        $this->alternatives_meta_description = $translation->alternatives_meta_description ?? '';
+        $this->reviews_meta_title = $translation->reviews_meta_title ?? '';
+        $this->reviews_meta_description = $translation->reviews_meta_description ?? '';
+        $this->faqs_meta_title = $translation->faqs_meta_title ?? '';
+        $this->faqs_meta_description = $translation->faqs_meta_description ?? '';
+        $this->comparison_meta_title = $translation->comparison_meta_title ?? '';
+        $this->comparison_meta_description = $translation->comparison_meta_description ?? '';
+        $this->short_description = $translation->short_description ?? '';
+        $this->main_offering = $translation->main_offering ?? '';
+        $this->suitable_for = $translation->suitable_for ?? '';
+        $this->glance_option_3 = $translation->glance_option_3 ?? '';
+        $this->glance_option_4 = $translation->glance_option_4 ?? '';
+        $this->after_image_description = $translation->after_image_description ?? '';
+        $this->service_guide_html = $translation->service_guide_html ?? '';
+        $this->comparison_fit_summary = $translation->comparison_fit_summary ?? '';
+        $this->slug = $translation->slug ?? '';
+        $this->isSlugCustomized = !empty($this->slug) && !empty($this->name) && $this->slug !== Str::slug($this->name);
+        $this->primary_keywords = $translation->primary_keywords ?? '';
+        $this->secondary_keywords = $translation->secondary_keywords ?? '';
+        $this->long_tail_keywords = $translation->long_tail_keywords ?? '';
+        $this->high_intent_keywords = $translation->high_intent_keywords ?? '';
+    }
+
+    public function updatedLanguagesSupported($value)
+    {
+        if (!$value || !$this->businessId) {
+            return;
+        }
+
+        $translation = BusinessTranslation::where('business_id', $this->businessId)
+            ->where('lang_id', $value)->first();
+        $this->fillTranslation($translation);
 
         // CKEditor fields (business_description, after_image_description) ko
         // visually refresh karne ke liye JS event bhejo

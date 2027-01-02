@@ -6594,7 +6594,7 @@ h6.t_condition a:hover {
 }
 
 .search-box input[type="text"]::placeholder {
-    font-size: 17px !important;
+    font-size: 14px !important;
 }
 
 .auto-choice-lft .search-box input {
@@ -7347,6 +7347,10 @@ header .menu li.menu-item a {
 
 .banner_text_col .search-box input::placeholder {
     font-size: 14px !important;
+}
+
+.sec_head .search-box input {
+    font-size: 15px !important;
 }
 
 .sec_head .search-box input::placeholder {
@@ -9474,6 +9478,7 @@ button.btn-vote-faq i.far:hover {
 .category-description-text,
 .category-description-text p,
 .top-rated-subtext-container.ck-content p,
+.community-says-subtext,
 .rich-text-content p,
 .ck-content,
 .legal-document-content {

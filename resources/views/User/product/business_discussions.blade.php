@@ -157,7 +157,7 @@
         <!-- Main Heading (with Business Logo and Visit Website Button) -->
         <div class="top-rated-heading-block">
             <div class="row align-items-center justify-content-between">
-                <div class="{{ (!empty($business->is_affiliate) && $business->getTrackedUrl()) ? 'col-md-8' : 'col-12' }} col-12 text-start">
+                <div class="{{ ($business->isAffiliatedForCountry() && $business->getTrackedUrl()) ? 'col-md-8' : 'col-12' }} col-12 text-start">
                     <div class="top_head d-flex align-items-center gap-3">
                         <!-- Business Logo -->
                         <div class="top-product-logo">
@@ -215,7 +215,7 @@
                     </div>
                 </div>
 
-                @if(!empty($business->is_affiliate) && $business->getTrackedUrl())
+                @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                 <div class="col-md-4 col-12 text-md-end text-start mt-md-0 mt-3">
                     <a href="{{ $business->getTrackedUrl() }}" target="_blank" rel="sponsored" class="btn" style="background-color: #ff5722; color: #ffffff; font-weight: 600; font-size: 15px; padding: 12px 28px; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; border-radius: 8px;" onmouseover="this.style.backgroundColor='#e64a19';" onmouseout="this.style.backgroundColor='#ff5722';">
                         {{ static_text('visit_website') ?: 'Visit website' }} <i class="fas fa-external-link-alt" style="font-size: 13px;"></i>

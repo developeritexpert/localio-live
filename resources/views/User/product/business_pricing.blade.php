@@ -251,7 +251,7 @@
                 </div>
             </div>
 
-            @if(!empty($business->is_affiliate) || !empty($business->website_url))
+            @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
             <div class="col-md-4 col-12 text-md-end text-end is_affiliate_btn mt-3 mt-md-0">
                 <a href="{{ $business->getTrackedUrl() }}" target="_blank" rel="sponsored" class="btn" style="background-color: #ff5722; color: #ffffff; font-weight: 600; font-size: 15px; padding: 12px 28px; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; border-radius: 8px; transition: background-color 0.2s;" onmouseover="this.style.backgroundColor='#e64a19';" onmouseout="this.style.backgroundColor='#ff5722';">
                     {{ static_text('visit_website') ?: 'Visit website' }} <i class="fas fa-external-link-alt" style="font-size: 13px;"></i>
@@ -480,6 +480,7 @@
                                                             {{ $prices['yearly_ren'] }}
                                                         </div>
                                                     </div>
+                                                    @if($planCheckoutUrl)
                                                     <div>
                                                         <a href="{{ $planCheckoutUrl }}" target="_blank" rel="nofollow sponsored" class="plan-link-btn">
                                                             <span>View plan</span>
@@ -488,6 +489,7 @@
                                                             </svg>
                                                         </a>
                                                     </div>
+                                                    @endif
                                                 </div>
                                             </div>
 
@@ -556,9 +558,9 @@
                     Plans &amp; pricing information
                 </h3>
                 <p class="text-muted" style="font-size: 14.5px; max-width: 600px; margin: 0 auto;">
-                    Detailed plan tiers and pricing matrices for {{ $bName }} are being updated. Check back soon or visit their official website below.
+                    Detailed plan tiers and pricing matrices for {{ $bName }} are being updated. Check back soon{{ ($business->isAffiliatedForCountry() && $business->getTrackedUrl()) ? ' or visit their official website below' : '' }}.
                 </p>
-                @if(!empty($business->website_url))
+                @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                 <div class="mt-4">
                     <a href="{{ $business->getTrackedUrl() }}" target="_blank" rel="sponsored" class="btn btn-primary" style="border-radius: 8px; padding: 10px 24px; font-weight: 600;">
                         Visit {{ $bName }} website
