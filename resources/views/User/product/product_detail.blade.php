@@ -270,8 +270,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                         'action' => 'visit_website',
                                                         'label' => 'Visit Website',
                                                     ]) }}"
-                                                class="btn-orng cta cta_orange d-flex align-items-center" target="_blank" rel="sponsored"
-                                                tabindex="0">
+                                                class="btn-orng cta cta_orange d-flex align-items-center hero-visit-btn-lg" target="_blank" rel="sponsored"
+                                                tabindex="0"
+                                                style="padding: 14px 28px; font-size: 16px; font-weight: 600;">
                                                 {{ static_text('visit_website') ?: 'Visit website' }}
                                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;margin-left:6px;flex-shrink:0;">
                                                     <path d="M15 3h6v6"></path>
@@ -334,6 +335,18 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                     <span class="com-rating" style="font-size: 13px; color: #64748b;">
                                                         {{ number_format($ratingCount) }} {{ $ratingCount == 1 ? 'review' : 'reviews' }}
                                                     </span>
+                                                    @else
+                                                    <div class="public-ratings-note" style="font-size: 12px; color: #64748b; display: inline-flex; align-items: center; margin-top: 2px;">
+                                                        <span>{{ static_text('based_on_public_ratings_label') ?: 'Based on public user ratings' }}</span>
+                                                        <button type="button" class="pro-con-info-btn" onclick="event.stopPropagation(); openPublicRatingsModal();" aria-label="{{ static_text('public_ratings_modal_title') ?: 'How ratings work' }}">
+                                                            <svg class="pro-con-info-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                                <circle cx="12" cy="12" r="10"></circle>
+                                                                <line x1="12" y1="16" x2="12" y2="12"></line>
+                                                                <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                                                            </svg>
+                                                            <span class="pro-con-tooltip" role="tooltip">{{ static_text('based_on_public_ratings_tooltip') ?: 'Based on publicly available user ratings. Click to learn more.' }}</span>
+                                                        </button>
+                                                    </div>
                                                     @endif
                                                     @if($business->isAffiliatedForCountry() && $business->getTrackedUrl())
                                                     <div class="top-pro-btn tp_visit new-visit-anc review-visit">
@@ -386,15 +399,17 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                 </div>
                                                 @endif
 
-                                                <div class="do-you-recommend " style="display: flex; justify-content: space-between; align-items: center;">
-                                                    <span style="font-weight: 600; color: #002347; font-size: 14px;">{{ get_recommend_question($business->translations->first()->name ?? 'this business') }}</span>
-                                                    <div style="display: flex; gap: 8px;">
-                                                        @php $__recBizName = $business->translations->first()->name ?? 'this business'; @endphp
-                                                        <button type="button" aria-label="Yes, I recommend {{ $__recBizName }}" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: true })" style="width: 30px; height: 30px; border-radius: 50%; background-color: #007bff; color: white; display: flex; align-items: center; justify-content: center; border: none; padding: 0; cursor: pointer;" onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor='#007bff';">
+                                                <div class="do-you-recommend-wrap mt-3">
+                                                    <span style="display: block; font-weight: 600; color: #002347; font-size: 14px; margin-bottom: 8px;">{{ get_recommend_question($business->translations->first()->name ?? 'this business') }}</span>
+                                                    @php $__recBizName = $business->translations->first()->name ?? 'this business'; @endphp
+                                                    <div class="rec-yes-no-row">
+                                                        <button type="button" class="rec-btn rec-btn-yes" aria-label="Yes, I recommend {{ $__recBizName }}" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: true })">
                                                             <i class="fas fa-thumbs-up" aria-hidden="true"></i>
+                                                            <span>{{ __('Yes') }}</span>
                                                         </button>
-                                                        <button type="button" aria-label="No, I do not recommend {{ $__recBizName }}" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: false })" style="width: 30px; height: 30px; border-radius: 50%; background-color: #007bff; color: white; display: flex; align-items: center; justify-content: center; border: none; padding: 0; cursor: pointer;" onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor='#007bff';">
+                                                        <button type="button" class="rec-btn rec-btn-no" aria-label="No, I do not recommend {{ $__recBizName }}" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: false })">
                                                             <i class="fas fa-thumbs-down" aria-hidden="true"></i>
+                                                            <span>{{ __('No') }}</span>
                                                         </button>
                                                     </div>
                                                 </div>
@@ -532,6 +547,12 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                             $hasAggregatedCons = isset($aggregatedCons) && count($aggregatedCons) > 0;
                             $isProsOnly = $hasAggregatedPros && !$hasAggregatedCons;
                         @endphp
+
+                        @if(!$business->isAffiliatedForCountry() && isset($alternativeBusiness) && $alternativeBusiness->count() > 0)
+                        <div class="col-lg-12 mt-2 mb-2">
+                            @include('User.product.partials.alternatives_section')
+                        </div>
+                        @endif
 
                         @if($hasAggregatedPros || $hasAggregatedCons)
                         <div class="col-lg-12 mt-2 mb-4" id="section-pros-cons">
@@ -1314,9 +1335,9 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 border-radius: 8px;
                                 padding: 16px 18px;
                                 color: var(--color-dark-blue-text);
-                                font-size: 17px;
-                                font-weight: 700;
-                                line-height: 1.35;
+                                font-size: 17px !important;
+                                font-weight: 700 !important;
+                                line-height: 1.35 !important;
                                 margin: 0;
                                 text-align: left;
                             }
@@ -2015,194 +2036,6 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                                         @endphp
 
-                                        @if(isset($alternativeBusiness) && $alternativeBusiness->count() > 0)
-                                        <section class="software-like p_50 product_integra_sec " id="section9">
-                                            <div class="container">
-                                                <div class="sftwre-like-innr">
-                                                    <div class="sftwre-asana-hd " data-aos="fade-up" data-aos-duration="1000">
-                                                        @php
-                                                            $bName = $business->translations->first()->name ?? $business->name ?? 'Business';
-                                                            $bizAltFallbackH2 = $bName . ' Alternatives & Competitors';
-                                                            $bizAltFallbackSub = "Based on other buyer's searches, these are the products that could be a good fit for you.";
-                                                            $resolvedBizAlternatives = \App\Services\ContentTemplateService::resolveBusinessSection(
-                                                                $business,
-                                                                'profile_alternatives',
-                                                                getCurrentLanguageID()
-                                                            );
-                                                            $finalBizAltH2 = !empty($resolvedBizAlternatives['headline']) ? $resolvedBizAlternatives['headline'] : $bizAltFallbackH2;
-                                                            $finalBizAltSubtext = !empty($resolvedBizAlternatives['subtext']) ? $resolvedBizAlternatives['subtext'] : $bizAltFallbackSub;
-                                                        @endphp
-                                                        <h2>{!! \App\Services\ContentTemplateService::cleanHeading($finalBizAltH2) !!}</h2>
-                                                        @if(!empty($finalBizAltSubtext))
-                                                            @if(str_starts_with(trim($finalBizAltSubtext), '<'))
-                                                                {!! $finalBizAltSubtext !!}
-                                                            @else
-                                                                <p>{!! $finalBizAltSubtext !!}</p>
-                                                            @endif
-                                                        @endif
-                                                    </div>
-                                                    <div class="sft_ware_test"
-                                                        style="display: flex;  align-items: center;">
-
-                                                        <div class="sftware-alternative d-flex" data-aos="fade-up"
-                                                            data-aos-duration="1000">
-                                                            @foreach ($alternativeBusiness as $altbusiness)
-                                                            @if ($altbusiness->id == $business->id)
-                                                            @continue
-                                                            @endif
-                                                            @php
-                                                                $altSlug = !empty($altbusiness->translations->first()->slug) ? $altbusiness->translations->first()->slug : (!empty($altbusiness->slug) ? $altbusiness->slug : (string)$altbusiness->id);
-                                                            @endphp
-                                                            <div class="sftware-alternative-pck" data-aos="fade-up"
-                                                                data-aos-duration="1000"
-                                                                onclick="if(!event.target.closest('a')) { window.location.href = '{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $altSlug]) }}'; }"
-                                                                style="cursor: pointer; padding: 25px 20px; display: flex; flex-direction: column;">
-                                                                @php
-                                                                $altStartingPrice = 'N/A';
-                                                                $altCurrency = '$';
-                                                                $altAdditionalInfo = 'NA';
-                                                                $altBusinessPrice = $alternativePrices[$altbusiness->id] ?? null;
-                                                                if ($altBusinessPrice) {
-                                                                $altStartingPrice = $altBusinessPrice['amount'] ?? 'N/A';
-                                                                $altCurrency = $altBusinessPrice['currency'] ?? '$';
-                                                                $altTimeUnit = ucfirst($altBusinessPrice['time_unit'] ?? 'month');
-                                                                $altAdditionalInfo =
-                                                                $altBusinessPrice['additional_info'] ?? 'NA';
-                                                                }
-
-                                                                $altStats = $alternativeRatings[$altbusiness->id];
-                                                                $count = $altStats['count'];
-                                                                $altRatingAvg = $altStats['overall'];
-                                                                $altEaseOfUseAvg = $altStats['ease_of_use'];
-                                                                $altCustomerServiceAvg = $altStats['customer_service'];
-                                                                $altExclusiveFeatureAvg = $altStats['features'];
-                                                                $altValueForMoneyAvg = $altStats['value_for_money'];
-                                                                @endphp
-
-                                                                <div class="ans_lft p_top_btm_sftwre pt-0 pb-3" style="border-bottom: 1px solid #eee;">
-                                                                    <div class="top-product-logo">
-                                                                        <x-business-logo :business="$altbusiness" />
-                                                                    </div>
-                                                                    <div class="asn-rating">
-                                                                        @if ($altbusiness->translations->isNotEmpty())
-                                                                        <div class="m-0 fw_700" style="color: #002347">
-                                                                            {{ $altbusiness->translations->first()->name }}
-                                                                        </div>
-                                                                        @else
-                                                                        <div class="m-0 fw_700" style="color: #002347">Name not available</div>
-                                                                        @endif
-                                                                        <div class="rating-group">
-                                                                            <span class="rate_box_num fw-medium" style="">{{ formatRating($altRatingAvg) }}</span>
-                                                                            <div class="rating-stars" style="">
-                                                                                @for ($i = 1; $i <= 5; $i++)
-                                                                                    @if ($i <=floor($altRatingAvg))
-                                                                                    <i class="fas fa-star text-warning"></i>
-                                                                                    @elseif ($i - 0.5 <= $altRatingAvg)
-                                                                                        <i class="fas fa-star-half-alt text-warning"></i>
-                                                                                        @else
-                                                                                        <i class="far fa-star text-warning"></i>
-                                                                                        @endif
-                                                                                        @endfor
-                                                                            </div>
-                                                                            <span class="rate_box_text" style="">
-                                                                                ({{ $count }})
-                                                                            </span>
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-
-                                                                @if($count >= 10)
-                                                                <div class="over-rate-progress p_top_btm_sftwre pt-3 pb-3" style="border-bottom: 1px solid #eee;">
-                                                                    <div class="fw_700 mb-3" style="color: #002347; font-size:14px; font-weight: 700;">User rating</div>
-                                                                    <div class="ovr-progrs-div d-flex align-items-center justify-content-between mb-2">
-                                                                        <p class="m-0" style="font-size: 12px; color: #555;">Ease of Use</p>
-                                                                        <div class="prgs_br d-flex align-items-center">
-                                                                            <progress class="progress-bar"
-                                                                                value="{{ ($altEaseOfUseAvg ?? 0) * 20 }}"
-                                                                                max="100">
-                                                                            </progress>
-                                                                            <span style="font-size: 12px; font-weight: 600; color: #333;  min-width: 32px; text-align: right;">{{ $altEaseOfUseAvg ?? 0 }} </span>
-                                                                        </div>
-                                                                    </div>
-                                                                    <div class="ovr-progrs-div d-flex align-items-center justify-content-between mb-2">
-                                                                        <p class="m-0" style="font-size: 12px; color: #555;">Customer Service</p>
-                                                                        <div class="prgs_br d-flex align-items-center">
-                                                                            <progress class="progress-bar"
-                                                                                value="{{ ($altCustomerServiceAvg ?? 0) * 20 }}"
-                                                                                max="100">
-                                                                            </progress>
-                                                                            <span style="font-size: 12px; font-weight: 600; color: #333;  min-width: 32px; text-align: right;">{{ $altCustomerServiceAvg ?? 0 }} </span>
-                                                                        </div>
-                                                                    </div>
-                                                                    <div class="ovr-progrs-div d-flex align-items-center justify-content-between mb-2">
-                                                                        <p class="m-0" style="font-size: 12px; color: #555;">Features</p>
-                                                                        <div class="prgs_br d-flex align-items-center">
-                                                                            <progress class="progress-bar"
-                                                                                value="{{ ($altExclusiveFeatureAvg ?? 0) * 20 }}"
-                                                                                max="100">
-                                                                            </progress>
-                                                                            <span style="font-size: 12px; font-weight: 600; color: #333; min-width: 32px; text-align: right;">{{ $altExclusiveFeatureAvg ?? 0 }} </span>
-                                                                        </div>
-                                                                    </div>
-                                                                    <div class="ovr-progrs-div d-flex align-items-center justify-content-between mb-2">
-                                                                        <p class="m-0" style="font-size: 12px; color: #555;">Value for Money</p>
-                                                                        <div class="prgs_br d-flex align-items-center">
-                                                                            <progress class="progress-bar"
-                                                                                value="{{ ($altValueForMoneyAvg ?? 0) * 20 }}"
-                                                                                max="100">
-                                                                            </progress>
-                                                                            <span style="font-size: 12px; font-weight: 600; color: #333;  min-width: 32px; text-align: right;">{{ $altValueForMoneyAvg ?? 0 }} </span>
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                                @endif
-
-                                                                @php
-                                                                    $hasAltPrice = !empty($altbusiness->is_affiliate) && !empty($altStartingPrice) && !in_array(strtoupper(trim((string)$altStartingPrice)), ['N/A', 'NA', 'NULL', '0', '0.00', '']);
-                                                                @endphp
-                                                                @if ($hasAltPrice)
-                                                                    <div class="start-from p_top_btm_sftwre pt-3 pb-3">
-                                                                        <div style="font-size: 12px; color: #666; font-weight: 600; margin-bottom: 14px;">Starting price</div>
-                                                                        <h3 class="m-0 mt-1" style="font-weight: 700; color: #333; font-size: 24px; line-height:1!important; ">
-                                                                            <span>{{ $altCurrency }}{{ $altStartingPrice }}</span>
-                                                                        </h3>
-                                                                        @if(!empty($altAdditionalInfo) && !in_array(strtoupper(trim((string)$altAdditionalInfo)), ['NA', 'N/A', 'NULL']))
-                                                                            <small class="text-muted" style="font-size: 12px;">{{ $altAdditionalInfo }}</small>
-                                                                        @elseif(!empty($altBusinessPrice['time_unit']) && !in_array(strtolower($altBusinessPrice['time_unit']), ['one_time', 'na', 'n/a', 'null']))
-                                                                            <small class="text-muted" style="font-size: 12px;">per {{ strtolower($altBusinessPrice['time_unit']) }}</small>
-                                                                        @endif
-                                                                    </div>
-                                                                @endif
-
-                                                                <div class="sftwre-alt-btn pt-2 mt-auto">
-                                                                    <a href="{{ route('user.product_detail', ['locale' => app()->getLocale(), 'id' => $altSlug]) }}"
-                                                                        class="cta btn_blue w-100 d-flex align-items-center justify-content-center"
-                                                                        style=" padding: 10px 20px; font-weight: 500; text-decoration: none; font-size: 14px;  ">
-                                                                        {{ static_text('profile_and_reviews') ?: 'Profile & reviews' }}
-                                                                    </a>
-                                                                </div>
-                                                            </div>
-                                                            @endforeach
-                                                        </div>
-
-                                                    </div>
-                                                </div>
-
-                                                <div class="text-center mt-4">
-                                                    @php
-                                                    $languageObj = \App\Models\Language::where('lang_code', app()->getLocale())->first();
-                                                    $expectedAlternativesSlug = !empty($languageObj->alternatives_slug) ? $languageObj->alternatives_slug : 'alternatives';
-                                                    @endphp
-                                                    <a href="{{ route('business.alternatives', ['locale' => app()->getLocale(), 'business_slug' => !empty($business->translations->first()->slug) ? $business->translations->first()->slug : (!empty($business->slug) ? $business->slug : (string)$business->id), 'alternatives_slug' => $expectedAlternativesSlug]) }}"
-                                                        class="view-more-link"
-                                                        style="font-size: 14px; font-weight: 600; color: #002347; text-decoration: none;">
-                                                        View more alternatives
-                                                    </a>
-                                                </div>
-                                            </div>
-                                        </section>
-                                        @endif
-
                                         @if(isset($business->faqs) && $business->faqs->count() > 0)
                                         @php
                                         $faq_title = \App\Models\StaticContentKey::where('key', 'faq_title')->first();
@@ -2287,7 +2120,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                         $catName = $catTrans->name ?? 'providers';
                                         $compSlug = $catTrans->comparison_slug ?? 'compare';
                                         @endphp
-                                        <section class="compare-section p_50 light" id="section-compare" style="background-color: #f7f9fb !important;">
+                                        <section class="compare-section p_50 light" id="section-compare" style="background-color: transparent !important; padding-left: 0; padding-right: 0;">
                                             <div class="container">
                                                 @php
                                                     $bizCompareFallbackH2 = 'Compare ' . $bName;
@@ -2343,15 +2176,15 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                                                                         <div style="min-width: 0;">
                                                                             <div class="fw-bold text-truncate"
-                                                                                style="font-size: 15px; color: #002347 !important;" title="{{ $bName }}">
+                                                                                style="font-size: 13px !important; font-weight: 700 !important; color: #002347 !important;" title="{{ $bName }}">
                                                                                 {{ $bName }}
                                                                             </div>
 
                                                                             @if($business->should_show_rating)
                                                                             <div class="d-flex align-items-center gap-1"
-                                                                                style="font-size: 12px; color: #002347;">
+                                                                                style="font-size: 12px !important; font-weight: 600 !important; color: #002347 !important;">
                                                                                 <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                                                                <span class="fw-bold">{{ formatRating($business->display_rating) }}</span>
+                                                                                <span style="font-size: 12px !important; font-weight: 600 !important; color: #002347 !important;">{{ formatRating($business->display_rating) }}</span>
                                                                             </div>
                                                                             @endif
                                                                         </div>
@@ -2369,15 +2202,15 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                                                                         <div style="min-width: 0;">
                                                                             <div class="fw-bold text-truncate"
-                                                                                style="font-size: 15px; color: #002347 !important;" title="{{ $peerName }}">
+                                                                                style="font-size: 13px !important; font-weight: 700 !important; color: #002347 !important;" title="{{ $peerName }}">
                                                                                 {{ $peerName }}
                                                                             </div>
 
                                                                             @if($peer->should_show_rating)
                                                                             <div class="d-flex align-items-center gap-1"
-                                                                                style="font-size: 12px; color: #002347;">
+                                                                                style="font-size: 12px !important; font-weight: 600 !important; color: #002347 !important;">
                                                                                 <i class="fas fa-star text-warning" style="font-size: 11px;"></i>
-                                                                                <span class="fw-bold">{{ formatRating($peer->display_rating) }}</span>
+                                                                                <span style="font-size: 12px !important; font-weight: 600 !important; color: #002347 !important;">{{ formatRating($peer->display_rating) }}</span>
                                                                             </div>
                                                                             @endif
                                                                         </div>
@@ -2402,6 +2235,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                 </div>
 
                                                 @php
+                                                $languageObj = $languageObj ?? \App\Models\Language::where('lang_code', app()->getLocale())->first();
                                                 $cCompSlug = !empty($languageObj->comparisons_slug) ? $languageObj->comparisons_slug : 'comparisons';
                                                 $bSlugStr = $business->translations->first()->slug ?? $business->slug;
                                                 @endphp
@@ -2996,6 +2830,70 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                 :promptPlaceholder="$finalBizDiscPrompt" 
                                 :emptyHeadline="$finalBizDiscEmpty" 
                             />
+
+                            @if(isset($otherDiscussions) && $otherDiscussions->count() > 0)
+                                @php
+                                    $resolvedOtherDisc = \App\Services\ContentTemplateService::resolveBusinessSection(
+                                        $business,
+                                        'profile_other_discussions',
+                                        getCurrentLanguageID()
+                                    );
+                                    $otherDiscHeadline = !empty($resolvedOtherDisc['headline'])
+                                        ? $resolvedOtherDisc['headline']
+                                        : 'Recent discussions from other sections';
+                                    $otherDiscSubtext = !empty($resolvedOtherDisc['subtext'])
+                                        ? $resolvedOtherDisc['subtext']
+                                        : 'Join active conversations from related categories and topics on Localio.';
+                                    $moreDiscUrl = $business->category?->translation?->slug
+                                        ? url('/' . app()->getLocale() . '/' . $business->category->translation->slug . '/discussions')
+                                        : route('top-rated.discussions', ['locale' => app()->getLocale()]);
+                                @endphp
+                                <div class="other-discussions-section mt-4 pt-2">
+                                    <div class="mb-3">
+                                        <h3 style="font-size: 19px !important; font-weight: 700 !important; color: #002347; margin: 0 0 4px;">{!! \App\Services\ContentTemplateService::cleanHeading($otherDiscHeadline) !!}</h3>
+                                        @if(!empty($otherDiscSubtext))
+                                            <div style="font-size: 14px; color: #64748b; line-height: 1.5;">{!! $otherDiscSubtext !!}</div>
+                                        @endif
+                                    </div>
+                                    <div class="other-disc-list bg-white rounded-3 border" style="border-color: #e2e8f0 !important; overflow: hidden;">
+                                        @foreach($otherDiscussions as $od)
+                                            @php
+                                                $odCat = $od->category_id ? ($otherDiscussionCategories[$od->category_id] ?? null) : null;
+                                                $odCatTrans = $odCat?->translations?->first();
+                                                $odCatName = $odCatTrans?->name ?? $odCat?->name ?? ($od->is_top_rated ? 'Top rated' : 'Localio');
+                                                $odHref = $od->business && $od->business->translations->first()?->slug
+                                                    ? route('business.discussions', ['locale' => app()->getLocale(), 'business_slug' => $od->business->translations->first()->slug])
+                                                    : ($odCatTrans?->slug
+                                                        ? url('/' . app()->getLocale() . '/' . $odCatTrans->slug . '/discussions')
+                                                        : route('top-rated.discussions', ['locale' => app()->getLocale()]));
+                                                $odAuthor = $od->author_display_name ?? $od->author_name ?? ($od->user?->displayName() ?? 'Localio User');
+                                            @endphp
+                                            <a href="{{ $odHref }}" class="d-flex align-items-start justify-content-between gap-3 p-3 text-decoration-none {{ !$loop->last ? 'border-bottom' : '' }}" style="color: inherit; border-color: #f1f5f9 !important;">
+                                                <div class="d-flex align-items-start gap-2 min-w-0">
+                                                    <span class="d-inline-flex align-items-center justify-content-center flex-shrink-0 rounded-circle" style="width: 30px; height: 30px; background: #eff6ff; color: #1e4b8f; margin-top: 2px;">
+                                                        <img src="{{ asset('front/img/localio-start-discussion.svg') }}" alt="" style="width: 15px; height: 15px;">
+                                                    </span>
+                                                    <div class="min-w-0">
+                                                        <div class="fw-semibold text-truncate" style="font-size: 14px; color: #002347; line-height: 1.35;">{{ $od->title }}</div>
+                                                        <div style="font-size: 12px; color: #64748b; margin-top: 2px;">
+                                                            in <span style="color: #1e4b8f; font-weight: 500;">{{ $odCatName }}</span> &middot; By {{ $odAuthor }} &middot; {{ $od->created_at?->diffForHumans() }}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="d-none d-sm-flex align-items-center gap-3 flex-shrink-0" style="font-size: 12px; color: #64748b; padding-top: 4px; white-space: nowrap;">
+                                                    <span><i class="far fa-comment me-1" aria-hidden="true"></i>{{ (int) ($od->comments_count ?? 0) }} {{ (int) ($od->comments_count ?? 0) === 1 ? 'reply' : 'replies' }}</span>
+                                                    <span><i class="far fa-eye me-1" aria-hidden="true"></i>{{ number_format((int) ($od->views_count ?? 0)) }} views</span>
+                                                </div>
+                                            </a>
+                                        @endforeach
+                                    </div>
+                                    <div class="mt-3 text-center">
+                                        <a href="{{ $moreDiscUrl }}" class="view-more-link" style="font-size: 14px; font-weight: 600; color: #002347; text-decoration: none;">
+                                            {{ static_text('view_more_discussions') ?: 'View more discussions' }} &rarr;
+                                        </a>
+                                    </div>
+                                </div>
+                            @endif
                         </div>
                         <div class="mt-5">
                             <div class="subs_sec light p_50 d-none" id="section16">
@@ -3100,6 +2998,18 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
 
                                             @if ($hasUserRatings)
                                             <span class="com-rating">{{ number_format($totalReviews) }} {{ $totalReviews == 1 ? 'review' : 'reviews' }}</span>
+                                            @else
+                                            <div class="public-ratings-note" style="font-size: 12.5px; color: #64748b; display: inline-flex; align-items: center; margin-top: 2px;">
+                                                <span>{{ static_text('based_on_public_ratings_label') ?: 'Based on public user ratings' }}</span>
+                                                <button type="button" class="pro-con-info-btn" onclick="event.stopPropagation(); openPublicRatingsModal();" aria-label="{{ static_text('public_ratings_modal_title') ?: 'How ratings work' }}">
+                                                    <svg class="pro-con-info-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                        <circle cx="12" cy="12" r="10"></circle>
+                                                        <line x1="12" y1="16" x2="12" y2="12"></line>
+                                                        <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                                                    </svg>
+                                                    <span class="pro-con-tooltip" role="tooltip">{{ static_text('based_on_public_ratings_tooltip') ?: 'Based on publicly available user ratings. Click to learn more.' }}</span>
+                                                </button>
+                                            </div>
                                             @endif
                                         </div>
 
@@ -3138,15 +3048,17 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                         </div>
                                         @endif
 
-                                        <div class="do-you-recommend" style=" display: flex; justify-content: space-between; align-items: center;">
-                                            <span style="font-weight: 600; color: #002347; font-size: 14px;">{{ get_recommend_question($business->translations->first()->name ?? 'this business') }}</span>
-                                            <div style="display: flex; gap: 8px;">
-                                                @php $__recBizNameDesktop = $business->translations->first()->name ?? 'this business'; @endphp
-                                                <button type="button" aria-label="Yes, I recommend {{ $__recBizNameDesktop }}" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: true })" style="width: 30px; height: 30px; border-radius: 50%; background-color: #007bff; color: white; display: flex; align-items: center; justify-content: center; border: none; padding: 0; cursor: pointer;" onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor='#007bff';">
+                                        <div class="do-you-recommend-wrap mt-2">
+                                            <span style="display: block; font-weight: 600; color: #002347; font-size: 14px; margin-bottom: 10px;">{{ get_recommend_question($business->translations->first()->name ?? 'this business') }}</span>
+                                            @php $__recBizNameDesktop = $business->translations->first()->name ?? 'this business'; @endphp
+                                            <div class="rec-yes-no-row">
+                                                <button type="button" class="rec-btn rec-btn-yes" aria-label="Yes, I recommend {{ $__recBizNameDesktop }}" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: true })">
                                                     <i class="fas fa-thumbs-up" aria-hidden="true"></i>
+                                                    <span>{{ __('Yes') }}</span>
                                                 </button>
-                                                <button type="button" aria-label="No, I do not recommend {{ $__recBizNameDesktop }}" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: false })" style="width: 30px; height: 30px; border-radius: 50%; background-color: #007bff; color: white; display: flex; align-items: center; justify-content: center; border: none; padding: 0; cursor: pointer;" onmouseover="this.style.backgroundColor='#033b74';" onmouseout="this.style.backgroundColor='#007bff';">
+                                                <button type="button" class="rec-btn rec-btn-no" aria-label="No, I do not recommend {{ $__recBizNameDesktop }}" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }}, recommend: false })">
                                                     <i class="fas fa-thumbs-down" aria-hidden="true"></i>
+                                                    <span>{{ __('No') }}</span>
                                                 </button>
                                             </div>
                                         </div>
@@ -3581,13 +3493,25 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                         #section1 .asn_dv .asn_dv_contnt {
                                             gap: 16px !important;
                                         }
+                                        #stickySidebarNav {
+                                            height: auto !important;
+                                            min-height: 0 !important;
+                                            justify-content: flex-start !important;
+                                            padding: 18px 20px !important;
+                                            border-radius: 15px !important;
+                                            border: 1px solid #06498b1a !important;
+                                            box-shadow: var(--shadow-card) !important;
+                                            background: var(--color-white, #ffffff) !important;
+                                            width: 100% !important;
+                                            box-sizing: border-box !important;
+                                        }
                                         #stickySidebarNav .sticky-nav-header {
                                             max-height: 0;
                                             opacity: 0;
                                             overflow: hidden;
                                             margin-bottom: 0 !important;
                                             padding-bottom: 0 !important;
-                                            border-bottom: 1px solid transparent !important;
+                                            border-bottom: 0 solid transparent !important;
                                             pointer-events: none;
                                             transition: max-height 0.22s ease, opacity 0.2s ease, padding-bottom 0.22s ease, margin-bottom 0.22s ease, border-color 0.22s ease;
                                         }
@@ -3598,8 +3522,8 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                             max-height: 220px;
                                             opacity: 1;
                                             margin-bottom: 0 !important;
-                                            padding-bottom: 16px !important;
-                                            border-bottom-color: #e4e4e4 !important;
+                                            padding-bottom: 14px !important;
+                                            border-bottom: 1px solid #e4e4e4 !important;
                                             pointer-events: auto;
                                         }
                                         #stickySidebarNav .sticky-nav-logo {
@@ -3614,17 +3538,181 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                             margin-bottom: 0 !important;
                                         }
                                         #stickySidebarNav .sticky-nav-links {
-                                            margin: 8px 0 !important;
+                                            margin: 10px 0 0 !important;
+                                            display: flex;
+                                            flex-direction: column;
+                                            gap: 2px;
+                                        }
+                                        #stickySidebarNav:not(.is-stuck) .sticky-nav-links {
+                                            margin: 0 !important;
                                         }
                                         #stickySidebarNav .sticky-nav-item {
+                                            padding: 6px 12px;
+                                            font-size: 13.5px;
+                                            line-height: 1.3;
+                                        }
+                                        .rec-yes-no-row {
+                                            display: grid;
+                                            grid-template-columns: 1fr 1fr;
+                                            gap: 10px;
+                                            width: 100%;
+                                        }
+                                        .rec-btn {
+                                            display: inline-flex;
+                                            align-items: center;
+                                            justify-content: center;
+                                            gap: 7px;
                                             padding: 8px 14px;
+                                            border-radius: 8px;
+                                            font-size: 13.5px;
+                                            font-weight: 600;
+                                            line-height: 1.2;
+                                            cursor: pointer;
+                                            transition: background-color 0.15s ease, border-color 0.15s ease;
                                         }
-                                        #stickySidebarNav .sticky-nav-footer {
-                                            margin-top: 0 !important;
-                                            padding-top: 16px !important;
+                                        .rec-btn-yes {
+                                            background-color: #f0fdf4;
+                                            border: 1px solid #bbf7d0;
+                                            color: #15803d;
                                         }
-                                        #stickySidebarNav .sticky-nav-footer .btn-write-review-link {
-                                            border-radius: var(--radius-sm, 8px) !important;
+                                        .rec-btn-yes:hover {
+                                            background-color: #dcfce7;
+                                            border-color: #86efac;
+                                        }
+                                        .rec-btn-no {
+                                            background-color: #fef2f2;
+                                            border: 1px solid #fecaca;
+                                            color: #b91c1c;
+                                        }
+                                        .rec-btn-no:hover {
+                                            background-color: #fee2e2;
+                                            border-color: #fca5a5;
+                                        }
+                                        .main_feture .lft_check_box ul li p {
+                                            font-size: 15.5px !important;
+                                            line-height: 1.45 !important;
+                                        }
+                                        .main_feture .feture_box ul .grn_chk img {
+                                            width: 19px !important;
+                                            height: 13px !important;
+                                            margin-top: 4px !important;
+                                        }
+                                        .share-discuss-card {
+                                            background: var(--color-white, #ffffff) !important;
+                                            border: 1px solid #06498b1a !important;
+                                            border-radius: 15px !important;
+                                            box-shadow: var(--shadow-card) !important;
+                                            padding: 18px 20px !important;
+                                            margin-top: 16px !important;
+                                            width: 100% !important;
+                                            box-sizing: border-box !important;
+                                        }
+                                        .share-discuss-head {
+                                            display: flex;
+                                            align-items: flex-start;
+                                            gap: 12px;
+                                            margin-bottom: 14px;
+                                        }
+                                        .share-discuss-icon {
+                                            width: 34px;
+                                            height: 34px;
+                                            flex-shrink: 0;
+                                            display: inline-flex;
+                                            align-items: center;
+                                            justify-content: center;
+                                        }
+                                        .share-discuss-icon img {
+                                            width: 30px;
+                                            height: 30px;
+                                        }
+                                        .share-discuss-title {
+                                            margin: 0 0 3px;
+                                            font-size: 16px !important;
+                                            font-weight: 700 !important;
+                                            color: #002347 !important;
+                                            line-height: 1.25 !important;
+                                        }
+                                        .share-discuss-sub {
+                                            margin: 0;
+                                            font-size: 13px;
+                                            color: #64748b;
+                                            line-height: 1.4;
+                                        }
+                                        .share-discuss-actions {
+                                            display: flex;
+                                            flex-direction: column;
+                                            gap: 9px;
+                                        }
+                                        .share-discuss-btn-primary,
+                                        .share-discuss-btn-outline {
+                                            width: 100%;
+                                            display: inline-flex;
+                                            align-items: center;
+                                            justify-content: center;
+                                            gap: 8px;
+                                            padding: 10px 14px;
+                                            border-radius: 8px;
+                                            font-size: 13.5px;
+                                            font-weight: 600;
+                                            line-height: 1.2;
+                                            cursor: pointer;
+                                            text-decoration: none;
+                                        }
+                                        .share-discuss-btn-primary {
+                                            background: #214787;
+                                            color: #ffffff;
+                                            border: 1.5px solid #214787;
+                                        }
+                                        .share-discuss-btn-primary:hover {
+                                            background: #1a386c;
+                                            border-color: #1a386c;
+                                            color: #ffffff;
+                                        }
+                                        .share-discuss-btn-outline {
+                                            background: #ffffff;
+                                            color: #214787;
+                                            border: 1.5px solid #214787;
+                                        }
+                                        .share-discuss-btn-outline:hover {
+                                            background: #f0f5fc;
+                                            color: #214787;
+                                        }
+                                        .sticky-rec-providers-wrap {
+                                            margin-top: 16px !important;
+                                            width: 100% !important;
+                                        }
+                                        .sticky-rec-providers-wrap .rec-aff-card {
+                                            background: var(--color-white, #ffffff) !important;
+                                            border: 1px solid #06498b1a !important;
+                                            border-radius: 15px !important;
+                                            box-shadow: var(--shadow-card) !important;
+                                            padding: 18px 20px !important;
+                                            width: 100% !important;
+                                            box-sizing: border-box !important;
+                                        }
+                                        .sticky-rec-providers-wrap .rec-aff-heading {
+                                            font-size: 16px;
+                                            margin-bottom: 6px;
+                                            padding-bottom: 12px;
+                                        }
+                                        .sticky-rec-providers-wrap .rec-aff-name {
+                                            font-size: 14px;
+                                        }
+                                        .sticky-rec-providers-wrap .rec-aff-score,
+                                        .sticky-rec-providers-wrap .rec-aff-stars {
+                                            font-size: 12.5px;
+                                        }
+                                        .sticky-rec-providers-wrap .rec-aff-logo,
+                                        .sticky-rec-providers-wrap .rec-aff-logo .business-initial-logo {
+                                            width: 42px;
+                                            height: 42px;
+                                            flex-basis: 42px;
+                                            font-size: 20px;
+                                        }
+                                        .sticky-rec-providers-wrap .rec-aff-btn {
+                                            min-height: 42px;
+                                            padding: 10px 14px;
+                                            font-size: 13px;
                                         }
                                         .comparison-box-grid {
                                             display: grid;
@@ -3771,7 +3859,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                     <span>Features</span>
                                                 </a>
                                                 @endif
-                                                @if (isset($alternativeBusiness) && $alternativeBusiness->count() > 0)
+                                                @if (!$business->isAffiliatedForCountry() && isset($alternativeBusiness) && $alternativeBusiness->count() > 0)
                                                 <a href="#section9" class="sticky-nav-item" data-target="section9">
                                                     <span>Alternatives</span>
                                                 </a>
@@ -3795,26 +3883,66 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                     <span>Discussions</span>
                                                 </a>
                                             </div>
+                                        </div>
 
-
-                                            <div class="sticky-nav-footer border-top text-center">
-                                                @auth
-                                                <button type="button"
-                                                    onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }} })"
-                                                    class="btn-write-review-link"
-                                                    style="background: transparent; border: none; color: #002347; font-weight: 600; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;">
-                                                    <span style="text-decoration: none;"><i class="fas fa-pencil-alt "></i> </span>Write a review
+                                        @php
+                                            $resolvedShareDiscuss = \App\Services\ContentTemplateService::resolveBusinessSection(
+                                                $business,
+                                                'profile_share_and_discuss',
+                                                getCurrentLanguageID()
+                                            );
+                                            $sdBizName = $business->translations->first()->name ?? $business->name ?? 'this business';
+                                            $sdHeadline = !empty($resolvedShareDiscuss['headline'])
+                                                ? $resolvedShareDiscuss['headline']
+                                                : 'Share and discuss';
+                                            $sdSubtext = !empty($resolvedShareDiscuss['subtext'])
+                                                ? trim(strip_tags($resolvedShareDiscuss['subtext']))
+                                                : ('Write a review or start a discussion about ' . $sdBizName . '.');
+                                        @endphp
+                                        <div class="share-discuss-card">
+                                            <div class="share-discuss-head">
+                                                <span class="share-discuss-icon" aria-hidden="true">
+                                                    <img src="{{ asset('front/img/localio-share-and-discuss.svg') }}" alt="">
+                                                </span>
+                                                <div style="min-width: 0;">
+                                                    <h3 class="share-discuss-title">{!! \App\Services\ContentTemplateService::cleanHeading($sdHeadline) !!}</h3>
+                                                    <p class="share-discuss-sub">{{ $sdSubtext }}</p>
+                                                </div>
+                                            </div>
+                                            <div class="share-discuss-actions">
+                                                <button type="button" class="share-discuss-btn-primary" onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }} })">
+                                                    <img src="{{ asset('front/img/localio-write-review.svg') }}" alt="" width="16" height="16">
+                                                    <span>{{ static_text('share_and_discuss_write_review_btn') ?: 'Write a review' }}</span>
                                                 </button>
-                                                @else
-                                                <button type="button"
-                                                    onclick="Livewire.dispatch('openReviewModal', { businessId: {{ $business->id }} })"
-                                                    class="btn-write-review-link"
-                                                    style="background: transparent; border: none; color: #003f7d; font-weight: 600; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;">
-                                                    <span style="text-decoration: none;"><i class="fas fa-pencil-alt "></i> </span>Write a review
+                                                <button type="button" class="share-discuss-btn-outline" @if(auth()->check()) data-bs-toggle="modal" data-bs-target="#newDiscussionModal" @else onclick="openLoginModal()" @endif>
+                                                    <img src="{{ asset('front/img/localio-start-discussion.svg') }}" alt="" width="16" height="16">
+                                                    <span>{{ static_text('share_and_discuss_start_discussion_btn') ?: 'Start a discussion' }}</span>
                                                 </button>
-                                                @endauth
                                             </div>
                                         </div>
+
+                                        @if (!$business->isAffiliatedForCountry() && isset($alternativeBusiness) && $alternativeBusiness->count() > 0)
+                                            @php
+                                                $resolvedRecProviders = \App\Services\ContentTemplateService::resolveBusinessSection(
+                                                    $business,
+                                                    'profile_recommended_providers',
+                                                    getCurrentLanguageID(),
+                                                    ['[category]' => mb_strtolower($recommendedParentCategoryName ?? '')]
+                                                );
+                                                $recProvidersTitle = !empty($resolvedRecProviders['headline'])
+                                                    ? $resolvedRecProviders['headline']
+                                                    : null;
+                                            @endphp
+                                            <div class="sticky-rec-providers-wrap">
+                                                <x-recommended-affiliated-businesses
+                                                    :businesses="$alternativeBusiness"
+                                                    :categoryName="$recommendedParentCategoryName ?? ''"
+                                                    :title="$recProvidersTitle"
+                                                    :locale="app()->getLocale()"
+                                                    :langId="$lang_id ?? getCurrentLanguageID()"
+                                                />
+                                            </div>
+                                        @endif
                                     </div>
                                     <!-- here we end sticky part -->
                                     <!-- MOBILE STICKY BOTTOM NAV -->
@@ -3835,7 +3963,7 @@ $bizLogoUrl = $business->hasLogo() ? asset($business->getRawOriginal('icon_id') 
                                                 @if ($hasUserRatings || (isset($business->features) && $business->features->count() > 0))
                                                 <li><a class="dropdown-item msbn-item" href="#section-features" data-target="section-features">{{ static_text('tab_features') ?: 'Features' }}</a></li>
                                                 @endif
-                                                @if (isset($alternativeBusiness) && $alternativeBusiness->count() > 0)
+                                                @if (!$business->isAffiliatedForCountry() && isset($alternativeBusiness) && $alternativeBusiness->count() > 0)
                                                 <li><a class="dropdown-item msbn-item" href="#section9" data-target="section9">{{ static_text('tab_alternatives') ?: 'Alternatives' }}</a></li>
                                                 @endif
                                                 @if (isset($business->faqs) && $business->faqs->count() > 0)

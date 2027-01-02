@@ -372,6 +372,26 @@ class ContentTemplateService
             'field1_label' => 'Empty State Headline',
             'description' => 'Headline displayed when no discussions have been started yet on the Business Profile page.',
         ],
+        'profile_share_and_discuss' => [
+            'label' => 'SHARE AND DISCUSS BOX',
+            'type' => 'combined',
+            'field1_label' => 'Headline',
+            'field2_label' => 'Subtext',
+            'description' => 'Headline and subtext for the fixed Share and discuss box below the in-page navigation on Business Profile pages (e.g. "Share and discuss" / "Write a review or start a discussion about [business].").',
+        ],
+        'profile_other_discussions' => [
+            'label' => 'RECENT DISCUSSIONS (OTHER SECTIONS)',
+            'type' => 'combined',
+            'field1_label' => 'Headline',
+            'field2_label' => 'Subtext',
+            'description' => 'Headline and subtext for the recent discussions from other sections block below the business discussions section.',
+        ],
+        'profile_recommended_providers' => [
+            'label' => 'RECOMMENDED PROVIDERS BOX',
+            'type' => 'single',
+            'field1_label' => 'Headline',
+            'description' => 'Headline for the fixed recommended affiliated providers box in the right column of non-affiliated Business Profile pages (e.g. "Recommended [category] providers"). Can be configured per parent category.',
+        ],
     ];
 
     public const BUSINESS_ALTERNATIVES_FIELDS = [
